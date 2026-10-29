@@ -5,16 +5,21 @@ const TOTAL_NUMBERS = 10;
 const BUTTON_SIZE = 100;
 const COLUMN_SPACING = 125;
 const ROW_SPACING = 145;
+const CLOSE_TIME = 750;
 export default class UnlockManifoldsTask {
+  /** Map object used to identify Unlock Manifolds task */
   public readonly objectName = 'UnlockManifolds';
+
+  /** Tracks whether the player has completed the task */
+  private _isCompleted = false;
 
   private readonly _scene: Phaser.Scene;
 
   private readonly _engine = new UnlockManifoldsEngine();
 
-  private _panel?: Phaser.GameObjects.Container;
+  private _closeTimer?: Phaser.Time.TimerEvent;
 
-  private _previousZoom = 1;
+  private _panel?: Phaser.GameObjects.Container;
 
   constructor(scene: Phaser.Scene) {
     this._scene = scene;
@@ -24,13 +29,13 @@ export default class UnlockManifoldsTask {
     return this._panel !== undefined;
   }
 
+  /** Opens the Unlock Manifolds Task and initializes puzzle */
   public open(): void {
-    if (this._panel) return;
+    if (this._panel || this._isCompleted) return;
 
     this._engine.reset();
 
     const camera = this._scene.cameras.main;
-    this._previousZoom = camera.zoom;
 
     const centerX = camera.width / 2;
     const centerY = camera.height / 2;
@@ -40,7 +45,7 @@ export default class UnlockManifoldsTask {
     this._panel = panel;
 
     const background = this._scene.add
-      .rectangle(centerX, centerY, 900, 750, 0x111827, 0.98)
+      .rectangle(centerX, centerY, 1000, 750, 0x111827, 0.98)
       .setStrokeStyle(3, 0x36a2eb);
 
     panel.add(background);
@@ -106,16 +111,19 @@ export default class UnlockManifoldsTask {
       panel.add([button, label]);
 
       button.on('pointerdown', () => {
-        console.log('Number clicked:', number);
-
         if (this._engine.isComplete()) return;
 
         const accepted = this._engine.selectNumber(number);
         progressText.setText(`Progress: ${this._engine.progress} / ${TOTAL_NUMBERS}`);
 
         if (this._engine.isComplete()) {
+          this._isCompleted = true;
           statusText.setColor('#4ade80');
           statusText.setText('Task complete!');
+
+          this._closeTimer = this._scene.time.delayedCall(CLOSE_TIME, () => {
+            this.close();
+          });
         } else if (accepted) {
           statusText.setColor('#4ade80');
           statusText.setText('Correct!');
@@ -146,14 +154,22 @@ export default class UnlockManifoldsTask {
     panel.add([closeButton, closeLabel]);
 
     closeButton.on('pointerdown', () => {
-      console.log('Close button clicked');
       this.close();
     });
   }
 
+  /**
+   * Indicates whether the player has completed the task.
+   */
+  public get isCompleted(): boolean {
+    return this._isCompleted;
+  }
+
+  /** Closes and resets Unlock Manifolds task, resetting the puzzle */
   public close(): void {
     if (!this._panel) return;
-
+    this._closeTimer?.remove(false);
+    this._closeTimer = undefined;
     this._engine.reset();
     this._panel.destroy();
     this._panel = undefined;

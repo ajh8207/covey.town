@@ -28,6 +28,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _taskY = 0;
 
+  private _interactionPrompt!: Phaser.GameObjects.Text;
+
   private _interactKey!: Phaser.Input.Keyboard.Key;
 
   private _keys!: {
@@ -84,7 +86,17 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._taskX = taskObject.x;
     this._taskY = taskObject.y;
 
-    console.log('Unlock Manifolds position:', this._taskX, this._taskY);
+    this._interactionPrompt = this.add
+      .text(this._taskX, this._taskY - 100, 'Press [E] to interact', {
+        fontSize: '32px',
+        color: '#ffffff',
+        backgroundColor: '#111827',
+        padding: { x: 12, y: 8 },
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(500)
+      .setVisible(false);
     // Using the original Covey.Town character sprite
     this._player = this.matter.add.sprite(450, 300, 'atlas', 'misa-front');
 
@@ -95,9 +107,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     const playerBody = this._player.body as MatterJS.BodyType;
     this.matter.body.setInertia(playerBody, Infinity);
-    this.matter.body.setInertia(playerBody, Infinity);
 
-    this._player.setPosition(4300, 1200); // default spawn position, can be changed later
+    const spawnObject = map.objects
+      .flatMap(layer => layer.objects)
+      .find(object => object.name === 'SpawnSeat1');
+
+    if (!spawnObject || spawnObject.x === undefined || spawnObject.y === undefined) {
+      throw new Error('SpawnSeat1 object not found in skeld.json');
+    }
+
+    this._player.setPosition(spawnObject.x, spawnObject.y);
     // WASD controls.
     const keyboard = this.input.keyboard;
     if (!keyboard) {
@@ -216,18 +235,24 @@ export default class ImpostorShipScene extends Phaser.Scene {
       return;
     }
 
-    if (Phaser.Input.Keyboard.JustDown(this._interactKey)) {
-      const distance = Phaser.Math.Distance.Between(
-        this._player.x,
-        this._player.y,
-        this._taskX,
-        this._taskY,
-      );
+    const distance = Phaser.Math.Distance.Between(
+      this._player.x,
+      this._player.y,
+      this._taskX,
+      this._taskY,
+    );
 
-      if (distance <= 180) {
-        this._unlockManifoldsTask.open();
-      }
+    const inRange = distance <= 180;
+
+    this._interactionPrompt.setVisible(
+      inRange && !this._unlockManifoldsTask.isOpen && !this._unlockManifoldsTask.isCompleted,
+    );
+
+    if (inRange && Phaser.Input.Keyboard.JustDown(this._interactKey)) {
+      this._unlockManifoldsTask.open();
+      return;
     }
+
     const body = this._player.body as MatterJS.BodyType;
     const speed = 7;
 
