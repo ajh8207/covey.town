@@ -1,6 +1,7 @@
 // LLM link: https://chatgpt.com/share/6ad40bf8-6d2c-83ea-bf68-7a6772cb09c6
 import Phaser from 'phaser';
 import TownController from '../../classes/TownController';
+import UnlockManifoldsTask from '../../classes/impostor/tasks/UnlockManifoldsTask';
 export default class ImpostorShipScene extends Phaser.Scene {
   /**
    * Creates the impostor ship scene with the key `impostorShip`.
@@ -19,7 +20,17 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _townController!: TownController;
 
-  private _player!: Phaser.GameObjects.Rectangle;
+  private _unlockManifoldsTask!: UnlockManifoldsTask;
+
+  private _player!: Phaser.Physics.Matter.Sprite;
+
+  private _taskX = 0;
+
+  private _taskY = 0;
+
+  private _interactionPrompt!: Phaser.GameObjects.Text;
+
+  private _interactKey!: Phaser.Input.Keyboard.Key;
 
   private _keys!: {
     W: Phaser.Input.Keyboard.Key;
@@ -56,36 +67,62 @@ export default class ImpostorShipScene extends Phaser.Scene {
    */
   create(): void {
     this.cameras.main.setBackgroundColor('#30343b');
+    this._unlockManifoldsTask = new UnlockManifoldsTask(this);
     const map = this.make.tilemap({ key: 'skeld-map' });
-
     // Display the complete map as one image.
     const background = this.add.image(0, 0, 'skeld-bg').setOrigin(0, 0);
 
     // Use the image dimensions for the camera bounds.
     const mapWidth = background.width;
     const mapHeight = background.height;
+    const taskObject = map.objects
+      .flatMap(layer => layer.objects)
+      .find(object => object.name === 'UnlockManifolds');
 
-    // Red rectangle as a temporary player.
-    this._player = this.add.rectangle(450, 300, 24, 24, 0xff0000);
-    this.matter.add.gameObject(this._player, {
-      shape: {
-        type: 'rectangle',
-        width: 24,
-        height: 24,
-      },
-      friction: 0,
-      frictionAir: 0,
-      restitution: 0,
-    });
+    if (!taskObject || taskObject.x === undefined || taskObject.y === undefined) {
+      throw new Error('UnlockManifolds object not found in skeld.json');
+    }
+
+    this._taskX = taskObject.x;
+    this._taskY = taskObject.y;
+
+    this._interactionPrompt = this.add
+      .text(this._taskX, this._taskY - 100, 'Press [E] to interact', {
+        fontSize: '32px',
+        color: '#ffffff',
+        backgroundColor: '#111827',
+        padding: { x: 12, y: 8 },
+        fontStyle: 'bold',
+      })
+      .setOrigin(0.5)
+      .setDepth(500)
+      .setVisible(false);
+    // Using the original Covey.Town character sprite
+    this._player = this.matter.add.sprite(450, 300, 'atlas', 'misa-front');
+
+    this._player.setScale(3);
+    this._player.setFixedRotation();
+    this._player.setFriction(0, 0, 0);
+    this._player.setBounce(0);
+
     const playerBody = this._player.body as MatterJS.BodyType;
     this.matter.body.setInertia(playerBody, Infinity);
 
-    this._player.setPosition(4300, 1200); // default spawn position, can be changed later
+    const spawnObject = map.objects
+      .flatMap(layer => layer.objects)
+      .find(object => object.name === 'SpawnSeat1');
+
+    if (!spawnObject || spawnObject.x === undefined || spawnObject.y === undefined) {
+      throw new Error('SpawnSeat1 object not found in skeld.json');
+    }
+
+    this._player.setPosition(spawnObject.x, spawnObject.y);
     // WASD controls.
     const keyboard = this.input.keyboard;
     if (!keyboard) {
       throw new Error('Keyboard input is unavailable');
     }
+    this._interactKey = keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E);
     this._keys = keyboard.addKeys('W,A,S,D') as {
       W: Phaser.Input.Keyboard.Key;
       A: Phaser.Input.Keyboard.Key;
@@ -175,7 +212,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     const camera = this.cameras.main;
     camera.setBounds(0, 0, mapWidth, mapHeight);
-    camera.setZoom(0.5);
+    camera.setZoom(0.4);
     camera.startFollow(this._player, true);
 
     this.input.keyboard?.once('keydown-ESC', () => {
@@ -192,6 +229,30 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * This method is called on every game tick.
    */
   update(): void {
+    if (this._unlockManifoldsTask.isOpen) {
+      const body = this._player.body as MatterJS.BodyType;
+      this.matter.body.setVelocity(body, { x: 0, y: 0 });
+      return;
+    }
+
+    const distance = Phaser.Math.Distance.Between(
+      this._player.x,
+      this._player.y,
+      this._taskX,
+      this._taskY,
+    );
+
+    const inRange = distance <= 180;
+
+    this._interactionPrompt.setVisible(
+      inRange && !this._unlockManifoldsTask.isOpen && !this._unlockManifoldsTask.isCompleted,
+    );
+
+    if (inRange && Phaser.Input.Keyboard.JustDown(this._interactKey)) {
+      this._unlockManifoldsTask.open();
+      return;
+    }
+
     const body = this._player.body as MatterJS.BodyType;
     const speed = 7;
 
@@ -213,5 +274,17 @@ export default class ImpostorShipScene extends Phaser.Scene {
       x: dx * speed,
       y: dy * speed,
     });
+    if (dx < 0) {
+      this._player.anims.play('misa-left-walk', true);
+    } else if (dx > 0) {
+      this._player.anims.play('misa-right-walk', true);
+    } else if (dy < 0) {
+      this._player.anims.play('misa-back-walk', true);
+    } else if (dy > 0) {
+      this._player.anims.play('misa-front-walk', true);
+    } else {
+      this._player.anims.stop();
+      this._player.setTexture('atlas', 'misa-front');
+    }
   }
 }

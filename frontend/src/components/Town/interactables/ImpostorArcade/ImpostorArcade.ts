@@ -2,10 +2,12 @@
 import Interactable, { KnownInteractableTypes } from '../../Interactable';
 
 export default class ImpostorArcade extends Interactable {
+  private _labelText?: Phaser.GameObjects.Text;
   /**
    * Adds the arcade object to the scene, hides its original sprite,
    * and draws a visible placeholder arcade cabinet.
    */
+
   addedToScene(): void {
     super.addedToScene();
 
@@ -28,6 +30,40 @@ export default class ImpostorArcade extends Interactable {
     cabinet.fillCircle(this.x, this.y + 1, 3);
 
     cabinet.setDepth(4);
+
+    this._labelText = this.scene.add.text(
+      this.x,
+      this.y - 45,
+      'Press space to enter Graveyard Shift',
+      {
+        color: '#FFFFFF',
+        backgroundColor: '#000000',
+        padding: { x: 8, y: 5 },
+      },
+    );
+
+    this._labelText.setOrigin(0.5);
+    this._labelText.setVisible(false);
+    this._labelText.setDepth(5);
+  }
+
+  /**
+   * Displays the interaction prompt above the player when they overlap
+   * with the arcade cabinet.
+   */
+  overlap(): void {
+    if (!this._labelText) return;
+
+    const location = this.townController.ourPlayer.location;
+    this._labelText.setPosition(location.x, location.y - 60);
+    this._labelText.setVisible(true);
+  }
+
+  /**
+   * Hides the interaction prompt when the player leaves the arcade cabinet.
+   */
+  overlapExit(): void {
+    this._labelText?.setVisible(false);
   }
 
   /**

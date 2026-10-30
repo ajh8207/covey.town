@@ -278,7 +278,7 @@
    <polygon points="0,0 428,-2.66667 429.333,174.667 429.333,206.667 298.667,204 294.667,221.333 125.333,221.333 121.333,202.667 -8,206.667"/>
   </object>
  </objectgroup>
- <objectgroup id="4" name="Object Layer 2">
+ <objectgroup id="4" name="Object Layer 2" visible="0">
   <object id="40" name="Door" type="Door" x="4997.33" y="1030.67">
    <polygon points="0,0 -1.33333,-73.3333 85.3333,-70.6667 84,-12 80,-4"/>
   </object>
