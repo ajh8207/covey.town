@@ -2,6 +2,14 @@
 import Phaser from 'phaser';
 import TownController from '../../classes/TownController';
 import UnlockManifoldsTask from '../../classes/impostor/tasks/UnlockManifoldsTask';
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * How fast the player walks in the ship, as a Matter velocity (pixels per physics step). Named so
+ * the server-side speed check (DS-6) can be given the same limit.
+ */
+export const SHIP_MOVEMENT_SPEED = 4;
+
 export default class ImpostorShipScene extends Phaser.Scene {
   /**
    * Creates the impostor ship scene with the key `impostorShip`.
@@ -254,7 +262,6 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
 
     const body = this._player.body as MatterJS.BodyType;
-    const speed = 7;
 
     let dx = 0;
     let dy = 0;
@@ -271,8 +278,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
 
     this.matter.body.setVelocity(body, {
-      x: dx * speed,
-      y: dy * speed,
+      x: dx * SHIP_MOVEMENT_SPEED,
+      y: dy * SHIP_MOVEMENT_SPEED,
     });
     if (dx < 0) {
       this._player.anims.play('misa-left-walk', true);
