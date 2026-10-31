@@ -7,8 +7,8 @@ import SessionVisibilityPolicy, {
   VisibilityRoster,
 } from './SessionVisibilityPolicy';
 
-/** What the dev controls need from a Town: the session calls plus who is in the town. */
-export interface DevGhostHost extends SessionHost {
+/** What the dev controls need from a Town: two session calls plus who is in the town. */
+export interface DevGhostHost extends Pick<SessionHost, 'setVisibilityPolicy' | 'resyncPositions'> {
   /** The players currently in the town */
   readonly players: ReadonlyArray<{ readonly id: PlayerID; readonly userName: string }>;
 }

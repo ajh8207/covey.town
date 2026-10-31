@@ -11,6 +11,7 @@ import {
   ChatMessage,
   ConversationArea as ConversationAreaModel,
   CoveyTownSocket,
+  ForceMovePayload,
   Player as PlayerModel,
   PlayerLocation,
   ServerToClientEvents,
@@ -152,6 +153,67 @@ describe('TownController', () => {
 
       //Uses the correct (new) location when emitting that update locally
       expect(expectedPlayerUpdate.location).toEqual(newLocation);
+    });
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    describe('Forced moves (3.B1)', () => {
+      const payload: ForceMovePayload = { location: { x: 120, y: 340 }, seq: 4, reason: 'KILL' };
+
+      it('Passes a forceMove from the server on to local listeners, unchanged', () => {
+        emitEventAndExpectListenerFiring('forceMove', payload, 'forceMove', payload);
+      });
+      it('Keeps a location with fields left out as it came, so the scene can keep the rest', () => {
+        const partial: ForceMovePayload = {
+          location: { rotation: 'back' },
+          seq: 1,
+          reason: 'SPAWN',
+        };
+        const listener = emitEventAndExpectListenerFiring('forceMove', partial, 'forceMove');
+        expect(listener.mock.calls[0][0].location).toEqual({ rotation: 'back' });
+      });
+      it('Tells every listener, and passes on the sequence number and reason', () => {
+        const first = jest.fn();
+        const second = jest.fn();
+        testController.addListener('forceMove', first);
+        testController.addListener('forceMove', second);
+        getEventListener(mockSocket, 'forceMove')(payload);
+        expect(first).toHaveBeenCalledWith(expect.objectContaining({ seq: 4, reason: 'KILL' }));
+        expect(second).toHaveBeenCalledTimes(1);
+      });
+      it('Leaves our player where they are and sends nothing: the scene moves the sprite', () => {
+        const before = { ...testController.ourPlayer.location };
+        const movedListener = jest.fn();
+        testController.addListener('playerMoved', movedListener);
+        const onForceMove = getEventListener(mockSocket, 'forceMove');
+        mockClear(mockSocket);
+        onForceMove(payload);
+        expect(testController.ourPlayer.location).toEqual(before);
+        expect(movedListener).not.toHaveBeenCalled();
+        expect(mockSocket.emit).not.toHaveBeenCalled();
+      });
+      it('Acknowledges with the sequence number it is given, once, and nothing else', () => {
+        mockClear(mockSocket);
+        testController.ackForceMove(4);
+        expect(mockSocket.emit).toHaveBeenCalledTimes(1);
+        expect(mockSocket.emit).toHaveBeenCalledWith('forceMoveAck', 4);
+      });
+      it('Acknowledges each sequence number the scene passes, so a newer one can follow', () => {
+        mockClear(mockSocket);
+        testController.ackForceMove(1);
+        testController.ackForceMove(2);
+        expect(mockSocket.emit).toHaveBeenNthCalledWith(1, 'forceMoveAck', 1);
+        expect(mockSocket.emit).toHaveBeenNthCalledWith(2, 'forceMoveAck', 2);
+      });
+      it('Still sends our movement while the town scene is paused, as in the ship', () => {
+        testController.pause();
+        const newLocation: PlayerLocation = {
+          ...testController.ourPlayer.location,
+          x: 9000,
+          y: 7000,
+        };
+        testController.emitMovement(newLocation);
+        expect(mockSocket.emit).toHaveBeenCalledWith('playerMovement', newLocation);
+        expect(testController.ourPlayer.location).toEqual(newLocation);
+      });
     });
     describe('nearbyPlayers', () => {
       const placeAt = (player: PlayerController, x: number) => {

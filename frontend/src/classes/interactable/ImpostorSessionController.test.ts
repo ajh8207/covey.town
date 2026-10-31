@@ -147,6 +147,7 @@ describe('ImpostorSessionController', () => {
                 status: status || 'WAITING_FOR_PLAYERS',
                 alivePlayers: alivePlayers || [],
                 deadPlayers: deadPlayers || [],
+                bodies: [],
                 tasksCompleted: tasksCompleted || 0,
                 totalTasks: totalTasks || 0,
                 isMeetingActive: isMeetingActive || false,

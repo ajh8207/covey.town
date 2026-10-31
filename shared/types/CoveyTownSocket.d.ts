@@ -232,6 +232,8 @@ export interface ImpostorGameState extends GameState {
   alivePlayers: ReadonlyArray<PlayerID>;
   /** PlayerIDs of players who have died or become ghosts */
   deadPlayers: ReadonlyArray<PlayerID>;
+  /** Bodies lying where players were killed; a report is possible until the body is removed */
+  bodies: ReadonlyArray<{ playerID: PlayerID; location: PlayerLocation }>;
   /** Total number of tasks completed across all crewmates */
   tasksCompleted: number;
   /** Total number of tasks required to achieve a task victory */

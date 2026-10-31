@@ -16,6 +16,7 @@ import useTownController from '../hooks/useTownController';
 import {
   ChatMessage,
   CoveyTownSocket,
+  ForceMovePayload,
   GameState,
   ImpostorPrivateState,
   Interactable as InteractableAreaModel,
@@ -99,6 +100,14 @@ export type TownEvents = {
    * An event that indicates private Impostor game state was received for this player.
    */
   impostorPrivateUpdate: (privateState: ImpostorPrivateState) => void;
+
+  /**
+   * An event that indicates the server moved our player (a meeting, a kill, or a spawn). The
+   * listener, the ship scene, must move our sprite to `location` (a missing field means "keep
+   * the current value") and then call `TownController.ackForceMove(seq)`. Until it does, the
+   * server ignores our movement, or for 2 seconds if the acknowledgement is lost.
+   */
+  forceMove: (payload: ForceMovePayload) => void;
 
   /**
    * An event that indicates that the set of active interactable areas has changed. This event is dispatched
@@ -515,6 +524,24 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     this._socket.on('impostorPrivateUpdate', privateState => {
       this.emit('impostorPrivateUpdate', privateState);
     });
+
+    /**
+     * When the server moves our player, pass it on to the listeners (the ship scene). The server
+     * sends this to us alone. Nothing is applied here: the scene owns the sprite and must
+     * acknowledge with ackForceMove once it has moved it.
+     */
+    this._socket.on('forceMove', payload => {
+      this.emit('forceMove', payload);
+    });
+  }
+
+  /**
+   * Tells the server our player has applied a forced move, so it accepts our movement again.
+   *
+   * @param seq the `seq` of the `forceMove` event being acknowledged
+   */
+  public ackForceMove(seq: number) {
+    this._socket.emit('forceMoveAck', seq);
   }
 
   /**

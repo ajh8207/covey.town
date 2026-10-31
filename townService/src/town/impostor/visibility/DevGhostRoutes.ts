@@ -29,7 +29,10 @@ export interface DevRouteRegistrar {
  *
  * @returns the user name, or undefined if the request names nobody who is in the town
  */
-function requestedUserName(town: DevGhostHost, query: Express.Request['query']) {
+export function requestedUserName(
+  town: Pick<DevGhostHost, 'players'>,
+  query: Express.Request['query'],
+) {
   const { name, player } = query;
   if (typeof name === 'string' && name.length > 0) {
     return name;

@@ -10,6 +10,8 @@ import {
   ChatMessage,
   ConversationArea as ConversationAreaModel,
   CoveyTownSocket,
+  ForceMoveReason,
+  ImpostorPrivateState,
   Interactable,
   InteractableCommand,
   InteractableCommandBase,
@@ -24,6 +26,8 @@ import {
 import { logError } from '../Utils';
 import ConversationArea from './ConversationArea';
 import GameAreaFactory from './games/GameAreaFactory';
+import Clock, { systemClock } from './impostor/Clock';
+import ForceMoveTracker from './impostor/movement/ForceMoveTracker';
 import SessionHost from './impostor/SessionHost';
 import VisibilityPolicy from './impostor/visibility/VisibilityPolicy';
 import InteractableArea from './InteractableArea';
@@ -121,14 +125,25 @@ export default class Town implements SessionHost {
    */
   private _sentAreasByViewer: Map<PlayerID, Map<InteractableID, string>> = new Map();
 
+  /** Which players still owe the server a `forceMoveAck`, and so have their own moves ignored */
+  private readonly _forceMoves: ForceMoveTracker;
+
+  /** The players the session marked as taking part in the match (see `setPlayersInMatch`) */
+  private readonly _playersInMatch = new Set<PlayerID>();
+
   private _chatMessages: ChatMessage[] = [];
 
+  /**
+   * @param clock schedules the forced-move acknowledgement timeout; tests pass a fake one
+   */
   constructor(
     friendlyName: string,
     isPubliclyListed: boolean,
     townID: string,
     broadcastEmitter: BroadcastOperator<ServerToClientEvents, SocketData>,
+    clock: Clock = systemClock,
   ) {
+    this._forceMoves = new ForceMoveTracker(clock);
     this._townID = townID;
     this._capacity = 50;
     this._townUpdatePassword = nanoid(24);
@@ -184,13 +199,22 @@ export default class Town implements SessionHost {
     });
 
     // Register an event listener for the client socket: if the client updates their
-    // location, inform the CoveyTownController
+    // location, inform the CoveyTownController. Ignored while the player still owes the server
+    // an acknowledgement of a forced move: a move sent before the client saw the teleport must
+    // not undo it.
     socket.on('playerMovement', (movementData: PlayerLocation) => {
+      if (this._forceMoves.isPending(newPlayer.id)) {
+        return;
+      }
       try {
         this._updatePlayerLocation(newPlayer, movementData);
       } catch (err) {
         logError(err);
       }
+    });
+
+    socket.on('forceMoveAck', (seq: number) => {
+      this._forceMoves.acknowledge(newPlayer.id, seq);
     });
 
     // Set up a listener to process updates to interactables.
@@ -273,6 +297,8 @@ export default class Town implements SessionHost {
    */
   private _removePlayer(player: Player): void {
     this._socketByPlayer.delete(player.id);
+    this._forceMoves.forget(player.id);
+    this._playersInMatch.delete(player.id);
     if (player.location.interactableID) {
       this._removePlayerFromInteractable(player);
     }
@@ -300,7 +326,12 @@ export default class Town implements SessionHost {
       conv => conv.id === player.location.interactableID,
     );
 
-    if (!prevInteractable?.contains(location)) {
+    if (this.isInMatch(player.id)) {
+      // Ship coordinates (the ship is 9888 x 7264, the town 3840 x 1440) say nothing about town
+      // areas, so a ship position can never add the player to one.
+      prevInteractable?.remove(player);
+      location.interactableID = undefined;
+    } else if (!prevInteractable?.contains(location)) {
       if (prevInteractable) {
         // Remove from old area
         prevInteractable.remove(player);
@@ -330,6 +361,69 @@ export default class Town implements SessionHost {
    */
   public setVisibilityPolicy(policy: VisibilityPolicy | undefined): void {
     this._visibilityPolicy = policy;
+  }
+
+  /**
+   * Moves a player to a place of the server's choosing and makes them acknowledge it.
+   *
+   * The player's position is set on the server and sent to everyone who may see them, through the
+   * same choke point as any move. Only the target's socket receives `forceMove`. Until it answers
+   * with `forceMoveAck(seq)`, or 2 seconds pass, their own `playerMovement` is ignored. A second
+   * call while one is waiting replaces it. A player who is not connected is ignored.
+   *
+   * @param playerID the player to move
+   * @param location the new position; fields left out keep their current value
+   * @param reason why the player is being moved
+   */
+  public forceMove(
+    playerID: PlayerID,
+    location: Partial<PlayerLocation>,
+    reason: ForceMoveReason,
+  ): void {
+    const player = this._players.find(eachPlayer => eachPlayer.id === playerID);
+    const socket = this._socketByPlayer.get(playerID);
+    if (!player || !socket) {
+      return;
+    }
+    const seq = this._forceMoves.issue(playerID);
+    this._updatePlayerLocation(player, { ...player.location, ...location });
+    socket.emit('forceMove', { location, seq, reason });
+  }
+
+  /**
+   * Sends private game state to exactly one player.
+   *
+   * @param playerID the only player who receives it
+   * @param state what to send; a player who is not connected is ignored
+   */
+  public sendPrivateState(playerID: PlayerID, state: ImpostorPrivateState): void {
+    this._socketByPlayer.get(playerID)?.emit('impostorPrivateUpdate', state);
+  }
+
+  /**
+   * @param playerID the player to check
+   * @returns true if the session marked the player as taking part in the match; a set lookup,
+   * because it runs for every movement
+   */
+  public isInMatch(playerID: PlayerID): boolean {
+    return this._playersInMatch.has(playerID);
+  }
+
+  /**
+   * Replaces the list of players taking part in the match; an empty list ends the match. A listed
+   * player who stands in a town area is removed from it right away: their `interactableID` is
+   * cleared and the players who may see them are told, through the usual choke point.
+   *
+   * @param playerIDs everyone in the match, or [] when there is none
+   */
+  public setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void {
+    this._playersInMatch.clear();
+    playerIDs.forEach(eachID => this._playersInMatch.add(eachID));
+    for (const player of this._players) {
+      if (this._playersInMatch.has(player.id) && player.location.interactableID) {
+        this._removePlayerFromInteractable(player);
+      }
+    }
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.

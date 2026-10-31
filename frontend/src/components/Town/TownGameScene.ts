@@ -5,6 +5,7 @@ import PlayerController, { MOVEMENT_SPEED } from '../../classes/PlayerController
 import TownController from '../../classes/TownController';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
 import { Callback } from '../VideoCall/VideoFrontend/types';
+import { devForceMoveEnabled } from './DevForceMove';
 import Interactable from './Interactable';
 import ConversationArea from './interactables/ConversationArea';
 import GameArea from './interactables/GameArea';
@@ -516,6 +517,15 @@ export default class TownGameScene extends Phaser.Scene {
     this._onGameReadyListeners.forEach(listener => listener());
     this._onGameReadyListeners = [];
     this.coveyTownController.addListener('playersChanged', players => this.updatePlayers(players));
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Dev only (off by default): act on a server forceMove here, since the ship scene that will
+    // handle it is not wired yet. See DevForceMove.ts.
+    if (devForceMoveEnabled(process.env.NEXT_PUBLIC_DEV_FORCEMOVE)) {
+      this.coveyTownController.addListener('forceMove', ({ location, seq }) => {
+        this.moveOurPlayerTo(location);
+        this.coveyTownController.ackForceMove(seq);
+      });
+    }
   }
 
   createPlayerSprites(player: PlayerController) {
