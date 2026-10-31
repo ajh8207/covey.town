@@ -1,0 +1,500 @@
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+import InvalidParametersError from '../../../lib/InvalidParametersError';
+import { PlayerID, PlayerLocation } from '../../../types/CoveyTownSocket';
+import KillValidator, {
+  KillCheck,
+  KillContext,
+  KILL_DISTANCE_PX,
+  KILL_INVALID_TARGET,
+  KILL_NOT_ALLOWED,
+  KILL_ON_COOLDOWN,
+  KILL_OUT_OF_RANGE,
+  KILL_POSITION_UNKNOWN,
+} from './KillValidator';
+
+const KILLER_ID = 'killer';
+const VICTIM_ID = 'victim';
+const BYSTANDER_ID = 'bystander';
+const NOW_MS = 100000;
+const RANGE_PX = 200;
+
+/** A player standing at (x, y); rotation and movement play no part in the kill rules. */
+function at(x: number, y: number, moving = false): PlayerLocation {
+  return { x, y, rotation: 'front', moving };
+}
+
+/** A kill that passes every built-in check: both alive, 100 px apart, no cooldown running. */
+function validContext(overrides: Partial<KillContext> = {}): KillContext {
+  return {
+    killerID: KILLER_ID,
+    victimID: VICTIM_ID,
+    killerLocation: at(1000, 1000),
+    victimLocation: at(1100, 1000),
+    nowMs: NOW_MS,
+    killCooldownEndsAtMs: NOW_MS - 5000,
+    killDistancePx: RANGE_PX,
+    livingPlayerIDs: new Set([KILLER_ID, VICTIM_ID, BYSTANDER_ID]),
+    ...overrides,
+  };
+}
+
+/** The exact message the validator rejects the context with, or undefined if it accepts it. */
+function rejectionOf(validator: KillValidator, context: KillContext): string | undefined {
+  try {
+    validator.validate(context);
+  } catch (error) {
+    expect(error).toBeInstanceOf(InvalidParametersError);
+    return (error as InvalidParametersError).message;
+  }
+  return undefined;
+}
+
+function withoutPlayer(context: KillContext, playerID: PlayerID): KillContext {
+  const living = new Set(context.livingPlayerIDs);
+  living.delete(playerID);
+  return { ...context, livingPlayerIDs: living };
+}
+
+/** One way to break a single built-in check, independent of the ways to break the others. */
+interface Breaker {
+  name: string;
+  message: string;
+  apply(context: KillContext): KillContext;
+}
+
+/** One breaker per built-in check, in the order the validator has to run the checks. */
+const BREAKERS: ReadonlyArray<Breaker> = [
+  {
+    name: 'killer is dead',
+    message: KILL_NOT_ALLOWED,
+    apply: context => withoutPlayer(context, KILLER_ID),
+  },
+  {
+    name: 'killer targets themself',
+    message: KILL_INVALID_TARGET,
+    apply: context => ({ ...context, victimID: KILLER_ID }),
+  },
+  {
+    name: 'victim is dead',
+    message: KILL_INVALID_TARGET,
+    apply: context => withoutPlayer(context, VICTIM_ID),
+  },
+  {
+    name: 'killer position is unknown',
+    message: KILL_POSITION_UNKNOWN,
+    apply: context => ({ ...context, killerLocation: undefined }),
+  },
+  {
+    name: 'victim position is unknown',
+    message: KILL_POSITION_UNKNOWN,
+    apply: context => ({ ...context, victimLocation: undefined }),
+  },
+  {
+    name: 'cooldown is running',
+    message: KILL_ON_COOLDOWN,
+    apply: context => ({ ...context, killCooldownEndsAtMs: context.nowMs + 1 }),
+  },
+  {
+    name: 'victim is out of range',
+    message: KILL_OUT_OF_RANGE,
+    apply: context => ({ ...context, killDistancePx: 1 }),
+  },
+];
+
+describe('KillValidator', () => {
+  let validator: KillValidator;
+
+  beforeEach(() => {
+    validator = new KillValidator();
+  });
+
+  describe('rejection messages', () => {
+    it('Has a different non-empty message for each kind of rejection', () => {
+      const messages = [
+        KILL_INVALID_TARGET,
+        KILL_NOT_ALLOWED,
+        KILL_ON_COOLDOWN,
+        KILL_OUT_OF_RANGE,
+        KILL_POSITION_UNKNOWN,
+      ];
+      expect(new Set(messages).size).toBe(messages.length);
+      messages.forEach(eachMessage => expect(eachMessage.length).toBeGreaterThan(0));
+    });
+    it('Throws an InvalidParametersError whose message is the constant, not a copy of it', () => {
+      const context = validContext({ killCooldownEndsAtMs: NOW_MS + 1 });
+      expect(() => validator.validate(context)).toThrow(InvalidParametersError);
+      expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
+    });
+  });
+
+  describe('a kill that passes every check', () => {
+    it('Is accepted', () => {
+      expect(rejectionOf(validator, validContext())).toBeUndefined();
+    });
+    it('Is accepted when only the killer and the victim are alive', () => {
+      const context = validContext({ livingPlayerIDs: new Set([KILLER_ID, VICTIM_ID]) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Ignores rotation, movement and the area a player stands in', () => {
+      const context = validContext({
+        killerLocation: { x: 1000, y: 1000, rotation: 'left', moving: true, interactableID: 'a' },
+        victimLocation: { x: 1100, y: 1000, rotation: 'back', moving: true },
+      });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Does not change the context it is given', () => {
+      const context = Object.freeze(
+        validContext({
+          killerLocation: Object.freeze(at(1000, 1000)),
+          victimLocation: Object.freeze(at(1100, 1000)),
+        }),
+      );
+      const livingBefore = Array.from(context.livingPlayerIDs);
+      expect(rejectionOf(validator, context)).toBeUndefined();
+      expect(rejectionOf(validator, withoutPlayer(context, VICTIM_ID))).toBe(KILL_INVALID_TARGET);
+      expect(Array.from(context.livingPlayerIDs)).toEqual(livingBefore);
+    });
+    it('Gives the same answer every time and from every validator', () => {
+      const context = validContext({ killDistancePx: 99 });
+      expect(rejectionOf(validator, context)).toBe(KILL_OUT_OF_RANGE);
+      expect(rejectionOf(validator, context)).toBe(KILL_OUT_OF_RANGE);
+      expect(rejectionOf(new KillValidator(), context)).toBe(KILL_OUT_OF_RANGE);
+    });
+  });
+
+  describe('each check on its own', () => {
+    it.each(BREAKERS.map(eachBreaker => [eachBreaker.name, eachBreaker] as const))(
+      'Rejects when the %s and nothing else is wrong',
+      (_name, breaker) => {
+        expect(rejectionOf(validator, breaker.apply(validContext()))).toBe(breaker.message);
+      },
+    );
+  });
+
+  describe('basic validity', () => {
+    it('Rejects a killer who is not alive', () => {
+      const context = withoutPlayer(validContext(), KILLER_ID);
+      expect(rejectionOf(validator, context)).toBe(KILL_NOT_ALLOWED);
+    });
+    it('Rejects a killer who is not in the match at all', () => {
+      const context = validContext({ killerID: 'spectator' });
+      expect(rejectionOf(validator, context)).toBe(KILL_NOT_ALLOWED);
+    });
+    it('Rejects a killer when nobody is alive', () => {
+      const context = validContext({ livingPlayerIDs: new Set() });
+      expect(rejectionOf(validator, context)).toBe(KILL_NOT_ALLOWED);
+    });
+    it('Rejects a player killing themself, even standing on their own spot', () => {
+      const context = validContext({ victimID: KILLER_ID, victimLocation: at(1000, 1000) });
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
+    });
+    it('Rejects a victim who is dead', () => {
+      const context = withoutPlayer(validContext(), VICTIM_ID);
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
+    });
+    it('Rejects a victim who is not in the match at all', () => {
+      const context = validContext({ victimID: 'town-player' });
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
+    });
+    it('Does not say where a dead victim is: out of range and unknown give the same answer', () => {
+      const dead = withoutPlayer(validContext(), VICTIM_ID);
+      const farAway = { ...dead, victimLocation: at(9000, 9000) };
+      const nowhere = { ...dead, victimLocation: undefined };
+      expect(rejectionOf(validator, dead)).toBe(KILL_INVALID_TARGET);
+      expect(rejectionOf(validator, farAway)).toBe(KILL_INVALID_TARGET);
+      expect(rejectionOf(validator, nowhere)).toBe(KILL_INVALID_TARGET);
+    });
+    it('Does not say how far away a dead killer is from anyone', () => {
+      const context = {
+        ...withoutPlayer(validContext(), KILLER_ID),
+        victimLocation: at(9000, 9000),
+      };
+      expect(rejectionOf(validator, context)).toBe(KILL_NOT_ALLOWED);
+    });
+  });
+
+  describe('known positions', () => {
+    it('Rejects when the server has no position for the killer', () => {
+      const context = validContext({ killerLocation: undefined });
+      expect(rejectionOf(validator, context)).toBe(KILL_POSITION_UNKNOWN);
+    });
+    it('Rejects when the server has no position for the victim', () => {
+      const context = validContext({ victimLocation: undefined });
+      expect(rejectionOf(validator, context)).toBe(KILL_POSITION_UNKNOWN);
+    });
+    it('Rejects when neither position is known', () => {
+      const context = validContext({ killerLocation: undefined, victimLocation: undefined });
+      expect(rejectionOf(validator, context)).toBe(KILL_POSITION_UNKNOWN);
+    });
+    it('Never lets an unknown position pass, whatever else is fine', () => {
+      const context = validContext({
+        victimLocation: undefined,
+        killCooldownEndsAtMs: undefined,
+        killDistancePx: Number.MAX_VALUE,
+      });
+      expect(rejectionOf(validator, context)).toBe(KILL_POSITION_UNKNOWN);
+    });
+    it('Asks about positions before the cooldown and the range', () => {
+      const context = validContext({
+        killerLocation: undefined,
+        killCooldownEndsAtMs: NOW_MS + 5000,
+        killDistancePx: 1,
+      });
+      expect(rejectionOf(validator, context)).toBe(KILL_POSITION_UNKNOWN);
+    });
+    it('Treats the point (0, 0) as a known position', () => {
+      const context = validContext({ killerLocation: at(0, 0), victimLocation: at(0, 100) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+  });
+
+  describe('cooldown', () => {
+    it('Allows a kill exactly when the cooldown ends', () => {
+      const context = validContext({ killCooldownEndsAtMs: NOW_MS });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Rejects a kill 1 ms before the cooldown ends', () => {
+      const context = validContext({ killCooldownEndsAtMs: NOW_MS + 1 });
+      expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
+    });
+    it('Rejects a kill long before the cooldown ends', () => {
+      const context = validContext({ killCooldownEndsAtMs: NOW_MS + 20000 });
+      expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
+    });
+    it('Allows a kill long after the cooldown ended', () => {
+      const context = validContext({ killCooldownEndsAtMs: 0 });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Allows a kill when no cooldown is running', () => {
+      const context = validContext({ killCooldownEndsAtMs: undefined });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Allows a kill with no cooldown running at time 0', () => {
+      const context = validContext({ nowMs: 0, killCooldownEndsAtMs: undefined });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Allows a kill when the cooldown ends at time 0 and it is time 0', () => {
+      const context = validContext({ nowMs: 0, killCooldownEndsAtMs: 0 });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Rejects when the cooldown end is not a number', () => {
+      const context = validContext({ killCooldownEndsAtMs: Number.NaN });
+      expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
+    });
+    it('Rejects when the time is not a number', () => {
+      const context = validContext({ nowMs: Number.NaN });
+      expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
+    });
+    it('Asks about the cooldown before the range', () => {
+      const context = validContext({ killCooldownEndsAtMs: NOW_MS + 1, killDistancePx: 1 });
+      expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
+    });
+  });
+
+  describe('range', () => {
+    it('Allows a victim exactly at the range, straight across', () => {
+      const context = validContext({ victimLocation: at(1000 + RANGE_PX, 1000) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Allows a victim exactly at the range, straight up and down', () => {
+      const context = validContext({ victimLocation: at(1000, 1000 - RANGE_PX) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Allows a victim exactly at the range along a diagonal (a 3-4-5 triangle)', () => {
+      const context = validContext({ victimLocation: at(1000 + 120, 1000 + 160) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Rejects a victim 0.001 px beyond the range', () => {
+      const context = validContext({ victimLocation: at(1000 + RANGE_PX + 0.001, 1000) });
+      expect(rejectionOf(validator, context)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Rejects a victim 0.001 px beyond the range along a diagonal', () => {
+      const context = validContext({ victimLocation: at(1000 + 120.001, 1000 + 160.001) });
+      expect(rejectionOf(validator, context)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Measures the straight line, not the sum of the two axes', () => {
+      // 120 + 120 = 240 > 200, but the straight line is 169.7.
+      const context = validContext({ victimLocation: at(1000 + 120, 1000 + 120) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Measures the straight line, not the larger of the two axes', () => {
+      // The larger axis is 150 <= 200, but the straight line is 212.1.
+      const context = validContext({ victimLocation: at(1000 + 150, 1000 + 150) });
+      expect(rejectionOf(validator, context)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Gives the same answer whichever of the two is on the left', () => {
+      const near = validContext({ victimLocation: at(1000 - RANGE_PX, 1000) });
+      const far = validContext({ victimLocation: at(1000 - RANGE_PX - 1, 1000) });
+      expect(rejectionOf(validator, near)).toBeUndefined();
+      expect(rejectionOf(validator, far)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Allows two players standing on the same spot', () => {
+      const context = validContext({ victimLocation: at(1000, 1000) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it('Measures across the origin and with negative coordinates', () => {
+      const context = validContext({ killerLocation: at(-50, -50), victimLocation: at(50, 50) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+      const tooFar = validContext({ killerLocation: at(-150, -150), victimLocation: at(150, 150) });
+      expect(rejectionOf(validator, tooFar)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Allows only the same spot when the range is 0', () => {
+      const sameSpot = validContext({ killDistancePx: 0, victimLocation: at(1000, 1000) });
+      const apart = validContext({ killDistancePx: 0, victimLocation: at(1000.001, 1000) });
+      expect(rejectionOf(validator, sameSpot)).toBeUndefined();
+      expect(rejectionOf(validator, apart)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Rejects every kill when the range is negative, even on the same spot', () => {
+      const sameSpot = validContext({ killDistancePx: -1, victimLocation: at(1000, 1000) });
+      const apart = validContext({ killDistancePx: -200 });
+      expect(rejectionOf(validator, sameSpot)).toBe(KILL_OUT_OF_RANGE);
+      expect(rejectionOf(validator, apart)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Rejects when the range is not a number', () => {
+      const context = validContext({ killDistancePx: Number.NaN });
+      expect(rejectionOf(validator, context)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Rejects when a coordinate is not a number', () => {
+      const killerBad = validContext({ killerLocation: at(Number.NaN, 1000) });
+      const victimBad = validContext({ victimLocation: at(1100, Number.NaN) });
+      expect(rejectionOf(validator, killerBad)).toBe(KILL_OUT_OF_RANGE);
+      expect(rejectionOf(validator, victimBad)).toBe(KILL_OUT_OF_RANGE);
+    });
+  });
+
+  describe('order of the checks', () => {
+    it('Puts a dead killer before a bad target', () => {
+      const context = withoutPlayer(validContext({ victimID: KILLER_ID }), KILLER_ID);
+      expect(rejectionOf(validator, context)).toBe(KILL_NOT_ALLOWED);
+    });
+    it('Puts a bad target before an unknown position', () => {
+      const context = withoutPlayer(validContext({ victimLocation: undefined }), VICTIM_ID);
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
+    });
+    it('Puts the cooldown before the range', () => {
+      const context = validContext({ killCooldownEndsAtMs: NOW_MS + 1, killDistancePx: 1 });
+      expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
+    });
+    it('Reports the first failing check for every combination of failing checks', () => {
+      const mismatches: string[] = [];
+      for (let mask = 1; mask < 2 ** BREAKERS.length; mask++) {
+        const broken = BREAKERS.filter(
+          (_breaker, index) => Math.floor(mask / 2 ** index) % 2 === 1,
+        );
+        const context = broken.reduce(
+          (current, eachBreaker) => eachBreaker.apply(current),
+          validContext(),
+        );
+        const actual = rejectionOf(validator, context);
+        if (actual !== broken[0].message) {
+          const names = broken.map(eachBreaker => eachBreaker.name).join(' + ');
+          mismatches.push(`${names}: got ${actual}, wanted ${broken[0].message}`);
+        }
+      }
+      expect(mismatches).toEqual([]);
+    });
+  });
+
+  describe('extra checks', () => {
+    it('Runs an extra check once, with the same context, when the built-in checks pass', () => {
+      const extra = jest.fn<string | undefined, [KillContext]>(() => undefined);
+      const context = validContext();
+      expect(rejectionOf(new KillValidator([extra]), context)).toBeUndefined();
+      expect(extra).toHaveBeenCalledTimes(1);
+      expect(extra.mock.calls[0][0]).toBe(context);
+    });
+    it('Rejects even when an extra check returns an empty message', () => {
+      const extra: KillCheck = () => '';
+      expect(rejectionOf(new KillValidator([extra]), validContext())).toBe('');
+    });
+    it('Rejects with the message an extra check returns', () => {
+      const extra: KillCheck = () => 'Kills are not allowed during a meeting';
+      expect(rejectionOf(new KillValidator([extra]), validContext())).toBe(
+        'Kills are not allowed during a meeting',
+      );
+    });
+    it.each(BREAKERS.map(eachBreaker => [eachBreaker.name, eachBreaker] as const))(
+      'Does not run an extra check when the %s',
+      (_name, breaker) => {
+        const extra = jest.fn<string | undefined, [KillContext]>(() => 'extra');
+        const context = breaker.apply(validContext());
+        expect(rejectionOf(new KillValidator([extra]), context)).toBe(breaker.message);
+        expect(extra).not.toHaveBeenCalled();
+      },
+    );
+    it('Runs extra checks in the order given and stops at the first rejection', () => {
+      const calls: string[] = [];
+      const passes: KillCheck = () => {
+        calls.push('passes');
+        return undefined;
+      };
+      const firstFailure: KillCheck = () => {
+        calls.push('firstFailure');
+        return 'first';
+      };
+      const secondFailure: KillCheck = () => {
+        calls.push('secondFailure');
+        return 'second';
+      };
+      const extraValidator = new KillValidator([passes, firstFailure, secondFailure]);
+      expect(rejectionOf(extraValidator, validContext())).toBe('first');
+      expect(calls).toEqual(['passes', 'firstFailure']);
+    });
+    it('Keeps the checks it was built with when the list is changed afterwards', () => {
+      const extraChecks: KillCheck[] = [];
+      const extraValidator = new KillValidator(extraChecks);
+      extraChecks.push(() => 'added later');
+      expect(rejectionOf(extraValidator, validContext())).toBeUndefined();
+    });
+    it('Takes DS-16 style checks that close over the session', () => {
+      // The roles and the phase are not part of KillContext. A DS-16 check closes over the
+      // session instead, runs after the built-in checks, and returns a message of its own.
+      const session = { phase: 'play', impostors: new Set([KILLER_ID]) };
+      const killWrongPhase = 'Kills are only allowed during play';
+      const playPhaseOnly: KillCheck = () =>
+        session.phase === 'play' ? undefined : killWrongPhase;
+      const impostorsOnly: KillCheck = context =>
+        session.impostors.has(context.killerID) ? undefined : KILL_NOT_ALLOWED;
+      const noImpostorVictims: KillCheck = context =>
+        session.impostors.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
+      const ds16Validator = new KillValidator([playPhaseOnly, impostorsOnly, noImpostorVictims]);
+
+      expect(rejectionOf(ds16Validator, validContext())).toBeUndefined();
+
+      session.phase = 'meeting';
+      expect(rejectionOf(ds16Validator, validContext())).toBe(killWrongPhase);
+      session.phase = 'play';
+
+      session.impostors = new Set([BYSTANDER_ID]);
+      expect(rejectionOf(ds16Validator, validContext())).toBe(KILL_NOT_ALLOWED);
+
+      session.impostors = new Set([KILLER_ID, VICTIM_ID]);
+      expect(rejectionOf(ds16Validator, validContext())).toBe(KILL_INVALID_TARGET);
+    });
+  });
+
+  describe('default kill distance', () => {
+    it('Is six 32 px tiles', () => {
+      expect(KILL_DISTANCE_PX).toBe(6 * 32);
+    });
+    it('Allows a victim exactly at the default distance and rejects one 1 px further', () => {
+      const exactly = validContext({
+        killDistancePx: KILL_DISTANCE_PX,
+        victimLocation: at(1000 + KILL_DISTANCE_PX, 1000),
+      });
+      const further = validContext({
+        killDistancePx: KILL_DISTANCE_PX,
+        victimLocation: at(1000 + KILL_DISTANCE_PX + 1, 1000),
+      });
+      expect(rejectionOf(validator, exactly)).toBeUndefined();
+      expect(rejectionOf(validator, further)).toBe(KILL_OUT_OF_RANGE);
+    });
+    it('Allows a victim standing right next to the killer (about 90 px between centers)', () => {
+      const context = validContext({
+        killDistancePx: KILL_DISTANCE_PX,
+        victimLocation: at(1090, 1000),
+      });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+  });
+});
