@@ -21,6 +21,9 @@ export default interface Clock {
    * @param handle what {@link Clock.setTimeout} returned
    */
   clearTimeout(handle: TimerHandle): void;
+
+  /** @returns the current time in milliseconds (epoch milliseconds for the real clock) */
+  now(): number;
 }
 
 /**
@@ -35,5 +38,8 @@ export const systemClock: Clock = {
   },
   clearTimeout(handle) {
     clearTimeout(handle as ReturnType<typeof setTimeout>);
+  },
+  now() {
+    return Date.now();
   },
 };

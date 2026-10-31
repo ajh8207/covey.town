@@ -11,11 +11,18 @@ interface ScheduledCallback {
  * A clock that only moves when a test calls {@link FakeClock.advance}. For tests only.
  */
 export default class FakeClock implements Clock {
-  private _nowMs = 0;
+  private _nowMs: number;
 
   private _nextHandle = 1;
 
   private readonly _scheduled = new Map<number, ScheduledCallback>();
+
+  /**
+   * @param startMs the time the clock reads before it is first advanced
+   */
+  constructor(startMs = 0) {
+    this._nowMs = startMs;
+  }
 
   /** How many callbacks are waiting to run */
   get pendingCount(): number {
@@ -31,6 +38,10 @@ export default class FakeClock implements Clock {
 
   public clearTimeout(handle: TimerHandle): void {
     this._scheduled.delete(handle as number);
+  }
+
+  public now(): number {
+    return this._nowMs;
   }
 
   /**

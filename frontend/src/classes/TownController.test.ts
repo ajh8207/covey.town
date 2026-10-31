@@ -215,6 +215,161 @@ describe('TownController', () => {
         expect(testController.ourPlayer.location).toEqual(newLocation);
       });
     });
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    describe('Movement heartbeat (3.B1)', () => {
+      const walking: PlayerLocation = { x: 100, y: 200, rotation: 'right', moving: true };
+
+      /** Socket calls made by a test placing our player, which are not heartbeat sends */
+      const placingCalls = new Set<unknown>();
+
+      /** The playerMovement payloads sent to the server, oldest first */
+      function movementsSent(): PlayerLocation[] {
+        return mockSocket.emit.mock.calls
+          .filter(eachCall => eachCall[0] === 'playerMovement' && !placingCalls.has(eachCall))
+          .map(eachCall => eachCall[1] as PlayerLocation);
+      }
+
+      beforeEach(() => {
+        jest.useFakeTimers();
+        mockSocket.emit.mockClear();
+        placingCalls.clear();
+      });
+      afterEach(() => {
+        testController.stopMovementHeartbeat();
+        jest.useRealTimers();
+      });
+
+      let callbackLocation: PlayerLocation;
+
+      /**
+       * The two ways a scene can start the heartbeat. `place` puts our player somewhere: with no
+       * argument through emitMovement (as the ship scene will), with a callback by changing what
+       * the callback returns. Sends made by `place` itself are left out of movementsSent, so only
+       * heartbeat sends are counted.
+       */
+      const forms: Array<{
+        name: string;
+        start: () => void;
+        place: (location: PlayerLocation) => void;
+      }> = [
+        {
+          name: 'with no argument (re-sends ourPlayer.location)',
+          start: () => testController.startMovementHeartbeat(),
+          place: location => {
+            testController.emitMovement(location);
+            const { calls } = mockSocket.emit.mock;
+            placingCalls.add(calls[calls.length - 1]);
+          },
+        },
+        {
+          name: 'with a callback (sends the callback location)',
+          start: () => testController.startMovementHeartbeat(() => callbackLocation),
+          place: location => {
+            callbackLocation = location;
+          },
+        },
+      ];
+
+      describe.each(forms)('Started $name', ({ start, place }) => {
+        beforeEach(() => {
+          // The other form's source stands still, so a test cannot pass by reading the wrong one
+          testController.ourPlayer.location = { ...walking, x: -1, moving: false };
+          callbackLocation = { ...walking, x: -2, moving: false };
+        });
+
+        it('Sends nothing until started', () => {
+          place(walking);
+          jest.advanceTimersByTime(1000);
+          expect(movementsSent()).toEqual([]);
+        });
+        it('Sends the newest location every 100 ms while we walk', () => {
+          place(walking);
+          start();
+          jest.advanceTimersByTime(99);
+          expect(movementsSent()).toEqual([]);
+          jest.advanceTimersByTime(1);
+          expect(movementsSent()).toEqual([walking]);
+          place({ ...walking, x: 117 });
+          jest.advanceTimersByTime(200);
+          expect(movementsSent().map(each => each.x)).toEqual([100, 117, 117]);
+        });
+        it('Sends nothing while we stand still, and starts again when we walk', () => {
+          place({ ...walking, moving: false });
+          start();
+          jest.advanceTimersByTime(1000);
+          expect(movementsSent()).toEqual([]);
+          place(walking);
+          jest.advanceTimersByTime(100);
+          expect(movementsSent()).toEqual([walking]);
+        });
+        it('Stops sending after stopMovementHeartbeat, leaving no timer', () => {
+          place(walking);
+          start();
+          jest.advanceTimersByTime(100);
+          testController.stopMovementHeartbeat();
+          expect(jest.getTimerCount()).toBe(0);
+          jest.advanceTimersByTime(1000);
+          expect(movementsSent()).toHaveLength(1);
+        });
+        it('Runs one timer when started twice', () => {
+          place(walking);
+          start();
+          start();
+          expect(jest.getTimerCount()).toBe(1);
+          jest.advanceTimersByTime(100);
+          expect(movementsSent()).toHaveLength(1);
+        });
+        it('Stops the heartbeat when we disconnect', () => {
+          place(walking);
+          start();
+          testController.disconnect();
+          expect(jest.getTimerCount()).toBe(0);
+        });
+      });
+
+      it('Re-sends exactly the location the ship scene gives emitMovement (no argument)', () => {
+        // The shape Arthur's ship scene sends: ship coordinates with rotation and moving set
+        const shipStep: PlayerLocation = { x: 5000, y: 4000, rotation: 'left', moving: true };
+        testController.emitMovement(shipStep);
+        testController.startMovementHeartbeat();
+        jest.advanceTimersByTime(100);
+        testController.emitMovement({ ...shipStep, x: 4976 });
+        jest.advanceTimersByTime(100);
+        testController.emitMovement({ ...shipStep, x: 4976, moving: false });
+        jest.advanceTimersByTime(500);
+        expect(movementsSent()).toEqual([
+          shipStep,
+          shipStep,
+          { ...shipStep, x: 4976 },
+          { ...shipStep, x: 4976 },
+          { ...shipStep, x: 4976, moving: false },
+        ]);
+      });
+      it('Updates ourPlayer and tells local listeners on each heartbeat send', () => {
+        testController.ourPlayer.location = walking;
+        const movedListener = jest.fn();
+        testController.addListener('playerMoved', movedListener);
+        testController.startMovementHeartbeat(() => ({ ...walking, x: 150 }));
+        jest.advanceTimersByTime(300);
+        expect(movedListener).toHaveBeenCalledTimes(3);
+        expect(testController.ourPlayer.location.x).toBe(150);
+      });
+      it('Keeps sending the newest location while a forced move is unacknowledged', () => {
+        let spriteX = 100;
+        testController.startMovementHeartbeat(() => ({ ...walking, x: spriteX }));
+        getEventListener(mockSocket, 'forceMove')({ location: { x: 5 }, seq: 1, reason: 'KILL' });
+        jest.advanceTimersByTime(100);
+        spriteX = 5;
+        testController.ackForceMove(1);
+        jest.advanceTimersByTime(100);
+        const sent = mockSocket.emit.mock.calls.map(eachCall => [eachCall[0], eachCall[1]]);
+        expect(sent).toEqual([
+          ['playerMovement', { ...walking, x: 100 }],
+          ['forceMoveAck', 1],
+          ['playerMovement', { ...walking, x: 5 }],
+        ]);
+      });
+    });
     describe('nearbyPlayers', () => {
       const placeAt = (player: PlayerController, x: number) => {
         player.location = { x, y: 0, rotation: 'front', moving: false };

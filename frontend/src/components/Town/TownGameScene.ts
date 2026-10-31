@@ -6,6 +6,7 @@ import TownController from '../../classes/TownController';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
 import { Callback } from '../VideoCall/VideoFrontend/types';
 import { devForceMoveEnabled } from './DevForceMove';
+import { devHeartbeatEnabled, liveTownLocation } from './DevHeartbeat';
 import Interactable from './Interactable';
 import ConversationArea from './interactables/ConversationArea';
 import GameArea from './interactables/GameArea';
@@ -524,6 +525,22 @@ export default class TownGameScene extends Phaser.Scene {
       this.coveyTownController.addListener('forceMove', ({ location, seq }) => {
         this.moveOurPlayerTo(location);
         this.coveyTownController.ackForceMove(seq);
+      });
+    }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Dev only (off by default): run the movement heartbeat here, since the ship scene that will
+    // start it is not wired yet. See DevHeartbeat.ts.
+    if (devHeartbeatEnabled(process.env.NEXT_PUBLIC_DEV_HEARTBEAT)) {
+      this.coveyTownController.startMovementHeartbeat(() => {
+        const bounds = this.coveyTownController.ourPlayer.gameObjects?.sprite.getBounds();
+        return (
+          bounds &&
+          liveTownLocation(
+            this._lastLocation,
+            { x: bounds.centerX, y: bounds.centerY },
+            this._paused,
+          )
+        );
       });
     }
   }

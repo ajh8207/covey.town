@@ -56,6 +56,27 @@ describe('FakeClock', () => {
     clock.advance(150);
     expect(inner).toHaveBeenCalledTimes(1);
   });
+  it('Reads 0 until advanced, then the total time advanced', () => {
+    expect(clock.now()).toBe(0);
+    clock.advance(250);
+    clock.advance(30);
+    expect(clock.now()).toBe(280);
+  });
+  it('Starts at the time it was given', () => {
+    const late = new FakeClock(5000);
+    expect(late.now()).toBe(5000);
+    late.advance(10);
+    expect(late.now()).toBe(5010);
+  });
+  it('Reads the due time inside a callback, and the target time afterwards', () => {
+    let seenInside = -1;
+    clock.setTimeout(() => {
+      seenInside = clock.now();
+    }, 100);
+    clock.advance(300);
+    expect(seenInside).toBe(100);
+    expect(clock.now()).toBe(300);
+  });
   it('Ignores cancelling a handle that already ran', () => {
     const handle = clock.setTimeout(jest.fn(), 10);
     clock.advance(10);

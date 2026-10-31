@@ -40,6 +40,7 @@ import ConnectFourAreaController from './interactable/ConnectFourAreaController'
 import ConversationAreaController from './interactable/ConversationAreaController';
 import AudioPolicy, { canHear, noAudioPolicy } from './impostor/audio/AudioPolicy';
 import DebugAudioPolicy, { debugAudioEnabled } from './impostor/audio/DebugAudioPolicy';
+import MovementHeartbeat, { LocationSource } from './impostor/MovementHeartbeat';
 import GameAreaController, { GameEventTypes } from './interactable/GameAreaController';
 import ImpostorSessionController from './interactable/ImpostorSessionController';
 import InteractableAreaController, {
@@ -241,6 +242,9 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * choose whose audio and video to play.
    */
   private _audioPolicy: AudioPolicy = noAudioPolicy;
+
+  /** Re-sends our position every 100 ms while we walk, between start/stopMovementHeartbeat */
+  private _movementHeartbeat = new MovementHeartbeat(location => this.emitMovement(location));
 
   public constructor({ userName, townID, loginController }: ConnectionProperties) {
     super();
@@ -544,6 +548,30 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     this._socket.emit('forceMoveAck', seq);
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Starts re-sending our position every 100 ms while we walk (through emitMovement), so the
+   * server's estimate of where we are stays fresh during a match. Meant to be called when the
+   * ship opens, usually with no argument: `startMovementHeartbeat()`. Starting again while
+   * running only switches the location source; it never starts a second timer.
+   *
+   * While the server awaits a forceMoveAck it ignores these sends; after the ack the next tick
+   * sends the newest position, so nothing from before the forced move is replayed.
+   *
+   * @param currentLocation optional. Left out, each tick re-sends ourPlayer.location, which
+   * emitMovement keeps current, so it is as fresh as the scene's last emitMovement call. Given,
+   * each tick sends the location it returns instead (for example the sprite's position, for a
+   * scene that calls emitMovement only when the direction changes).
+   */
+  public startMovementHeartbeat(currentLocation?: LocationSource) {
+    this._movementHeartbeat.start(currentLocation ?? (() => this._ourPlayer?.location));
+  }
+
+  /** Stops the movement heartbeat (when the ship closes). Safe to call when it is not running. */
+  public stopMovementHeartbeat() {
+    this._movementHeartbeat.stop();
+  }
+
   /**
    * Emit a movement event for the current player, updating the state locally and
    * also notifying the townService that our player moved.
@@ -667,6 +695,7 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * to the login page
    */
   public disconnect() {
+    this._movementHeartbeat.stop();
     this._socket.disconnect();
     this._loginController.setTownController(null);
   }

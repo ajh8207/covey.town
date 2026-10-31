@@ -28,6 +28,11 @@ import ConversationArea from './ConversationArea';
 import GameAreaFactory from './games/GameAreaFactory';
 import Clock, { systemClock } from './impostor/Clock';
 import ForceMoveTracker from './impostor/movement/ForceMoveTracker';
+import {
+  SHIP_MOVEMENT_SPEED_PX_PER_S,
+  TOWN_MOVEMENT_SPEED_PX_PER_S,
+} from './impostor/movement/MovementSpeeds';
+import PositionTracker, { RecordedPosition } from './impostor/movement/PositionTracker';
 import SessionHost from './impostor/SessionHost';
 import VisibilityPolicy from './impostor/visibility/VisibilityPolicy';
 import InteractableArea from './InteractableArea';
@@ -131,10 +136,16 @@ export default class Town implements SessionHost {
   /** The players the session marked as taking part in the match (see `setPlayersInMatch`) */
   private readonly _playersInMatch = new Set<PlayerID>();
 
+  private readonly _clock: Clock;
+
+  /** Each player's last accepted position and when, for estimating where they are now */
+  private readonly _positions: PositionTracker;
+
   private _chatMessages: ChatMessage[] = [];
 
   /**
-   * @param clock schedules the forced-move acknowledgement timeout; tests pass a fake one
+   * @param clock schedules the forced-move acknowledgement timeout and times accepted positions;
+   * tests pass a fake one
    */
   constructor(
     friendlyName: string,
@@ -144,6 +155,10 @@ export default class Town implements SessionHost {
     clock: Clock = systemClock,
   ) {
     this._forceMoves = new ForceMoveTracker(clock);
+    this._clock = clock;
+    this._positions = new PositionTracker(playerID =>
+      this.isInMatch(playerID) ? SHIP_MOVEMENT_SPEED_PX_PER_S : TOWN_MOVEMENT_SPEED_PX_PER_S,
+    );
     this._townID = townID;
     this._capacity = 50;
     this._townUpdatePassword = nanoid(24);
@@ -298,6 +313,7 @@ export default class Town implements SessionHost {
   private _removePlayer(player: Player): void {
     this._socketByPlayer.delete(player.id);
     this._forceMoves.forget(player.id);
+    this._positions.forget(player.id);
     this._playersInMatch.delete(player.id);
     if (player.location.interactableID) {
       this._removePlayerFromInteractable(player);
@@ -348,6 +364,7 @@ export default class Town implements SessionHost {
     }
 
     player.location = location;
+    this._positions.record(player.id, location, this._clock.now());
 
     this._emitPlayerMoved(player);
   }
@@ -387,7 +404,32 @@ export default class Town implements SessionHost {
     }
     const seq = this._forceMoves.issue(playerID);
     this._updatePlayerLocation(player, { ...player.location, ...location });
+    // The player is held at the forced position until they acknowledge it, so the estimate must
+    // not walk them on from there even if they were walking before.
+    this._positions.record(playerID, { ...player.location, moving: false }, this._clock.now());
     socket.emit('forceMove', { location, seq, reason });
+  }
+
+  /**
+   * Where a player probably is right now: their last accepted position, walked on along its
+   * rotation at their speed (ship speed while in the match, town speed otherwise) for the time
+   * since, at most 250 ms. Moves ignored while a forced move awaits its acknowledgement are not
+   * counted. Not part of SessionHost yet: the kill range check (3.B2) will need it there.
+   *
+   * @param playerID the player to estimate
+   * @returns the estimate, or undefined if the player left or has not moved since joining
+   */
+  public estimatedLocationOf(playerID: PlayerID): PlayerLocation | undefined {
+    return this._positions.estimate(playerID, this._clock.now());
+  }
+
+  /**
+   * @param playerID the player to look up
+   * @returns a copy of the player's last accepted position and the clock time it was accepted,
+   * or undefined if the player left or has not moved since joining
+   */
+  public lastRecordedPositionOf(playerID: PlayerID): RecordedPosition | undefined {
+    return this._positions.lastRecorded(playerID);
   }
 
   /**
