@@ -19,6 +19,11 @@ import VisibilityPolicy from './visibility/VisibilityPolicy';
  * Match membership (3.B1): the session calls `setPlayersInMatch` when roles are assigned and
  * `setPlayersInMatch([])` at game end. While a player is in the match the Town treats their
  * coordinates as ship coordinates and never matches them to a town area.
+ *
+ * A kill (3.B2) is carried out by `KillFlow` against this interface, in this order: mark the
+ * victim dead in the roster, add the body, set the killer's cooldown, `forceMove` the killer onto
+ * the victim's spot with the reason 'KILL', then `resyncPositions()`. The session does not repeat
+ * those calls. It sends the private and public state updates from the diff `KillFlow` returns.
  */
 export default interface SessionHost {
   /**
@@ -61,6 +66,18 @@ export default interface SessionHost {
    * @param state what to send
    */
   sendPrivateState(playerID: PlayerID, state: ImpostorPrivateState): void;
+
+  /**
+   * Where the server thinks a player is right now, for judging a request that depends on a
+   * distance, such as a kill. This is an estimate, not the last report: the Town walks the last
+   * accepted position on along the player's rotation at their speed for the time since, for at
+   * most 250 ms (3.B1b).
+   *
+   * @param playerID the player to look up
+   * @returns the estimate, or undefined if there is none yet: the player has not moved or been
+   * moved by the server since joining, or is no longer connected
+   */
+  estimatedLocationOf(playerID: PlayerID): PlayerLocation | undefined;
 
   /**
    * @param playerID the player to check

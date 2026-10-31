@@ -414,7 +414,7 @@ export default class Town implements SessionHost {
    * Where a player probably is right now: their last accepted position, walked on along its
    * rotation at their speed (ship speed while in the match, town speed otherwise) for the time
    * since, at most 250 ms. Moves ignored while a forced move awaits its acknowledgement are not
-   * counted. Not part of SessionHost yet: the kill range check (3.B2) will need it there.
+   * counted. Part of SessionHost: the kill flow (3.B2) judges the range with it.
    *
    * @param playerID the player to estimate
    * @returns the estimate, or undefined if the player left or has not moved since joining

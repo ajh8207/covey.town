@@ -2,7 +2,10 @@
 import InvalidParametersError from '../../../lib/InvalidParametersError';
 import { PlayerID, PlayerLocation } from '../../../types/CoveyTownSocket';
 
-/** The killer may not kill: they are dead, or not in the match. */
+/** The game is not in the play phase (for example a meeting is running), so nobody may kill. */
+export const KILL_WRONG_PHASE = 'Kill is not allowed in this phase';
+
+/** The killer may not kill: they are dead, not in the match, or not an Impostor. */
 export const KILL_NOT_ALLOWED = 'Kill is not allowed';
 
 /** The victim is not a valid target: the killer themself, dead, or not in the match. */
@@ -39,6 +42,8 @@ export const KILL_DISTANCE_PX = 192;
  * validator never reads a clock, a socket or the session.
  */
 export interface KillContext {
+  /** Whether the game is in the play phase: not in the lobby, a meeting or after the end */
+  inPlayPhase: boolean;
   /** The player trying to kill */
   killerID: PlayerID;
   /** The player they are trying to kill */
@@ -58,7 +63,18 @@ export interface KillContext {
    * the match must not be in it.
    */
   livingPlayerIDs: ReadonlySet<PlayerID>;
+  /** Everyone in the match who has the Impostor role, dead or alive */
+  impostorIDs: ReadonlySet<PlayerID>;
 }
+
+/**
+ * A {@link KillContext} in which both positions are known. {@link KillValidator.validate} leaves
+ * the context as this type when it returns, because it rejects an unknown position.
+ */
+export type LocatedKillContext = KillContext & {
+  killerLocation: PlayerLocation;
+  victimLocation: PlayerLocation;
+};
 
 /**
  * One rule a kill has to satisfy.
@@ -68,8 +84,16 @@ export interface KillContext {
  */
 export type KillCheck = (context: KillContext) => string | undefined;
 
+function wrongPhaseRejection(context: KillContext): string | undefined {
+  return context.inPlayPhase ? undefined : KILL_WRONG_PHASE;
+}
+
 function killerAliveRejection(context: KillContext): string | undefined {
   return context.livingPlayerIDs.has(context.killerID) ? undefined : KILL_NOT_ALLOWED;
+}
+
+function killerNotImpostorRejection(context: KillContext): string | undefined {
+  return context.impostorIDs.has(context.killerID) ? undefined : KILL_NOT_ALLOWED;
 }
 
 function selfKillRejection(context: KillContext): string | undefined {
@@ -110,7 +134,9 @@ function rangeRejection(context: KillContext): string | undefined {
 
 /** The built-in checks in the order they run. */
 const BUILT_IN_CHECKS: ReadonlyArray<KillCheck> = [
+  wrongPhaseRejection,
   killerAliveRejection,
+  killerNotImpostorRejection,
   selfKillRejection,
   victimAliveRejection,
   unknownPositionRejection,
@@ -120,33 +146,37 @@ const BUILT_IN_CHECKS: ReadonlyArray<KillCheck> = [
 
 /**
  * Decides whether a kill request is legal (design doc §15.9). Pure rule logic: no sockets, no
- * timers and no clock. The caller reads the time, looks up the estimated positions and passes
- * everything in a {@link KillContext}. This class does not know about roles or the game phase.
+ * timers and no clock. The caller reads the time, looks up the estimated positions and the
+ * roster and passes everything in a {@link KillContext}.
  *
  * The built-in checks run in a fixed order and the first one that fails decides the answer:
- * 1. the killer is alive (`KILL_NOT_ALLOWED`);
- * 2. the victim is not the killer (`KILL_INVALID_TARGET`);
- * 3. the victim is alive (`KILL_INVALID_TARGET`);
- * 4. both positions are known (`KILL_POSITION_UNKNOWN`);
- * 5. the cooldown has ended, at the exact end time or later (`KILL_ON_COOLDOWN`);
- * 6. the straight-line distance is at most the kill distance (`KILL_OUT_OF_RANGE`).
+ * 1. the game is in the play phase (`KILL_WRONG_PHASE`);
+ * 2. the killer is alive (`KILL_NOT_ALLOWED`);
+ * 3. the killer is an Impostor (`KILL_NOT_ALLOWED`);
+ * 4. the victim is not the killer (`KILL_INVALID_TARGET`);
+ * 5. the victim is alive (`KILL_INVALID_TARGET`);
+ * 6. both positions are known (`KILL_POSITION_UNKNOWN`);
+ * 7. the cooldown has ended, at the exact end time or later (`KILL_ON_COOLDOWN`);
+ * 8. the straight-line distance is at most the kill distance (`KILL_OUT_OF_RANGE`).
  *
- * The order is a privacy rule: a dead or absent victim is rejected before any position is
- * looked at, so a reply never tells a living player how far away a ghost is.
+ * The order is a privacy rule, in two parts. The phase and the killer's own standing come before
+ * anything that looks at a position or a cooldown, so a Crewmate who tries to kill during play
+ * always gets `KILL_NOT_ALLOWED` and learns nothing about ranges, however far away or unknown the
+ * target is. And a dead or absent victim is rejected before any position is looked at, so a
+ * reply never tells a living player how far away a ghost is.
  *
  * Anything that is not a number in the cooldown or range inputs is rejected, never accepted.
  *
- * Extra rules plug in through the constructor as {@link KillCheck} functions, as DS-16 will add
- * "only Impostors kill", "no Impostor victims", "no kills during a meeting" and "simultaneous
- * kills count once". They run after the built-in checks, in the order given, and only for a kill
- * that passed all of them. The roles and the phase are not part of the context, so such a check
- * closes over the session (the way a `VisibilityRule` closes over its roster) and returns a
- * message constant of its own:
+ * Further rules plug in through the constructor as {@link KillCheck} functions. DS-16 still adds
+ * "no Impostor victims" and "simultaneous kills count once" this way. They run after the
+ * built-in checks, in the order given, and only for a kill that passed all of them. A rule that
+ * needs more than the context holds closes over the session (the way a `VisibilityRule` closes
+ * over its roster) and returns a message constant of its own:
  *
  * ```ts
- * const impostorsOnly: KillCheck = context =>
- *   session.roleOf(context.killerID) === 'Impostor' ? undefined : KILL_NOT_ALLOWED;
- * const validator = new KillValidator([impostorsOnly]);
+ * const noImpostorVictims: KillCheck = context =>
+ *   context.impostorIDs.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
+ * const validator = new KillValidator([noImpostorVictims]);
  * ```
  *
  * Because extra checks run last, one of their rejections also tells the killer that they are in
@@ -165,12 +195,14 @@ export default class KillValidator {
   }
 
   /**
-   * Checks a kill request against every rule.
+   * Checks a kill request against every rule. It returns only for a kill that satisfies all of
+   * them, and then both positions in the context are known (the type says so).
    *
-   * @param context the kill request, with the time and the estimated positions filled in
+   * @param context the kill request, with the time, the estimated positions and the roster
+   * filled in
    * @throws InvalidParametersError with the message of the first rule the kill breaks
    */
-  public validate(context: KillContext): void {
+  public validate(context: KillContext): asserts context is LocatedKillContext {
     for (const eachCheck of this._checks) {
       const rejection = eachCheck(context);
       if (rejection !== undefined) {
