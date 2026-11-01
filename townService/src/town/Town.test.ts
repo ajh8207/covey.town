@@ -1180,8 +1180,7 @@ describe('Town', () => {
         it('Still keeps a ghost from the living during a meeting', () => {
           // alice is a ghost: bob (living) cannot see her
           town.setVisibilityPolicy({
-            canSee: (viewerID, subjectID) =>
-              !(viewerID === idOf(bob) && subjectID === idOf(alice)),
+            canSee: (viewerID, subjectID) => !(viewerID === idOf(bob) && subjectID === idOf(alice)),
           });
           town.setMeetingActive(true);
           getEventListener(alice.socket, 'chatMessage')(message);
