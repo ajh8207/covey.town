@@ -234,7 +234,7 @@
  <imagelayer id="2" name="Skeld">
   <image source="../ship/The_Skeld_map.jpg" width="8842" height="6174"/>
  </imagelayer>
- <objectgroup id="3" name="Collision">
+ <objectgroup id="3" name="Collision" visible="0">
   <object id="1" name="Table 1" x="4593" y="1316">
    <polygon points="0,0 54,1 79,-31 169,0 245,63 278,125 281,201 253,270 205,322 119,366 91,371 58,313 2,312 -31,377 -144,343 -220,275 -247,171 -234,108 -181,32 -88,-18 -17,-30"/>
   </object>
@@ -278,7 +278,7 @@
    <polygon points="0,0 428,-2.66667 429.333,174.667 429.333,206.667 298.667,204 294.667,221.333 125.333,221.333 121.333,202.667 -8,206.667"/>
   </object>
  </objectgroup>
- <objectgroup id="4" name="Object Layer 2" visible="0">
+ <objectgroup id="4" name="Object Layer 2">
   <object id="40" name="Door" type="Door" x="4997.33" y="1030.67">
    <polygon points="0,0 -1.33333,-73.3333 85.3333,-70.6667 84,-12 80,-4"/>
   </object>
@@ -357,7 +357,7 @@
   <object id="71" name="CafeteriaToWeaponsHallway" type="ShipRoom" x="6127.27" y="2054.55">
    <polygon points="0,0 348.485,-12.1212 348.485,-400 0,-406.061"/>
   </object>
-  <object id="72" name="Shields" type="ShipRoom" x="6503.03" y="1309.09">
+  <object id="72" name="Weapons" type="ShipRoom" x="6503.03" y="1309.09">
    <polygon points="0,0 442.424,0 848.485,384.848 851.515,957.576 181.818,963.636 -27.2727,751.515"/>
   </object>
   <object id="73" name="LowerEngine" type="ShipRoom" x="2345.45" y="3654.55">
