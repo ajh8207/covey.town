@@ -94,4 +94,13 @@ export default interface SessionHost {
    * @param playerIDs everyone in the match, or [] when there is none
    */
   setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void;
+
+  /**
+   * Tells the Town whether a meeting is active (3.D2). Two players in the match only receive each
+   * other's chat messages while it is; the session calls it with true when a meeting starts and
+   * false when it ends. Starts false.
+   *
+   * @param active true from the start of a meeting's first phase until the meeting ends
+   */
+  setMeetingActive(active: boolean): void;
 }

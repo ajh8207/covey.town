@@ -136,6 +136,9 @@ export default class Town implements SessionHost {
   /** The players the session marked as taking part in the match (see `setPlayersInMatch`) */
   private readonly _playersInMatch = new Set<PlayerID>();
 
+  /** Whether the session said a meeting is active (see `setMeetingActive`) */
+  private _meetingActive = false;
+
   private readonly _clock: Clock;
 
   /** Each player's last accepted position and when, for estimating where they are now */
@@ -204,8 +207,19 @@ export default class Town implements SessionHost {
       this._connectedSockets.delete(socket);
     });
 
-    // Set up a listener to forward all chat messages to all clients in the town
+    // Set up a listener to forward all chat messages to all clients in the town. While a game
+    // runs, a message only goes where _mayReceiveChat allows, judged by this socket's player,
+    // never message.author, which the browser makes up.
     socket.on('chatMessage', (message: ChatMessage) => {
+      if (this._visibilityPolicy || this._playersInMatch.size > 0) {
+        for (const [viewerID, viewerSocket] of this._socketByPlayer) {
+          if (this._mayReceiveChat(viewerID, newPlayer.id)) {
+            viewerSocket.emit('chatMessage', message);
+          }
+        }
+        // Not stored: the chatMessages history would hand it to players who may not see the sender
+        return;
+      }
       this._broadcastEmitter.emit('chatMessage', message);
       this._chatMessages.push(message);
       if (this._chatMessages.length > 200) {
@@ -468,6 +482,16 @@ export default class Town implements SessionHost {
     }
   }
 
+  // AI assistance: written with Claude Code, prompted by Nick; see the PR discussion.
+  /**
+   * Opens or closes chat between players in the match (3.D2).
+   *
+   * @param active true while a meeting is active
+   */
+  public setMeetingActive(active: boolean): void {
+    this._meetingActive = active;
+  }
+
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
   /**
    * Brings every client's player list in line with the current policy: sends `playerJoined` for
@@ -640,6 +664,19 @@ export default class Town implements SessionHost {
       viewerID === subjectID ||
       this._visibilityPolicy.canSee(viewerID, subjectID)
     );
+  }
+
+  /**
+   * @returns true if the viewer's browser may be sent the sender's chat message (3.D2): the sender
+   * always gets it back; anyone else only if they may see the sender (so the living never get a
+   * ghost's message), and two players in the match only while a meeting is active.
+   */
+  private _mayReceiveChat(viewerID: PlayerID, senderID: PlayerID): boolean {
+    if (viewerID === senderID) {
+      return true;
+    }
+    const bothInMatch = this.isInMatch(viewerID) && this.isInMatch(senderID);
+    return this._mayReceive(viewerID, senderID) && (!bothInMatch || this._meetingActive);
   }
 
   /**
