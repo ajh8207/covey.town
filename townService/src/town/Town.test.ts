@@ -1114,6 +1114,49 @@ describe('Town', () => {
       });
     });
 
+    // AI assistance: written with Claude Code, prompted by Nick; see the PR discussion.
+    describe('chatMessage (3.D2)', () => {
+      const message: ChatMessage = {
+        author: 'whatever the browser claims',
+        body: 'hello',
+        dateCreated: new Date(),
+        sid: 'chat message id',
+      };
+
+      function chatSentTo(viewer: MockedPlayer): ChatMessage[] {
+        return viewer.socket.emit.mock.calls
+          .filter(eachCall => eachCall[0] === 'chatMessage')
+          .map(eachCall => eachCall[1] as ChatMessage);
+      }
+
+      it('With no policy, broadcasts to the whole town and keeps it in the history', () => {
+        getEventListener(alice.socket, 'chatMessage')(message);
+        expect(getLastEmittedEvent(townEmitter, 'chatMessage')).toEqual(message);
+        expect(town.getChatMessages(undefined)).toContain(message);
+      });
+      it('Sends only to players who may see the sender, judged by the socket, not author', () => {
+        // alice is a ghost: carol (living) cannot see her, bob (a ghost) can
+        town.setVisibilityPolicy({
+          canSee: (viewerID, subjectID) => !(viewerID === idOf(carol) && subjectID === idOf(alice)),
+        });
+        getEventListener(alice.socket, 'chatMessage')({ ...message, author: idOf(bob) });
+        expect(chatSentTo(carol)).toHaveLength(0);
+        expect(chatSentTo(bob)).toHaveLength(1);
+        expect(() => getLastEmittedEvent(townEmitter, 'chatMessage')).toThrowError();
+      });
+      it('Always echoes the message back to its sender', () => {
+        town.setVisibilityPolicy({ canSee: () => false });
+        getEventListener(alice.socket, 'chatMessage')(message);
+        expect(chatSentTo(alice)).toEqual([message]);
+        expect(chatSentTo(bob)).toHaveLength(0);
+      });
+      it('Does not keep the message in the history, so the REST endpoint cannot leak it', () => {
+        town.setVisibilityPolicy({ canSee: () => false });
+        getEventListener(alice.socket, 'chatMessage')(message);
+        expect(town.getChatMessages(undefined)).not.toContain(message);
+      });
+    });
+
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
     describe('With the session policy installed', () => {
       // Covers the events that carry a player model. Area updates (interactableUpdate) are

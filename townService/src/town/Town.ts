@@ -204,8 +204,22 @@ export default class Town implements SessionHost {
       this._connectedSockets.delete(socket);
     });
 
-    // Set up a listener to forward all chat messages to all clients in the town
+    // Set up a listener to forward all chat messages to all clients in the town. With a
+    // visibility policy installed, a message only reaches players who may see its sender (taken
+    // from this socket, never message.author, which the browser makes up), so the living never
+    // receive a ghost's message.
+    // shortcut: match players can chat at any time, not only during meetings; check the
+    // session's meeting phase here once Gurdeep's session exposes it.
     socket.on('chatMessage', (message: ChatMessage) => {
+      if (this._visibilityPolicy) {
+        for (const [viewerID, viewerSocket] of this._socketByPlayer) {
+          if (this._mayReceive(viewerID, newPlayer.id)) {
+            viewerSocket.emit('chatMessage', message);
+          }
+        }
+        // Not stored: the chatMessages history would hand it to players who may not see the sender
+        return;
+      }
       this._broadcastEmitter.emit('chatMessage', message);
       this._chatMessages.push(message);
       if (this._chatMessages.length > 200) {
