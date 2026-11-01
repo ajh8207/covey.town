@@ -1155,6 +1155,49 @@ describe('Town', () => {
         getEventListener(alice.socket, 'chatMessage')(message);
         expect(town.getChatMessages(undefined)).not.toContain(message);
       });
+
+      describe('Between players in the match', () => {
+        beforeEach(() => {
+          town.setVisibilityPolicy({ canSee: () => true });
+          town.setPlayersInMatch([idOf(alice), idOf(bob)]);
+        });
+        it('Blocks it outside a meeting, but still echoes it to the sender', () => {
+          getEventListener(alice.socket, 'chatMessage')(message);
+          expect(chatSentTo(bob)).toHaveLength(0);
+          expect(chatSentTo(alice)).toEqual([message]);
+        });
+        it('Delivers it while a meeting is active', () => {
+          town.setMeetingActive(true);
+          getEventListener(alice.socket, 'chatMessage')(message);
+          expect(chatSentTo(bob)).toEqual([message]);
+        });
+        it('Blocks it again once the meeting ends', () => {
+          town.setMeetingActive(true);
+          town.setMeetingActive(false);
+          getEventListener(alice.socket, 'chatMessage')(message);
+          expect(chatSentTo(bob)).toHaveLength(0);
+        });
+        it('Still keeps a ghost from the living during a meeting', () => {
+          // alice is a ghost: bob (living) cannot see her
+          town.setVisibilityPolicy({
+            canSee: (viewerID, subjectID) =>
+              !(viewerID === idOf(bob) && subjectID === idOf(alice)),
+          });
+          town.setMeetingActive(true);
+          getEventListener(alice.socket, 'chatMessage')(message);
+          expect(chatSentTo(bob)).toHaveLength(0);
+        });
+        it('Leaves chat between town players alone, meeting or not', () => {
+          getEventListener(carol.socket, 'chatMessage')(message);
+          expect(chatSentTo(playerTestData)).toEqual([message]);
+        });
+        it('Applies even with no visibility policy installed', () => {
+          town.setVisibilityPolicy(undefined);
+          getEventListener(alice.socket, 'chatMessage')(message);
+          expect(chatSentTo(bob)).toHaveLength(0);
+          expect(() => getLastEmittedEvent(townEmitter, 'chatMessage')).toThrowError();
+        });
+      });
     });
 
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.

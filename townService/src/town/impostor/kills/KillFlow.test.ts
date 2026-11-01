@@ -106,6 +106,10 @@ class MockHost implements SessionHost {
   public setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void {
     this._calls.push({ name: 'host.setPlayersInMatch', args: [playerIDs] });
   }
+
+  public setMeetingActive(active: boolean): void {
+    this._calls.push({ name: 'host.setMeetingActive', args: [active] });
+  }
 }
 
 /** A KillRoster over plain fields that a test can set; it remembers every call it gets */
