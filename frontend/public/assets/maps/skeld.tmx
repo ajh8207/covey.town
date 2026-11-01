@@ -357,7 +357,7 @@
   <object id="71" name="CafeteriaToWeaponsHallway" type="ShipRoom" x="6127.27" y="2054.55">
    <polygon points="0,0 348.485,-12.1212 348.485,-400 0,-406.061"/>
   </object>
-  <object id="72" name="Shields" type="ShipRoom" x="6503.03" y="1309.09">
+  <object id="72" name="Weapons" type="ShipRoom" x="6503.03" y="1309.09">
    <polygon points="0,0 442.424,0 848.485,384.848 851.515,957.576 181.818,963.636 -27.2727,751.515"/>
   </object>
   <object id="73" name="LowerEngine" type="ShipRoom" x="2345.45" y="3654.55">
