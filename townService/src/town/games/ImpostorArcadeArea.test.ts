@@ -11,14 +11,25 @@ import {
   GameMove,
   ImpostorGameState,
   ImpostorMove,
+  ImpostorRole,
+  ImpostorTeam,
+  ImpostorWinReason,
+  PlayerID,
   TownEmitter,
 } from '../../types/CoveyTownSocket';
+import { RoleAssignment } from '../impostor/RoleAssigner';
 import Game from './Game';
 import GameAreaFactory from './GameAreaFactory';
 import ImpostorArcadeArea from './ImpostorArcadeArea';
 import * as ImpostorGameModule from './ImpostorGame';
 
 class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
+  public roleAssignment?: RoleAssignment;
+
+  public get players(): ReadonlyArray<Player> {
+    return this._players;
+  }
+
   public constructor() {
     super({
       status: 'WAITING_TO_START',
@@ -33,12 +44,36 @@ class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
 
   public applyMove(move: GameMove<ImpostorMove>): void {}
 
-  public endGame(winner?: 'Crewmates' | 'Impostors') {
+  public endGame(
+    winner?: ImpostorTeam,
+    winReason?: ImpostorWinReason,
+    finalRoles?: Record<PlayerID, ImpostorRole>,
+  ) {
     this.state = {
       ...this.state,
       status: 'OVER',
       winner,
+      winReason,
+      finalRoles,
     };
+    if (winner) {
+      const scores: Record<string, number> = {};
+      for (const p of this._players) {
+        if (finalRoles) {
+          const role = finalRoles[p.id];
+          const isWinner =
+            (winner === 'Crewmates' && role === 'Crewmate') ||
+            (winner === 'Impostors' && role === 'Impostor');
+          scores[p.userName] = isWinner ? 1 : 0;
+        } else {
+          scores[p.userName] = 1;
+        }
+      }
+      this._result = {
+        gameID: this.id,
+        scores,
+      };
+    }
   }
 
   public startGame(player: Player): void {
@@ -170,6 +205,27 @@ describe('ImpostorArcadeArea', () => {
       expect(interactableUpdateSpy).toHaveBeenCalled();
       expect(game.state.status).toBe('IN_PROGRESS');
     });
+
+    it('Sends private state to players when privateStateSender is configured', () => {
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      const privateStateSender = jest.fn();
+      gameArea.setPrivateStateSender(privateStateSender);
+
+      game.roleAssignment = {
+        roles: new Map([[player1.id, 'Crewmate']]),
+        impostors: [],
+        crewmates: [player1.id],
+        getTeammates: () => undefined,
+      };
+
+      gameArea.handleCommand({ type: 'StartGame', gameID }, player1);
+      expect(privateStateSender).toHaveBeenCalledWith(player1.id, {
+        gameID,
+        role: 'Crewmate',
+        impostorTeammates: undefined,
+        tasks: [],
+      });
+    });
   });
 
   describe('ImpostorCommand', () => {
@@ -255,6 +311,22 @@ describe('ImpostorArcadeArea', () => {
       expect(gameArea.isPlayerInGame(player1)).toBe(true);
       gameArea.remove(player1);
       expect(gameArea.isPlayerInGame(player1)).toBe(false);
+    });
+
+    it('Records match outcome with finalRoles from game result', () => {
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      const finalRoles = {
+        [player1.id]: 'Crewmate' as const,
+        [player2.id]: 'Impostor' as const,
+      };
+      game.endGame('Crewmates', 'TASKS_COMPLETED', finalRoles);
+
+      gameArea.handleCommand({ type: 'LeaveGame', gameID }, player1);
+      expect(gameArea.history).toHaveLength(1);
+      expect(gameArea.history[0].scores[player1.userName]).toBe(1);
+      expect(gameArea.history[0].scores[player2.userName]).toBe(0);
     });
   });
 

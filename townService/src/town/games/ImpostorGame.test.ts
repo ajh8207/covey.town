@@ -157,6 +157,10 @@ describe('ImpostorGame', () => {
       expect(game.state.deadPlayers).toEqual([]);
       expect(game.state.totalTasks).toBe(4 * TASKS_PER_PLAYER);
       expect(game.state.tasksCompleted).toBe(0);
+      expect(game.roleAssignment).toBeDefined();
+      expect(game.roleAssignment?.impostors.length).toBe(1);
+      expect(game.roleAssignment?.crewmates.length).toBe(3);
+      expect(Object.keys(game.assignedRoles || {})).toHaveLength(4);
     });
 
     it('Rejects start requests from a player who is not the host', () => {
@@ -214,6 +218,42 @@ describe('ImpostorGame', () => {
       const model = game.toModel();
       expect(model.result).toBeDefined();
       expect(model.result?.scores[players[0].userName]).toBe(1);
+    });
+
+    it('Records winReason and awards scores based on finalRoles in endGame', () => {
+      const finalRoles = {
+        [players[0].id]: 'Crewmate' as const,
+        [players[1].id]: 'Crewmate' as const,
+        [players[2].id]: 'Crewmate' as const,
+        [players[3].id]: 'Impostor' as const,
+      };
+      game.endGame('Crewmates', 'TASKS_COMPLETED', finalRoles);
+      expect(game.state.status).toBe('OVER');
+      expect(game.state.winner).toBe('Crewmates');
+      expect(game.state.winReason).toBe('TASKS_COMPLETED');
+      expect(game.state.finalRoles).toEqual(finalRoles);
+
+      const model = game.toModel();
+      expect(model.result?.scores[players[0].userName]).toBe(1);
+      expect(model.result?.scores[players[1].userName]).toBe(1);
+      expect(model.result?.scores[players[2].userName]).toBe(1);
+      expect(model.result?.scores[players[3].userName]).toBe(0);
+    });
+
+    it('Awards scores to Impostors when Impostors win', () => {
+      const finalRoles = {
+        [players[0].id]: 'Crewmate' as const,
+        [players[1].id]: 'Crewmate' as const,
+        [players[2].id]: 'Crewmate' as const,
+        [players[3].id]: 'Impostor' as const,
+      };
+      game.endGame('Impostors', 'CREWMATES_ELIMINATED', finalRoles);
+      expect(game.state.winner).toBe('Impostors');
+      expect(game.state.winReason).toBe('CREWMATES_ELIMINATED');
+
+      const model = game.toModel();
+      expect(model.result?.scores[players[0].userName]).toBe(0);
+      expect(model.result?.scores[players[3].userName]).toBe(1);
     });
 
     it('Ends the game if players leaving during progress reduces living players below 2', () => {

@@ -7,9 +7,11 @@ import Player from '../../lib/Player';
 import {
   GameInstance,
   ImpostorGameState,
+  ImpostorPrivateState,
   InteractableCommand,
   InteractableCommandReturnType,
   InteractableType,
+  PlayerID,
 } from '../../types/CoveyTownSocket';
 import GameArea from './GameArea';
 import ImpostorGame from './ImpostorGame';
@@ -20,6 +22,14 @@ import ImpostorGame from './ImpostorGame';
  * area changes to all connected players in the town.
  */
 export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
+  private _privateStateSender?: (playerID: PlayerID, state: ImpostorPrivateState) => void;
+
+  public setPrivateStateSender(
+    sender: (playerID: PlayerID, state: ImpostorPrivateState) => void,
+  ): void {
+    this._privateStateSender = sender;
+  }
+
   protected getType(): InteractableType {
     return 'ImpostorArcade';
   }
@@ -28,14 +38,18 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     if (updatedState.state.status === 'OVER') {
       const gameID = this._game?.id;
       if (gameID && !this._history.find(eachResult => eachResult.gameID === gameID)) {
-        const scores: { [playerName: string]: number } = {};
-        for (const player of this._occupants) {
-          scores[player.userName] = updatedState.state.winner ? 1 : 0;
+        if (updatedState.result) {
+          this._history.push(updatedState.result);
+        } else {
+          const scores: { [playerName: string]: number } = {};
+          for (const player of this._occupants) {
+            scores[player.userName] = updatedState.state.winner ? 1 : 0;
+          }
+          this._history.push({
+            gameID,
+            scores,
+          });
         }
-        this._history.push({
-          gameID,
-          scores,
-        });
       }
     }
     this._emitAreaChanged();
@@ -89,6 +103,22 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       }
       game.startGame(player);
       this._stateUpdated(game.toModel());
+      if (this._privateStateSender && 'roleAssignment' in game) {
+        const impostorGame = game as ImpostorGame;
+        const assignment = impostorGame.roleAssignment;
+        if (assignment) {
+          for (const p of impostorGame.players) {
+            const role = assignment.roles.get(p.id) || 'Crewmate';
+            const teammates = assignment.getTeammates(p.id);
+            this._privateStateSender(p.id, {
+              gameID: game.id,
+              role,
+              impostorTeammates: teammates,
+              tasks: [],
+            });
+          }
+        }
+      }
       return undefined as InteractableCommandReturnType<CommandType>;
     }
     if (command.type === 'ImpostorCommand') {

@@ -11,9 +11,12 @@ import {
   GameMove,
   ImpostorGameState,
   ImpostorMove,
+  ImpostorRole,
   ImpostorTeam,
+  ImpostorWinReason,
   PlayerID,
 } from '../../types/CoveyTownSocket';
+import { assignRoles, RoleAssignment } from '../impostor/RoleAssigner';
 import Game from './Game';
 
 export const MIN_IMPOSTOR_PLAYERS = 4;
@@ -47,6 +50,22 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
    */
   public get host(): PlayerID | undefined {
     return this._players[0]?.id;
+  }
+
+  private _roleAssignment?: RoleAssignment;
+
+  private _assignedRoles?: Record<PlayerID, ImpostorRole>;
+
+  public get roleAssignment(): RoleAssignment | undefined {
+    return this._roleAssignment;
+  }
+
+  public get assignedRoles(): Record<PlayerID, ImpostorRole> | undefined {
+    return this._assignedRoles;
+  }
+
+  public get players(): ReadonlyArray<Player> {
+    return this._players;
   }
 
   /**
@@ -149,6 +168,14 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
     }
 
+    const assignment = assignRoles(this._players.map(p => p.id));
+    this._roleAssignment = assignment;
+    const finalRoles: Record<PlayerID, ImpostorRole> = {};
+    for (const [pId, role] of assignment.roles.entries()) {
+      finalRoles[pId] = role;
+    }
+    this._assignedRoles = finalRoles;
+
     this.state = {
       ...this.state,
       status: 'IN_PROGRESS',
@@ -162,19 +189,36 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
   }
 
   /**
-   * Concludes the game and sets the winner.
+   * Concludes the game, sets the winning team, win reason, and revealed roles.
    *
    * @param winner The winning team, if any
+   * @param winReason The reason the match ended
+   * @param finalRoles Mapping of all players' revealed roles
    */
-  public endGame(winner?: ImpostorTeam): void {
+  public endGame(
+    winner?: ImpostorTeam,
+    winReason?: ImpostorWinReason,
+    finalRoles?: Record<PlayerID, ImpostorRole>,
+  ): void {
+    const rolesToUse = finalRoles ?? this._assignedRoles;
     this.state = {
       ...this.state,
       status: 'OVER',
       winner,
+      winReason,
+      finalRoles: rolesToUse,
     };
     const scores: { [playerName: string]: number } = {};
     for (const player of this._players) {
-      scores[player.userName] = winner ? 1 : 0;
+      if (winner && finalRoles) {
+        const playerRole = finalRoles[player.id];
+        const isWinner =
+          (winner === 'Crewmates' && playerRole === 'Crewmate') ||
+          (winner === 'Impostors' && playerRole === 'Impostor');
+        scores[player.userName] = isWinner ? 1 : 0;
+      } else {
+        scores[player.userName] = winner ? 1 : 0;
+      }
     }
     this._result = {
       gameID: this.id,

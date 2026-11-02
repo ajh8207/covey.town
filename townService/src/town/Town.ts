@@ -27,6 +27,7 @@ import { logError } from '../Utils';
 import ConversationArea from './ConversationArea';
 import GameArea from './games/GameArea';
 import GameAreaFactory from './games/GameAreaFactory';
+import ImpostorArcadeArea from './games/ImpostorArcadeArea';
 import Clock, { systemClock } from './impostor/Clock';
 import ForceMoveTracker from './impostor/movement/ForceMoveTracker';
 import {
@@ -875,6 +876,11 @@ export default class Town implements SessionHost {
     this._interactables.forEach(eachInteractable => {
       eachInteractable.setPlayerMovedNotifier(player => this._emitPlayerMoved(player));
       eachInteractable.setAreaChangedNotifier(area => this._emitAreaUpdate(area));
+      if (eachInteractable instanceof ImpostorArcadeArea) {
+        eachInteractable.setPrivateStateSender((playerID, state) =>
+          this.sendPrivateState(playerID, state),
+        );
+      }
     });
     // Clients already connected start with these areas empty, as a new area from the map is
     this._sentAreasByViewer.forEach((_sentByArea, viewerID) =>
