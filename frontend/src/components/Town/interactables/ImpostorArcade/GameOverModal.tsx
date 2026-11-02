@@ -1,0 +1,292 @@
+import {
+  Badge,
+  Box,
+  Button,
+  Heading,
+  HStack,
+  Modal,
+  ModalBody,
+  ModalContent,
+  ModalFooter,
+  ModalHeader,
+  ModalOverlay,
+  Table,
+  Tbody,
+  Td,
+  Text,
+  Th,
+  Thead,
+  Tr,
+  VStack,
+} from '@chakra-ui/react';
+import React, { useEffect, useState } from 'react';
+import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
+import PlayerController from '../../../../classes/PlayerController';
+import useTownController from '../../../../hooks/useTownController';
+import { ImpostorRole, ImpostorTeam, ImpostorWinReason } from '../../../../types/CoveyTownSocket';
+
+export interface GameOverModalProps {
+  controller: ImpostorSessionController;
+  isOpen?: boolean;
+  onClose?: () => void;
+  onReturnToLobby?: () => void;
+  onExitToTown?: () => void;
+}
+
+/**
+ * GameOverModal displays the victory or defeat announcement, win reason,
+ * and complete reveal of all players' secret roles when an Impostor match ends.
+ *
+ * Responsibilities:
+ * - Displays "VICTORY" or "DEFEAT" based on the local player's role and winning team.
+ * - Displays the winning team announcement and human-readable win reason.
+ * - Displays the full player roster with true roles and final status (Alive / Eliminated).
+ * - Provides "Return to Lobby" and "Exit to Town" navigation buttons.
+ */
+export default function GameOverModal({
+  controller,
+  isOpen: controlledIsOpen,
+  onClose: controlledOnClose,
+  onReturnToLobby,
+  onExitToTown,
+}: GameOverModalProps): JSX.Element {
+  const townController = useTownController();
+
+  const [winner, setWinner] = useState<ImpostorTeam | undefined>(controller.winner);
+  const [winReason, setWinReason] = useState<ImpostorWinReason | undefined>(controller.winReason);
+  const [finalRoles, setFinalRoles] = useState<Readonly<Record<string, ImpostorRole>> | undefined>(
+    controller.finalRoles,
+  );
+  const [players, setPlayers] = useState<PlayerController[]>(controller.players);
+  const [deadPlayers, setDeadPlayers] = useState<PlayerController[]>(controller.deadPlayers);
+  const [myRole, setMyRole] = useState<ImpostorRole | undefined>(controller.myRole);
+  const [internalIsOpen, setInternalIsOpen] = useState<boolean>(controller.status === 'OVER');
+
+  const isControlled = controlledIsOpen !== undefined;
+  const showModal = isControlled ? controlledIsOpen : internalIsOpen;
+
+  useEffect(() => {
+    const updateGameOverState = () => {
+      setWinner(controller.winner);
+      setWinReason(controller.winReason);
+      setFinalRoles(controller.finalRoles);
+      setPlayers(controller.players);
+      setDeadPlayers(controller.deadPlayers);
+      setMyRole(controller.myRole);
+
+      if (controller.status === 'OVER') {
+        setInternalIsOpen(true);
+      } else {
+        setInternalIsOpen(false);
+      }
+    };
+
+    controller.addListener('gameUpdated', updateGameOverState);
+    controller.addListener('gameEnd', updateGameOverState);
+
+    if (controller.status === 'OVER') {
+      setInternalIsOpen(true);
+    }
+
+    return () => {
+      controller.removeListener('gameUpdated', updateGameOverState);
+      controller.removeListener('gameEnd', updateGameOverState);
+    };
+  }, [controller]);
+
+  const handleClose = () => {
+    setInternalIsOpen(false);
+    if (controlledOnClose) {
+      controlledOnClose();
+    }
+  };
+
+  const handleReturnToLobby = () => {
+    handleClose();
+    if (onReturnToLobby) {
+      onReturnToLobby();
+    }
+  };
+
+  const handleExitToTown = () => {
+    handleClose();
+    if (onExitToTown) {
+      onExitToTown();
+    } else {
+      townController.pause();
+    }
+  };
+
+  // Determine outcome
+  const hasRole = myRole !== undefined;
+  const isVictory =
+    hasRole &&
+    ((winner === 'Crewmates' && myRole === 'Crewmate') ||
+      (winner === 'Impostors' && myRole === 'Impostor'));
+  const isDefeat = hasRole && !isVictory && winner !== undefined;
+
+  const outcomeTitle = isVictory ? 'VICTORY' : isDefeat ? 'DEFEAT' : 'MATCH CONCLUDED';
+  const outcomeColor = isVictory ? 'green' : isDefeat ? 'red' : 'purple';
+  const modalGlow = isVictory
+    ? '0 0 40px rgba(34, 197, 94, 0.45)'
+    : '0 0 40px rgba(239, 68, 68, 0.45)';
+
+  const formatWinReason = (reason?: ImpostorWinReason): string => {
+    switch (reason) {
+      case 'TASKS_COMPLETED':
+        return 'All tasks have been completed by the Crewmates!';
+      case 'ALL_IMPOSTORS_EJECTED':
+        return 'All Impostors were identified and ejected from the ship!';
+      case 'CREWMATES_ELIMINATED':
+        return 'The Impostors have successfully eliminated the Crew!';
+      case 'OPPONENT_DISCONNECTED':
+        return 'Match concluded due to player departure.';
+      default:
+        return winner ? `${winner} have won the game!` : 'Match concluded.';
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={showModal}
+      onClose={handleClose}
+      isCentered
+      size='2xl'
+      closeOnOverlayClick={false}>
+      <ModalOverlay bg='blackAlpha.850' backdropFilter='blur(8px)' />
+      <ModalContent
+        bg='gray.900'
+        color='white'
+        borderWidth='3px'
+        borderColor={`${outcomeColor}.500`}
+        borderRadius='xl'
+        p={4}
+        boxShadow={modalGlow}
+        textAlign='center'>
+        <ModalHeader pb={0}>
+          <Heading
+            as='h1'
+            size='2xl'
+            fontWeight='extrabold'
+            letterSpacing='wider'
+            color={`${outcomeColor}.400`}
+            data-testid='game-over-outcome-title'>
+            {outcomeTitle}
+          </Heading>
+        </ModalHeader>
+
+        <ModalBody py={4}>
+          <VStack spacing={4}>
+            <Box>
+              <Heading
+                as='h2'
+                size='md'
+                color={winner === 'Crewmates' ? 'cyan.300' : 'red.400'}
+                data-testid='game-over-winner-announcement'>
+                {winner ? `${winner} Win!` : 'No Winner'}
+              </Heading>
+              <Text fontSize='sm' color='gray.300' mt={1} data-testid='game-over-win-reason'>
+                {formatWinReason(winReason)}
+              </Text>
+            </Box>
+
+            <Box
+              w='100%'
+              borderWidth='1px'
+              borderColor='gray.700'
+              borderRadius='md'
+              bg='gray.800'
+              p={3}
+              maxH='260px'
+              overflowY='auto'>
+              <Heading
+                as='h3'
+                size='xs'
+                textTransform='uppercase'
+                letterSpacing='wider'
+                color='gray.400'
+                mb={2}
+                textAlign='left'>
+                Final Role &amp; Status Reveal
+              </Heading>
+
+              <Table size='sm' variant='simple'>
+                <Thead>
+                  <Tr>
+                    <Th color='gray.400'>Player</Th>
+                    <Th color='gray.400'>Role</Th>
+                    <Th color='gray.400'>Status</Th>
+                  </Tr>
+                </Thead>
+                <Tbody data-testid='game-over-roster-body'>
+                  {players.map(player => {
+                    const isDead = deadPlayers.some(dp => dp.id === player.id);
+                    const revealedRole =
+                      finalRoles?.[player.id] ??
+                      (player.id === townController.ourPlayer.id ? myRole : undefined);
+                    const isCurrentUser = player.id === townController.ourPlayer.id;
+
+                    return (
+                      <Tr key={player.id}>
+                        <Td fontWeight={isCurrentUser ? 'bold' : 'normal'}>
+                          <HStack spacing={2}>
+                            <Text>{player.userName}</Text>
+                            {isCurrentUser && (
+                              <Badge colorScheme='blue' fontSize='xs'>
+                                YOU
+                              </Badge>
+                            )}
+                          </HStack>
+                        </Td>
+                        <Td>
+                          {revealedRole === 'Impostor' ? (
+                            <Badge colorScheme='red' data-testid={`role-badge-${player.id}`}>
+                              IMPOSTOR
+                            </Badge>
+                          ) : revealedRole === 'Crewmate' ? (
+                            <Badge colorScheme='cyan' data-testid={`role-badge-${player.id}`}>
+                              CREWMATE
+                            </Badge>
+                          ) : (
+                            <Badge colorScheme='gray'>UNKNOWN</Badge>
+                          )}
+                        </Td>
+                        <Td>
+                          {isDead ? (
+                            <Badge colorScheme='gray'>Eliminated</Badge>
+                          ) : (
+                            <Badge colorScheme='green'>Alive</Badge>
+                          )}
+                        </Td>
+                      </Tr>
+                    );
+                  })}
+                </Tbody>
+              </Table>
+            </Box>
+          </VStack>
+        </ModalBody>
+
+        <ModalFooter justifyContent='center' pt={2}>
+          <HStack spacing={4}>
+            <Button
+              colorScheme='blue'
+              size='md'
+              onClick={handleReturnToLobby}
+              data-testid='game-over-return-lobby-btn'>
+              Return to Lobby
+            </Button>
+            <Button
+              colorScheme='gray'
+              variant='outline'
+              size='md'
+              onClick={handleExitToTown}
+              data-testid='game-over-exit-town-btn'>
+              Exit to Town
+            </Button>
+          </HStack>
+        </ModalFooter>
+      </ModalContent>
+    </Modal>
+  );
+}

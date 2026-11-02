@@ -10,6 +10,7 @@ import {
   ImpostorTask,
   ImpostorTeam,
   ImpostorVote,
+  ImpostorWinReason,
   InteractableID,
   PlayerID,
 } from '../../types/CoveyTownSocket';
@@ -109,6 +110,13 @@ export default class ImpostorSessionController extends GameAreaController<
    */
   public destroy(): void {
     this._townController.removeListener('impostorPrivateUpdate', this._onPrivateUpdate);
+  }
+
+  /**
+   * The unique instance ID of the active game, or undefined if no game exists.
+   */
+  get instanceID(): string | undefined {
+    return this._instanceID ?? this._model.game?.id;
   }
 
   /**
@@ -260,6 +268,20 @@ export default class ImpostorSessionController extends GameAreaController<
    */
   get winner(): ImpostorTeam | undefined {
     return this._model.game?.state.winner;
+  }
+
+  /**
+   * Win reason explaining how the game concluded, if status === 'OVER'.
+   */
+  get winReason(): ImpostorWinReason | undefined {
+    return this._model.game?.state.winReason;
+  }
+
+  /**
+   * Revealed roles of all participating players when the game concludes.
+   */
+  get finalRoles(): Readonly<Record<PlayerID, ImpostorRole>> | undefined {
+    return this._model.game?.state.finalRoles;
   }
 
   /**

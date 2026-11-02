@@ -213,6 +213,31 @@ export default function ImpostorArea({
           </Button>
         )}
       </VStack>
+
+      {controller.history.length > 0 && (
+        <Box borderWidth='1px' borderRadius='md' p={3} bg='gray.50'>
+          <Heading as='h3' size='xs' textTransform='uppercase' color='gray.600' mb={2}>
+            Past Matches ({controller.history.length})
+          </Heading>
+          <List spacing={2}>
+            {controller.history.map(match => {
+              const scores = match.scores || {};
+              const playerNames = Object.keys(scores);
+              const winners = playerNames.filter(p => scores[p] > 0);
+              return (
+                <ListItem key={match.gameID} fontSize='sm'>
+                  <HStack justify='space-between'>
+                    <Text fontWeight='medium'>Match {match.gameID.slice(0, 8)}</Text>
+                    <Badge colorScheme={winners.length > 0 ? 'green' : 'gray'}>
+                      {winners.length > 0 ? `${winners.join(', ')} Won` : 'Completed'}
+                    </Badge>
+                  </HStack>
+                </ListItem>
+              );
+            })}
+          </List>
+        </Box>
+      )}
     </VStack>
   );
 }
