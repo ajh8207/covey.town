@@ -60,7 +60,7 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     if (command.type === 'JoinGame') {
       let game = this._game;
       if (!game || game.state.status === 'OVER') {
-        game = new ImpostorGame(this._game);
+        game = new ImpostorGame();
         this._game = game;
       }
       game.join(player);

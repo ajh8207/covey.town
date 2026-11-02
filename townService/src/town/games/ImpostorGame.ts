@@ -29,7 +29,7 @@ export const TASKS_PER_PLAYER = 4;
  * - The host can start the game once at least 4 players have joined.
  */
 export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
-  public constructor(priorGame?: ImpostorGame) {
+  public constructor() {
     super({
       status: 'WAITING_FOR_PLAYERS',
       alivePlayers: [],
