@@ -2,6 +2,7 @@ import { ITiledMapObject } from '@jonbell/tiled-map-type-guard';
 import { BoundingBox, TownEmitter } from '../../types/CoveyTownSocket';
 import InteractableArea from '../InteractableArea';
 import ConnectFourGameArea from './ConnectFourGameArea';
+import ImpostorArcadeArea from './ImpostorArcadeArea';
 import TicTacToeGameArea from './TicTacToeGameArea';
 
 /**
@@ -26,6 +27,14 @@ export default function GameAreaFactory(
   }
   if (gameType === 'ConnectFour') {
     return new ConnectFourGameArea(name, rect, broadcastEmitter);
+  }
+  if (
+    gameType === 'Impostor' ||
+    gameType === 'ImpostorArcade' ||
+    mapObject.type === 'ImpostorArcade' ||
+    mapObject.class === 'ImpostorArcade'
+  ) {
+    return new ImpostorArcadeArea(name, rect, broadcastEmitter);
   }
   throw new Error(`Unknown game area type ${mapObject.class}`);
 }
