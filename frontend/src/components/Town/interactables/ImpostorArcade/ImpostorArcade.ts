@@ -10,6 +10,16 @@ import GameArea from '../GameArea';
 export default class ImpostorArcade extends Interactable {
   private _labelText?: Phaser.GameObjects.Text;
 
+  private _isJoining = false;
+
+  private _subscribedController?: ImpostorSessionController;
+
+  private _updatePromptListener = (): void => {
+    if (this.isOverlapping) {
+      this.overlap();
+    }
+  };
+
   /**
    * Adds the arcade object to the scene, hides its original sprite,
    * and draws a visible placeholder arcade cabinet.
@@ -55,6 +65,8 @@ export default class ImpostorArcade extends Interactable {
     this._labelText.setOrigin(0.5);
     this._labelText.setVisible(false);
     this._labelText.setDepth(5);
+
+    this.townController.addListener('interactableAreasChanged', this._updatePromptListener);
   }
 
   private _getSessionController(): ImpostorSessionController | undefined {
@@ -69,6 +81,15 @@ export default class ImpostorArcade extends Interactable {
       sessionController = this.townController.gameAreas.find(
         c => isImpostorArea(c.toInteractableAreaModel()) && c.id === targetId,
       ) as ImpostorSessionController | undefined;
+    }
+    if (sessionController && sessionController !== this._subscribedController) {
+      if (this._subscribedController) {
+        this._subscribedController.removeListener('gameUpdated', this._updatePromptListener);
+        this._subscribedController.removeListener('playersChange', this._updatePromptListener);
+      }
+      this._subscribedController = sessionController;
+      sessionController.addListener('gameUpdated', this._updatePromptListener);
+      sessionController.addListener('playersChange', this._updatePromptListener);
     }
     return sessionController;
   }
@@ -121,30 +142,39 @@ export default class ImpostorArcade extends Interactable {
    * ship lobby as in Among Us. Blocks latecomers if a match is active or full.
    */
   async interact(): Promise<void> {
-    const sessionController = this._getSessionController();
-    const inProgress = sessionController?.status === 'IN_PROGRESS';
-    const isPlayer = sessionController?.isPlayer ?? false;
-    const isFull = sessionController?.isLobbyFull ?? false;
-
-    if ((inProgress || isFull) && !isPlayer) {
+    if (this._isJoining) {
       return;
     }
+    this._isJoining = true;
+    try {
+      const sessionController = this._getSessionController();
+      const inProgress = sessionController?.status === 'IN_PROGRESS';
+      const isPlayer = sessionController?.isPlayer ?? false;
+      const isFull = sessionController?.isLobbyFull ?? false;
 
-    if (sessionController && !isPlayer && !inProgress) {
-      try {
-        await sessionController.joinGame();
-      } catch (err) {
-        console.error('Failed to auto-join lobby:', err);
+      if ((inProgress || isFull) && !isPlayer) {
+        return;
       }
-    }
 
-    this.townController.pause();
-    this._scene.scene.pause('town');
-    this._scene.scene.pause('coveyBoard');
-    this._scene.scene.launch('impostorShip', {
-      townController: this.townController,
-      sessionController,
-    });
+      if (sessionController && !isPlayer && !inProgress) {
+        try {
+          await sessionController.joinGame();
+        } catch (err) {
+          console.error('Failed to auto-join lobby:', err);
+        }
+      }
+
+      this._labelText?.setVisible(false);
+      this.townController.pause();
+      this._scene.scene.pause('town');
+      this._scene.scene.pause('coveyBoard');
+      this._scene.scene.launch('impostorShip', {
+        townController: this.townController,
+        sessionController,
+      });
+    } finally {
+      this._isJoining = false;
+    }
   }
 
   /**

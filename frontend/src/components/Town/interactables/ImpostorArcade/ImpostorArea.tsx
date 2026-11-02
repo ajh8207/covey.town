@@ -60,8 +60,10 @@ export default function ImpostorArea({
     };
 
     controller.addListener('gameUpdated', updateLobbyState);
+    controller.addListener('playersChange', updateLobbyState);
     return () => {
       controller.removeListener('gameUpdated', updateLobbyState);
+      controller.removeListener('playersChange', updateLobbyState);
     };
   }, [controller]);
 

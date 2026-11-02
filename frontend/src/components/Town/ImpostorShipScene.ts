@@ -258,10 +258,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._updateLobbyHUD();
     };
     this._sessionController?.addListener('gameUpdated', this._gameUpdatedListener);
+    this._sessionController?.addListener('playersChange', this._gameUpdatedListener);
+    this._townController?.addListener('interactableAreasChanged', this._gameUpdatedListener);
 
     this.events.once('shutdown', () => {
-      if (this._gameUpdatedListener && this._sessionController) {
-        this._sessionController.removeListener('gameUpdated', this._gameUpdatedListener);
+      if (this._gameUpdatedListener) {
+        if (this._sessionController) {
+          this._sessionController.removeListener('gameUpdated', this._gameUpdatedListener);
+          this._sessionController.removeListener('playersChange', this._gameUpdatedListener);
+        }
+        this._townController?.removeListener('interactableAreasChanged', this._gameUpdatedListener);
         this._gameUpdatedListener = undefined;
       }
       this._closeLeaveConfirmDialog();
@@ -462,6 +468,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
       return;
     }
     this._lobbyHUD.setVisible(true);
+
+    if (!this._sessionController && this._townController) {
+      this._sessionController = this._townController.gameAreas.find(c =>
+        isImpostorArea(c.toInteractableAreaModel()),
+      ) as ImpostorSessionController | undefined;
+    }
 
     const controller = this._sessionController;
     const players = controller?.players ?? [];
