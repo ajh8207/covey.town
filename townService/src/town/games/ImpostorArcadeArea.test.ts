@@ -248,6 +248,14 @@ describe('ImpostorArcadeArea', () => {
       gameArea.handleCommand({ type: 'LeaveGame', gameID }, player2);
       expect(gameArea.history).toHaveLength(1);
     });
+
+    it('Reports correctly whether a player is in the game with isPlayerInGame', () => {
+      expect(gameArea.isPlayerInGame(player1)).toBe(false);
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      expect(gameArea.isPlayerInGame(player1)).toBe(true);
+      gameArea.remove(player1);
+      expect(gameArea.isPlayerInGame(player1)).toBe(false);
+    });
   });
 
   describe('GameAreaFactory Integration', () => {

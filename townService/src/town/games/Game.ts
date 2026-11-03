@@ -40,6 +40,13 @@ export default abstract class Game<StateType extends GameState, MoveType> {
   }
 
   /**
+   * The list of players currently participating in this game.
+   */
+  public get players(): ReadonlyArray<Player> {
+    return this._players;
+  }
+
+  /**
    * Apply a move to the game.
    * This method should be implemented by subclasses.
    * @param move A move to apply to the game.

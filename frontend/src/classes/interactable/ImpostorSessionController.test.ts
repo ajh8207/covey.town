@@ -213,6 +213,21 @@ describe('ImpostorSessionController', () => {
       });
       expect(controller.isActive()).toBe(true);
     });
+    it('Safely ignores unknown player IDs without throwing an assertion error', () => {
+      const unknownID = 'unknown-player-id';
+      expect(() =>
+        impostorControllerWithProps({
+          players: [ourPlayer.id, unknownID],
+          status: 'WAITING_TO_START',
+        }),
+      ).not.toThrow();
+      const controller = impostorControllerWithProps({
+        players: [ourPlayer.id, unknownID],
+        status: 'WAITING_TO_START',
+      });
+      expect(controller.players).toHaveLength(1);
+      expect(controller.players[0].id).toBe(ourPlayer.id);
+    });
   });
 
   describe('Public State Getters', () => {
