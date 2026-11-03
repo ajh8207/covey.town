@@ -82,6 +82,9 @@ export default function RoleRevealModal({
         }
       } else if (controller.status !== 'IN_PROGRESS') {
         setInternalIsOpen(false);
+        if (controller.status === 'WAITING_FOR_PLAYERS') {
+          setDismissedForGameId(undefined);
+        }
       }
     };
 

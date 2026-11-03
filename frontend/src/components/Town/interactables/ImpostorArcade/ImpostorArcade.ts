@@ -165,13 +165,7 @@ export default class ImpostorArcade extends Interactable {
       }
 
       this._labelText?.setVisible(false);
-      this.townController.pause();
-      this._scene.scene.pause('town');
-      this._scene.scene.pause('coveyBoard');
-      this._scene.scene.launch('impostorShip', {
-        townController: this.townController,
-        sessionController,
-      });
+      this.townController.launchShipScene();
     } finally {
       this._isJoining = false;
     }

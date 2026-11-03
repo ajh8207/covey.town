@@ -36,7 +36,9 @@ export default function ImpostorModals(): JSX.Element {
   }
 
   const handleReturnToLobby = async () => {
-    townController.exitShipScene();
+    if (!townController.inShipScene) {
+      townController.launchShipScene();
+    }
     townController.unPause();
     try {
       await controller.joinGame();

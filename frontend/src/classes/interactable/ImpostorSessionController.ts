@@ -57,6 +57,8 @@ export default class ImpostorSessionController extends GameAreaController<
     if (
       this.status === 'IN_PROGRESS' &&
       this._instanceID &&
+      this._model.game?.id &&
+      this._instanceID === this._model.game.id &&
       privateState.gameID !== this._instanceID
     ) {
       return;
@@ -433,6 +435,19 @@ export default class ImpostorSessionController extends GameAreaController<
     if (oldState?.ejectedPlayer !== newState.ejectedPlayer) {
       this.emit('ejectedPlayerChanged', this.ejectedPlayer);
     }
+    if (newState.status === 'WAITING_FOR_PLAYERS') {
+      this._privateState = undefined;
+    }
+  }
+
+  public override async joinGame(): Promise<void> {
+    this._privateState = undefined;
+    await super.joinGame();
+  }
+
+  public override async leaveGame(): Promise<void> {
+    this._privateState = undefined;
+    await super.leaveGame();
   }
 
   /**

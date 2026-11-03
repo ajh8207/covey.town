@@ -204,7 +204,7 @@ export default class TownGameScene extends Phaser.Scene {
   }
 
   update() {
-    if (this._paused) {
+    if (this._paused || this.coveyTownController.inShipScene) {
       return;
     }
     const gameObjects = this.coveyTownController.ourPlayer.gameObjects;
@@ -526,6 +526,9 @@ export default class TownGameScene extends Phaser.Scene {
         townController: this.coveyTownController,
       });
     });
+    this.coveyTownController.addListener('exitImpostorShip', () => {
+      this.resume();
+    });
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
     // Dev only (off by default): act on a server forceMove here, since the ship scene that will
     // handle it is not wired yet. See DevForceMove.ts.
@@ -595,8 +598,11 @@ export default class TownGameScene extends Phaser.Scene {
   }
 
   resume() {
-    if (this.scene.isActive('impostorShip')) {
+    if (this.coveyTownController.inShipScene) {
       return;
+    }
+    if (this.scene.isPaused('coveyBoard')) {
+      this.scene.resume('coveyBoard');
     }
     if (this._paused) {
       this._paused = false;

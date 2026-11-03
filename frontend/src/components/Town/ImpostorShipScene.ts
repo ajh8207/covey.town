@@ -4,6 +4,7 @@ import TownController from '../../classes/TownController';
 import UnlockManifoldsTask from '../../classes/impostor/tasks/UnlockManifoldsTask';
 import ImpostorSessionController from '../../classes/interactable/ImpostorSessionController';
 import { isImpostorArea } from '../../types/TypeUtils';
+import TownGameScene from './TownGameScene';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 /**
@@ -60,6 +61,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _leaveConfirmDialog?: Phaser.GameObjects.Container;
 
   private _isPausedForDialog = false;
+
+  private _isLeaving = false;
 
   private _gameUpdatedListener?: () => void;
 
@@ -469,10 +472,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _updateLobbyHUD(): void {
     if (!this._lobbyHUD) return;
 
-    if (this._sessionController?.status === 'IN_PROGRESS') {
+    if (
+      this._sessionController?.status === 'IN_PROGRESS' ||
+      this._sessionController?.status === 'OVER'
+    ) {
       if (this._lobbyHUD.visible) {
         this._lobbyHUD.setVisible(false);
-        this._showToastNotice('MATCH STARTED! Complete tasks or find the Impostor!');
+        if (this._sessionController?.status === 'IN_PROGRESS') {
+          this._showToastNotice('MATCH STARTED! Complete tasks or find the Impostor!');
+        }
       }
       return;
     }
@@ -769,6 +777,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
   }
 
   private async _leaveShip(): Promise<void> {
+    if (this._isLeaving) {
+      return;
+    }
+    this._isLeaving = true;
     if (this._sessionController && this._sessionController.isPlayer) {
       try {
         await this._sessionController.leaveGame();
@@ -789,9 +801,14 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._lobbyHUD.destroy();
       this._lobbyHUD = undefined;
     }
+    this._townController.exitShipScene();
     this.scene.stop('impostorShip');
+    const townGameScene = this.scene.get('coveyBoard') as TownGameScene;
+    if (townGameScene) {
+      this.scene.resume('coveyBoard');
+      townGameScene.resume();
+    }
     this._townController.unPause();
-    this.scene.resume('coveyBoard');
-    this.scene.resume('town');
+    this._isLeaving = false;
   }
 }

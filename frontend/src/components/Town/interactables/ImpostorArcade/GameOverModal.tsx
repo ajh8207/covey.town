@@ -19,7 +19,7 @@ import {
   Tr,
   VStack,
 } from '@chakra-ui/react';
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import useTownController from '../../../../hooks/useTownController';
@@ -61,10 +61,17 @@ export default function GameOverModal({
   const [deadPlayers, setDeadPlayers] = useState<PlayerController[]>(controller.deadPlayers);
   const [myRole, setMyRole] = useState<ImpostorRole | undefined>(controller.myRole);
 
-  const wasInGame =
-    controller.finalRoles !== undefined
-      ? townController.ourPlayer.id in controller.finalRoles
-      : controller.isPlayer || controller.myRole !== undefined;
+  const isUserInGame = useCallback(() => {
+    const ourId = townController?.ourPlayer?.id;
+    const inShip = townController?.inShipScene ?? false;
+    const isPlayer = controller.isPlayer;
+    if (controller.finalRoles !== undefined) {
+      return (inShip || isPlayer) && ourId !== undefined && ourId in controller.finalRoles;
+    }
+    return inShip || isPlayer;
+  }, [controller, townController]);
+
+  const wasInGame = isUserInGame();
   const [internalIsOpen, setInternalIsOpen] = useState<boolean>(
     controller.status === 'OVER' && wasInGame,
   );
@@ -74,11 +81,11 @@ export default function GameOverModal({
 
   useEffect(() => {
     if (showModal) {
-      townController.pause();
+      townController?.pause();
     }
     return () => {
       if (showModal) {
-        townController.unPause();
+        townController?.unPause();
       }
     };
   }, [showModal, townController]);
@@ -92,10 +99,7 @@ export default function GameOverModal({
       setDeadPlayers(controller.deadPlayers);
       setMyRole(controller.myRole);
 
-      const inGame =
-        controller.finalRoles !== undefined
-          ? townController.ourPlayer.id in controller.finalRoles
-          : controller.isPlayer || controller.myRole !== undefined;
+      const inGame = isUserInGame();
 
       if (controller.status === 'OVER' && inGame) {
         setInternalIsOpen(true);
@@ -107,10 +111,7 @@ export default function GameOverModal({
     controller.addListener('gameUpdated', updateGameOverState);
     controller.addListener('gameEnd', updateGameOverState);
 
-    const initialInGame =
-      controller.finalRoles !== undefined
-        ? townController.ourPlayer.id in controller.finalRoles
-        : controller.isPlayer || controller.myRole !== undefined;
+    const initialInGame = isUserInGame();
 
     if (controller.status === 'OVER' && initialInGame) {
       setInternalIsOpen(true);
@@ -120,7 +121,7 @@ export default function GameOverModal({
       controller.removeListener('gameUpdated', updateGameOverState);
       controller.removeListener('gameEnd', updateGameOverState);
     };
-  }, [controller, townController]);
+  }, [controller, isUserInGame, townController]);
 
   const handleClose = () => {
     setInternalIsOpen(false);
@@ -135,8 +136,10 @@ export default function GameOverModal({
     if (onReturnToLobby) {
       onReturnToLobby();
     } else {
-      townController.exitShipScene();
-      townController.unPause();
+      if (!townController?.inShipScene) {
+        townController?.launchShipScene();
+      }
+      townController?.unPause();
       try {
         await controller.joinGame();
       } catch {
@@ -150,8 +153,8 @@ export default function GameOverModal({
     if (onExitToTown) {
       onExitToTown();
     } else {
-      townController.exitShipScene();
-      townController.unPause();
+      townController?.exitShipScene();
+      townController?.unPause();
       if (controller.isPlayer) {
         try {
           await controller.leaveGame();

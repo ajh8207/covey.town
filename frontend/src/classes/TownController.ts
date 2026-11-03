@@ -223,6 +223,8 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    */
   private _ourPlayer?: PlayerController;
 
+  private _inShipScene = false;
+
   /**
    * A secret token that is provided by the townsService when we connect, and is needed
    * for authenticating future API calls as being from the same user who created this TownController.
@@ -424,9 +426,17 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
   }
 
   /**
+   * Returns true if our player is currently in the Impostor ship scene.
+   */
+  public get inShipScene(): boolean {
+    return this._inShipScene;
+  }
+
+  /**
    * Closes the active interactable modal and emits the event to launch the Impostor ship scene.
    */
   public launchShipScene() {
+    this._inShipScene = true;
     this._interactableEmitter.emit('endInteraction');
     this.emit('launchImpostorShip');
   }
@@ -435,6 +445,7 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * Emits the event to exit the Impostor ship scene and return to town.
    */
   public exitShipScene() {
+    this._inShipScene = false;
     this.emit('exitImpostorShip');
   }
 

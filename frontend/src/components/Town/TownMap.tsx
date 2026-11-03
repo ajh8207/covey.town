@@ -75,7 +75,7 @@ export default function TownMap(): JSX.Element {
     game.scene.add('impostorShip', ImpostorShipScene, false);
     const pauseListener = newGameScene.pause.bind(newGameScene);
     const unPauseListener = () => {
-      if (game.scene.isActive('impostorShip')) {
+      if (coveyTownController.inShipScene) {
         return;
       }
       newGameScene.resume();
