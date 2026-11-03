@@ -80,9 +80,16 @@ export default function TownMap(): JSX.Element {
       }
       newGameScene.resume();
     };
+    const preventZoom = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', preventZoom, { passive: false });
     coveyTownController.addListener('pause', pauseListener);
     coveyTownController.addListener('unPause', unPauseListener);
     return () => {
+      window.removeEventListener('wheel', preventZoom);
       coveyTownController.removeListener('pause', pauseListener);
       coveyTownController.removeListener('unPause', unPauseListener);
       game.destroy(true);

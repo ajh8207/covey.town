@@ -781,6 +781,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
       return;
     }
     this._isLeaving = true;
+    this._townController.exitShipScene();
+    this._closeLeaveConfirmDialog();
+    if (this._toastNotice) {
+      this._toastNotice.destroy();
+      this._toastNotice = undefined;
+    }
+    if (this._lobbyHUD) {
+      this._lobbyHUD.destroy();
+      this._lobbyHUD = undefined;
+    }
     if (this._sessionController && this._sessionController.isPlayer) {
       try {
         await this._sessionController.leaveGame();
@@ -792,16 +802,6 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._sessionController.removeListener('gameUpdated', this._gameUpdatedListener);
       this._gameUpdatedListener = undefined;
     }
-    this._closeLeaveConfirmDialog();
-    if (this._toastNotice) {
-      this._toastNotice.destroy();
-      this._toastNotice = undefined;
-    }
-    if (this._lobbyHUD) {
-      this._lobbyHUD.destroy();
-      this._lobbyHUD = undefined;
-    }
-    this._townController.exitShipScene();
     this.scene.stop('impostorShip');
     const townGameScene = this.scene.get('coveyBoard') as TownGameScene;
     if (townGameScene) {

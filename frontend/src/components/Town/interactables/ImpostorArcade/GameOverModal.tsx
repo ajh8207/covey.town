@@ -60,8 +60,12 @@ export default function GameOverModal({
   const [players, setPlayers] = useState<PlayerController[]>(controller.players);
   const [deadPlayers, setDeadPlayers] = useState<PlayerController[]>(controller.deadPlayers);
   const [myRole, setMyRole] = useState<ImpostorRole | undefined>(controller.myRole);
+  const [hasDismissed, setHasDismissed] = useState(false);
 
   const isUserInGame = useCallback(() => {
+    if (hasDismissed) {
+      return false;
+    }
     const ourId = townController?.ourPlayer?.id;
     const inShip = townController?.inShipScene ?? false;
     const isPlayer = controller.isPlayer;
@@ -69,7 +73,7 @@ export default function GameOverModal({
       return (inShip || isPlayer) && ourId !== undefined && ourId in controller.finalRoles;
     }
     return inShip || isPlayer;
-  }, [controller, townController]);
+  }, [controller.finalRoles, controller.isPlayer, hasDismissed, townController]);
 
   const wasInGame = isUserInGame();
   const [internalIsOpen, setInternalIsOpen] = useState<boolean>(
@@ -92,19 +96,22 @@ export default function GameOverModal({
 
   useEffect(() => {
     const updateGameOverState = () => {
-      setWinner(controller.winner);
-      setWinReason(controller.winReason);
-      setFinalRoles(controller.finalRoles);
-      setPlayers(controller.players);
-      setDeadPlayers(controller.deadPlayers);
-      setMyRole(controller.myRole);
+      if (controller.status === 'OVER') {
+        setWinner(controller.winner);
+        setWinReason(controller.winReason);
+        setFinalRoles(controller.finalRoles);
+        setPlayers(controller.players);
+        setDeadPlayers(controller.deadPlayers);
+        setMyRole(controller.myRole);
+      }
 
       const inGame = isUserInGame();
 
       if (controller.status === 'OVER' && inGame) {
         setInternalIsOpen(true);
-      } else {
+      } else if (controller.status === 'IN_PROGRESS') {
         setInternalIsOpen(false);
+        setHasDismissed(false);
       }
     };
 
@@ -125,14 +132,21 @@ export default function GameOverModal({
 
   const handleClose = () => {
     setInternalIsOpen(false);
-    townController.unPause();
+    setHasDismissed(true);
+    townController?.exitShipScene();
+    townController?.unPause();
     if (controlledOnClose) {
       controlledOnClose();
     }
   };
 
   const handleReturnToLobby = async () => {
-    handleClose();
+    setInternalIsOpen(false);
+    setHasDismissed(true);
+    townController?.unPause();
+    if (controlledOnClose) {
+      controlledOnClose();
+    }
     if (onReturnToLobby) {
       onReturnToLobby();
     } else {
@@ -149,18 +163,20 @@ export default function GameOverModal({
   };
 
   const handleExitToTown = async () => {
-    handleClose();
+    setInternalIsOpen(false);
+    setHasDismissed(true);
+    townController?.exitShipScene();
+    townController?.unPause();
+    if (controlledOnClose) {
+      controlledOnClose();
+    }
     if (onExitToTown) {
       onExitToTown();
-    } else {
-      townController?.exitShipScene();
-      townController?.unPause();
-      if (controller.isPlayer) {
-        try {
-          await controller.leaveGame();
-        } catch {
-          // ignore
-        }
+    } else if (controller.isPlayer) {
+      try {
+        await controller.leaveGame();
+      } catch {
+        // ignore
       }
     }
   };
