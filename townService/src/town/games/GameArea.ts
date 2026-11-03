@@ -44,6 +44,12 @@ export default abstract class GameArea<
     return true;
   }
 
+  /**
+   * Determines whether the specified player is currently in this area's active game.
+   *
+   * @param player The player to check
+   * @returns true if the player is in the active game, false otherwise
+   */
   public isPlayerInGame(player: Player): boolean {
     return this._game?.players.some(p => p.id === player.id) ?? false;
   }

@@ -39,6 +39,9 @@ export default abstract class Game<StateType extends GameState, MoveType> {
     this._state = newState;
   }
 
+  /**
+   * The list of players currently participating in this game.
+   */
   public get players(): ReadonlyArray<Player> {
     return this._players;
   }

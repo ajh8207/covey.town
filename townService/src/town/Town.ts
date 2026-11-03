@@ -331,12 +331,20 @@ export default class Town implements SessionHost {
     this._positions.forget(player.id);
     this._playersInMatch.delete(player.id);
     if (player.location.interactableID) {
-      this._removePlayerFromInteractable(player);
+      try {
+        this._removePlayerFromInteractable(player);
+      } catch (err) {
+        logError(err);
+      }
     }
     for (const interactable of this._interactables) {
       if (interactable instanceof GameArea) {
-        if (interactable.isPlayerInGame(player)) {
-          interactable.remove(player);
+        try {
+          if (interactable.isPlayerInGame(player)) {
+            interactable.remove(player);
+          }
+        } catch (err) {
+          logError(err);
         }
       }
     }
