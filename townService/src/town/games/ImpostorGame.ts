@@ -52,6 +52,19 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     return this._players[0]?.id;
   }
 
+  /**
+   * Designates the host player by moving them to the front of the players list.
+   *
+   * @param playerID The PlayerID of the player to make host
+   */
+  public setHost(playerID: PlayerID): void {
+    const idx = this._players.findIndex(p => p.id === playerID);
+    if (idx > 0) {
+      const hostPlayer = this._players.splice(idx, 1)[0];
+      this._players.unshift(hostPlayer);
+    }
+  }
+
   private _roleAssignment?: RoleAssignment;
 
   private _assignedRoles?: Record<PlayerID, ImpostorRole>;
@@ -199,6 +212,10 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     }
     this._assignedRoles = finalRoles;
 
+    const crewmateCount = Array.from(assignment.roles.values()).filter(
+      r => r === 'Crewmate',
+    ).length;
+
     this.state = {
       ...this.state,
       status: 'IN_PROGRESS',
@@ -206,7 +223,7 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       deadPlayers: [],
       bodies: [],
       tasksCompleted: 0,
-      totalTasks: this._players.length * TASKS_PER_PLAYER,
+      totalTasks: crewmateCount * TASKS_PER_PLAYER,
       isMeetingActive: false,
       playerNames,
     };
@@ -264,13 +281,16 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
     }
     if (move.move.moveType === 'CompleteTask') {
-      const newTasksCompleted = this.state.tasksCompleted + 1;
-      this.state = {
-        ...this.state,
-        tasksCompleted: newTasksCompleted,
-      };
-      if (this.state.totalTasks > 0 && newTasksCompleted >= this.state.totalTasks) {
-        this.endGame('Crewmates', 'TASKS_COMPLETED');
+      const playerRole = this._assignedRoles?.[move.playerID];
+      if (!this._assignedRoles || playerRole === 'Crewmate') {
+        const newTasksCompleted = this.state.tasksCompleted + 1;
+        this.state = {
+          ...this.state,
+          tasksCompleted: newTasksCompleted,
+        };
+        if (this.state.totalTasks > 0 && newTasksCompleted >= this.state.totalTasks) {
+          this.endGame('Crewmates', 'TASKS_COMPLETED');
+        }
       }
     }
   }

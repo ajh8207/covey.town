@@ -99,10 +99,14 @@ export default class ImpostorArcade extends Interactable {
    * with the arcade cabinet.
    */
   overlap(): void {
-    if (!this._labelText) return;
+    if (!this._labelText || this.townController.inShipScene) {
+      this._labelText?.setVisible(false);
+      return;
+    }
 
     const controller = this._getSessionController();
     const inProgress = controller?.status === 'IN_PROGRESS';
+    const isOver = controller?.status === 'OVER';
     const isPlayer = controller?.isPlayer ?? false;
     const playerCount = controller?.players.length ?? 0;
     const maxPlayers = controller?.maxPlayers ?? 10;
@@ -110,6 +114,9 @@ export default class ImpostorArcade extends Interactable {
 
     if (inProgress && !isPlayer) {
       this._labelText.setText('Graveyard Shift: Match in progress (Locked)');
+      this._labelText.setColor('#f87171');
+    } else if (isOver && !isPlayer) {
+      this._labelText.setText('Graveyard Shift: Match concluding (Locked)');
       this._labelText.setColor('#f87171');
     } else if (inProgress && isPlayer) {
       this._labelText.setText('Press space to return to Graveyard Shift');
@@ -142,17 +149,18 @@ export default class ImpostorArcade extends Interactable {
    * ship lobby as in Among Us. Blocks latecomers if a match is active or full.
    */
   async interact(): Promise<void> {
-    if (this._isJoining) {
+    if (this._isJoining || this.townController.inShipScene) {
       return;
     }
     this._isJoining = true;
     try {
       const sessionController = this._getSessionController();
       const inProgress = sessionController?.status === 'IN_PROGRESS';
+      const isOver = sessionController?.status === 'OVER';
       const isPlayer = sessionController?.isPlayer ?? false;
       const isFull = sessionController?.isLobbyFull ?? false;
 
-      if ((inProgress || isFull) && !isPlayer) {
+      if ((inProgress || isOver || isFull) && !isPlayer) {
         return;
       }
 

@@ -155,7 +155,7 @@ describe('ImpostorGame', () => {
       expect(game.state.status).toBe('IN_PROGRESS');
       expect(game.state.alivePlayers).toEqual(players.slice(0, 4).map(p => p.id));
       expect(game.state.deadPlayers).toEqual([]);
-      expect(game.state.totalTasks).toBe(4 * TASKS_PER_PLAYER);
+      expect(game.state.totalTasks).toBe(3 * TASKS_PER_PLAYER);
       expect(game.state.tasksCompleted).toBe(0);
       expect(game.roleAssignment).toBeDefined();
       expect(game.roleAssignment?.impostors.length).toBe(1);
@@ -284,22 +284,39 @@ describe('ImpostorGame', () => {
     it('Ends the game with TASKS_COMPLETED when total tasks are reached via applyMove', () => {
       const initialTotal = game.state.totalTasks;
       expect(initialTotal).toBeGreaterThan(0);
+      const crewmateId = Object.keys(game.assignedRoles || {}).find(
+        id => game.assignedRoles?.[id] === 'Crewmate',
+      ) as string;
+      expect(crewmateId).toBeDefined();
       for (let i = 0; i < initialTotal - 1; i++) {
         game.applyMove({
           gameID: game.id,
-          playerID: players[0].id,
+          playerID: crewmateId,
           move: { moveType: 'CompleteTask', taskID: `task-${i}` },
         });
         expect(game.state.status).toBe('IN_PROGRESS');
       }
       game.applyMove({
         gameID: game.id,
-        playerID: players[0].id,
-        move: { moveType: 'CompleteTask', taskID: `task-final` },
+        playerID: crewmateId,
+        move: { moveType: 'CompleteTask', taskID: 'task-final' },
       });
       expect(game.state.status).toBe('OVER');
       expect(game.state.winner).toBe('Crewmates');
       expect(game.state.winReason).toBe('TASKS_COMPLETED');
+    });
+
+    it('Ignores CompleteTask moves from Impostors', () => {
+      const impostorId = Object.keys(game.assignedRoles || {}).find(
+        id => game.assignedRoles?.[id] === 'Impostor',
+      ) as string;
+      expect(impostorId).toBeDefined();
+      game.applyMove({
+        gameID: game.id,
+        playerID: impostorId,
+        move: { moveType: 'CompleteTask', taskID: 'impostor-task' },
+      });
+      expect(game.state.tasksCompleted).toBe(0);
     });
 
     it('Reduces totalTasks when a crewmate leaves during progress', () => {
@@ -311,6 +328,17 @@ describe('ImpostorGame', () => {
       const crewmatePlayer = players.find(p => p.id === crewmateId) as Player;
       game.leave(crewmatePlayer);
       expect(game.state.totalTasks).toBe(initialTotal - TASKS_PER_PLAYER);
+    });
+  });
+
+  describe('setHost', () => {
+    it('promotes the designated player to host', () => {
+      const customGame = new ImpostorGame();
+      customGame.join(players[0]);
+      customGame.join(players[1]);
+      expect(customGame.host).toBe(players[0].id);
+      customGame.setHost(players[1].id);
+      expect(customGame.host).toBe(players[1].id);
     });
   });
 });

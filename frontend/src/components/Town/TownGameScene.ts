@@ -520,7 +520,6 @@ export default class TownGameScene extends Phaser.Scene {
     this.coveyTownController.addListener('playersChanged', players => this.updatePlayers(players));
     this.coveyTownController.addListener('launchImpostorShip', () => {
       this.pause();
-      this.coveyTownController.pause();
       this.scene.pause('coveyBoard');
       this.scene.launch('impostorShip', {
         townController: this.coveyTownController,

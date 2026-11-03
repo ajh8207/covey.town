@@ -43,7 +43,7 @@ export default function ImpostorModals(): JSX.Element {
     try {
       await controller.joinGame();
     } catch {
-      // ignore if already in game or error
+      townController.exitShipScene();
     }
   };
 

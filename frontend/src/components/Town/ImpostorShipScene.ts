@@ -41,6 +41,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _player!: Phaser.Physics.Matter.Sprite;
 
+  private _spawnX = 0;
+
+  private _spawnY = 0;
+
+  private _lastGameStatus?: string;
+
   private _taskX = 0;
 
   private _taskY = 0;
@@ -104,8 +110,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * resumes the town and CoveyBoard scenes
    */
   create(): void {
+    if (this._townController.paused) {
+      this._townController.unPause();
+    }
     this.cameras.main.setBackgroundColor('#30343b');
-    this._unlockManifoldsTask = new UnlockManifoldsTask(this);
+    this._unlockManifoldsTask = new UnlockManifoldsTask(this, () => {
+      this._sessionController?.completeTask('UnlockManifolds').catch(err => {
+        console.error('Error completing task:', err);
+      });
+    });
     const map = this.make.tilemap({ key: 'skeld-map' });
     // Display the complete map as one image.
     const background = this.add.image(0, 0, 'skeld-bg').setOrigin(0, 0);
@@ -156,7 +169,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
       throw new Error('SpawnSeat1 object not found in skeld.json');
     }
 
-    this._player.setPosition(spawnObject.x, spawnObject.y);
+    this._spawnX = spawnObject.x;
+    this._spawnY = spawnObject.y;
+    this.resetPlayerToSpawn();
     // WASD controls.
     const keyboard = this.input.keyboard;
     if (!keyboard) {
@@ -406,6 +421,20 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Resets the player sprite to their designated spawn seat position
+   * and zeroes out their physics velocity.
+   */
+  public resetPlayerToSpawn(): void {
+    if (this._player && this._spawnX !== undefined && this._spawnY !== undefined) {
+      this._player.setPosition(this._spawnX, this._spawnY);
+      const body = this._player.body as MatterJS.BodyType;
+      if (body) {
+        this.matter.body.setVelocity(body, { x: 0, y: 0 });
+      }
+    }
+  }
+
   private _createLobbyHUD(): void {
     if (this._sessionController?.status === 'IN_PROGRESS') {
       return;
@@ -472,18 +501,44 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _updateLobbyHUD(): void {
     if (!this._lobbyHUD) return;
 
-    if (
-      this._sessionController?.status === 'IN_PROGRESS' ||
-      this._sessionController?.status === 'OVER'
-    ) {
+    if (this._sessionController?.status === 'IN_PROGRESS') {
+      if (!this._sessionController.isPlayer) {
+        this._leaveShip();
+        return;
+      }
       if (this._lobbyHUD.visible) {
         this._lobbyHUD.setVisible(false);
-        if (this._sessionController?.status === 'IN_PROGRESS') {
+        if (this._sessionController.myRole === 'Impostor') {
+          this._showToastNotice(
+            'You are the Impostor. Eliminate the crewmates without getting caught!',
+          );
+        } else {
           this._showToastNotice('MATCH STARTED! Complete tasks or find the Impostor!');
         }
       }
+      this._lastGameStatus = 'IN_PROGRESS';
       return;
     }
+
+    if (this._sessionController?.status === 'OVER') {
+      if (this._lobbyHUD.visible) {
+        this._lobbyHUD.setVisible(false);
+      }
+      this._lastGameStatus = 'OVER';
+      return;
+    }
+
+    const currentStatus = this._sessionController?.status;
+    if (
+      this._lastGameStatus &&
+      this._lastGameStatus !== currentStatus &&
+      (currentStatus === 'WAITING_FOR_PLAYERS' || currentStatus === 'WAITING_TO_START')
+    ) {
+      this.resetPlayerToSpawn();
+      this._unlockManifoldsTask?.reset();
+    }
+    this._lastGameStatus = currentStatus;
+
     this._lobbyHUD.setVisible(true);
 
     if (!this._sessionController && this._townController) {

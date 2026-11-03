@@ -87,7 +87,17 @@ class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
     this._players.push(player);
   }
 
-  protected _leave(player: Player): void {}
+  public setHost(playerID: PlayerID): void {
+    const idx = this._players.findIndex(p => p.id === playerID);
+    if (idx > 0) {
+      const hostPlayer = this._players.splice(idx, 1)[0];
+      this._players.unshift(hostPlayer);
+    }
+  }
+
+  protected _leave(player: Player): void {
+    this._players = this._players.filter(p => p.id !== player.id);
+  }
 }
 
 describe('ImpostorArcadeArea', () => {
@@ -155,6 +165,45 @@ describe('ImpostorArcadeArea', () => {
       const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player2);
       expect(gameConstructorSpy).toHaveBeenCalledTimes(1);
       expect(gameID).toBe(newMockGame.id);
+    });
+
+    it('Retains the designated host when a new match starts and players rejoin', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      game.endGame('Crewmates');
+
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Player 2 returns to lobby first
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+      expect(nextGame.players[0].id).toBe(player2.id);
+
+      // Designated host (Player 1) returns to lobby second
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      expect(nextGame.players[0].id).toBe(player1.id);
+    });
+
+    it('Hands off designated host when host leaves', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+      expect(game.players[0].id).toBe(player1.id);
+
+      // Player 1 leaves
+      gameArea.handleCommand({ type: 'LeaveGame', gameID: game.id }, player1);
+
+      game.endGame('Crewmates');
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Now player 2 should be the designated host
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+      expect(nextGame.players[0].id).toBe(player2.id);
     });
   });
 

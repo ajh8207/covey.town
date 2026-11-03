@@ -24,6 +24,8 @@ import ImpostorGame from './ImpostorGame';
 export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
   private _privateStateSender?: (playerID: PlayerID, state: ImpostorPrivateState) => void;
 
+  private _designatedHostID?: PlayerID;
+
   public setPrivateStateSender(
     sender: (playerID: PlayerID, state: ImpostorPrivateState) => void,
   ): void {
@@ -41,6 +43,9 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
   }
 
   public handlePlayerDisconnect(player: Player): void {
+    if (player.id === this._designatedHostID) {
+      this._designatedHostID = this._game?.players.find(p => p.id !== player.id)?.id;
+    }
     super._removePlayerFromGame(player);
     super.remove(player);
   }
@@ -89,6 +94,13 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
         this._game = game;
       }
       game.join(player);
+      if (!this._designatedHostID) {
+        this._designatedHostID = player.id;
+      } else if (game.players.some(p => p.id === this._designatedHostID)) {
+        if (typeof game.setHost === 'function') {
+          game.setHost(this._designatedHostID);
+        }
+      }
       this._stateUpdated(game.toModel());
       return { gameID: game.id } as InteractableCommandReturnType<CommandType>;
     }
@@ -101,6 +113,9 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
         throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
       }
       game.leave(player);
+      if (player.id === this._designatedHostID) {
+        this._designatedHostID = game.players[0]?.id;
+      }
       this._stateUpdated(game.toModel());
       return undefined as InteractableCommandReturnType<CommandType>;
     }

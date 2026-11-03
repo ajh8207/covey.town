@@ -157,7 +157,7 @@ export default function GameOverModal({
       try {
         await controller.joinGame();
       } catch {
-        // ignore
+        townController?.exitShipScene();
       }
     }
   };
