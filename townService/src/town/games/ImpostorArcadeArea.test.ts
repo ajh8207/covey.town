@@ -95,6 +95,13 @@ class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
     }
   }
 
+  public setConcluding(isConcluding: boolean): void {
+    this.state = {
+      ...this.state,
+      isConcluding,
+    };
+  }
+
   protected _leave(player: Player): void {
     this._players = this._players.filter(p => p.id !== player.id);
   }
@@ -154,6 +161,7 @@ describe('ImpostorArcadeArea', () => {
 
     it('Creates a new game if the previous game ended (OVER)', () => {
       gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
       game.endGame('Crewmates');
 
       gameConstructorSpy.mockClear();
@@ -204,6 +212,49 @@ describe('ImpostorArcadeArea', () => {
       // Now player 2 should be the designated host
       gameArea.handleCommand({ type: 'JoinGame' }, player2);
       expect(nextGame.players[0].id).toBe(player2.id);
+    });
+
+    it('Locks the arcade against outside players while match is concluding', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      game.endGame('Crewmates');
+
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Player 1 (participant) returns to lobby
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+
+      // Player 3 (outsider from Covey Town) attempts to join
+      const outsider = createPlayerForTesting();
+      expect(() => gameArea.handleCommand({ type: 'JoinGame' }, outsider)).toThrowError(
+        'Graveyard Shift match is concluding (Locked)',
+      );
+    });
+
+    it('Unlocks the arcade once all participants have made their decision', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      game.endGame('Crewmates');
+
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Player 1 returns to lobby
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      // Player 2 leaves (exits to town)
+      gameArea.handleCommand({ type: 'LeaveGame', gameID: game.id }, player2);
+
+      // All participants decided; now outsider can join!
+      const outsider = createPlayerForTesting();
+      expect(() => gameArea.handleCommand({ type: 'JoinGame' }, outsider)).not.toThrow();
+      expect(nextGame.players.some(p => p.id === outsider.id)).toBe(true);
     });
   });
 

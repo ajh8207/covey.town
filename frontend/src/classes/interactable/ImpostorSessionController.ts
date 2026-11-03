@@ -308,6 +308,13 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * True if the game is in the post-match concluding decision phase.
+   */
+  get isConcluding(): boolean {
+    return this._model.game?.state.isConcluding ?? false;
+  }
+
+  /**
    * True if the local player has joined the game.
    */
   get isPlayer(): boolean {

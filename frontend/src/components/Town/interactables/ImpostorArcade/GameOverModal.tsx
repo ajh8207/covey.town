@@ -61,6 +61,7 @@ export default function GameOverModal({
   const [deadPlayers, setDeadPlayers] = useState<PlayerController[]>(controller.deadPlayers);
   const [myRole, setMyRole] = useState<ImpostorRole | undefined>(controller.myRole);
   const [hasDismissed, setHasDismissed] = useState(false);
+  const [countdown, setCountdown] = useState<number>(10);
 
   const isUserInGame = useCallback(() => {
     if (hasDismissed) {
@@ -162,7 +163,7 @@ export default function GameOverModal({
     }
   };
 
-  const handleExitToTown = async () => {
+  const handleExitToTown = useCallback(async () => {
     setInternalIsOpen(false);
     setHasDismissed(true);
     townController?.exitShipScene();
@@ -172,14 +173,37 @@ export default function GameOverModal({
     }
     if (onExitToTown) {
       onExitToTown();
-    } else if (controller.isPlayer) {
+    } else {
       try {
         await controller.leaveGame();
       } catch {
         // ignore
       }
     }
-  };
+  }, [controlledOnClose, controller, onExitToTown, townController]);
+
+  useEffect(() => {
+    if (!showModal) {
+      setCountdown(10);
+      return undefined;
+    }
+    const timer = setInterval(() => {
+      setCountdown(prev => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [showModal]);
+
+  useEffect(() => {
+    if (showModal && countdown === 0) {
+      handleExitToTown();
+    }
+  }, [countdown, handleExitToTown, showModal]);
 
   // Determine outcome
   const hasRole = myRole !== undefined;
@@ -341,23 +365,28 @@ export default function GameOverModal({
         </ModalBody>
 
         <ModalFooter justifyContent='center' pt={2}>
-          <HStack spacing={4}>
-            <Button
-              colorScheme='blue'
-              size='md'
-              onClick={handleReturnToLobby}
-              data-testid='game-over-return-lobby-btn'>
-              Return to Lobby
-            </Button>
-            <Button
-              colorScheme='gray'
-              variant='outline'
-              size='md'
-              onClick={handleExitToTown}
-              data-testid='game-over-exit-town-btn'>
-              Exit to Town
-            </Button>
-          </HStack>
+          <VStack spacing={2}>
+            <Text fontSize='sm' color='gray.400' fontStyle='italic'>
+              Auto-returning to Covey Town in {countdown}s
+            </Text>
+            <HStack spacing={4}>
+              <Button
+                colorScheme='blue'
+                size='md'
+                onClick={handleReturnToLobby}
+                data-testid='game-over-return-lobby-btn'>
+                Return to Lobby
+              </Button>
+              <Button
+                colorScheme='gray'
+                variant='outline'
+                size='md'
+                onClick={handleExitToTown}
+                data-testid='game-over-exit-town-btn'>
+                Exit to Town ({countdown}s)
+              </Button>
+            </HStack>
+          </VStack>
         </ModalFooter>
       </ModalContent>
     </Modal>

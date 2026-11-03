@@ -65,6 +65,18 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     }
   }
 
+  /**
+   * Sets whether the game is in the post-match concluding decision phase.
+   *
+   * @param isConcluding True if concluding, false otherwise
+   */
+  public setConcluding(isConcluding: boolean): void {
+    this.state = {
+      ...this.state,
+      isConcluding,
+    };
+  }
+
   private _roleAssignment?: RoleAssignment;
 
   private _assignedRoles?: Record<PlayerID, ImpostorRole>;

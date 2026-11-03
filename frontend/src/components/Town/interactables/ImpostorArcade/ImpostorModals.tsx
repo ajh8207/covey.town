@@ -50,12 +50,10 @@ export default function ImpostorModals(): JSX.Element {
   const handleExitToTown = async () => {
     townController.exitShipScene();
     townController.unPause();
-    if (controller.isPlayer) {
-      try {
-        await controller.leaveGame();
-      } catch {
-        // ignore
-      }
+    try {
+      await controller.leaveGame();
+    } catch {
+      // ignore
     }
   };
 

@@ -282,4 +282,19 @@ describe('GameOverModal', () => {
 
     expect(onExitToTown).toHaveBeenCalledTimes(1);
   });
+
+  it('automatically triggers onExitToTown when the 10-second timer expires', () => {
+    jest.useFakeTimers();
+    const onExitToTown = jest.fn();
+    renderComponent({ onExitToTown });
+
+    expect(screen.getByText(/Auto-returning to Covey Town in 10s/)).toBeInTheDocument();
+
+    act(() => {
+      jest.advanceTimersByTime(10000);
+    });
+
+    expect(onExitToTown).toHaveBeenCalledTimes(1);
+    jest.useRealTimers();
+  });
 });

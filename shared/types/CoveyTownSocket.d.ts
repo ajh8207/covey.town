@@ -268,6 +268,8 @@ export interface ImpostorGameState extends GameState {
   finalRoles?: Readonly<Record<PlayerID, ImpostorRole>>;
   /** Usernames of all players in the match keyed by PlayerID */
   playerNames?: Readonly<Record<PlayerID, string>>;
+  /** Whether the match is in the post-game concluding decision phase */
+  isConcluding?: boolean;
 }
 
 /**
