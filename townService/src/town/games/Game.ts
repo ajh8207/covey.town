@@ -39,6 +39,10 @@ export default abstract class Game<StateType extends GameState, MoveType> {
     this._state = newState;
   }
 
+  public get players(): ReadonlyArray<Player> {
+    return this._players;
+  }
+
   /**
    * Apply a move to the game.
    * This method should be implemented by subclasses.

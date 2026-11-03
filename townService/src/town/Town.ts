@@ -25,6 +25,7 @@ import {
 } from '../types/CoveyTownSocket';
 import { logError } from '../Utils';
 import ConversationArea from './ConversationArea';
+import GameArea from './games/GameArea';
 import GameAreaFactory from './games/GameAreaFactory';
 import Clock, { systemClock } from './impostor/Clock';
 import ForceMoveTracker from './impostor/movement/ForceMoveTracker';
@@ -331,6 +332,13 @@ export default class Town implements SessionHost {
     this._playersInMatch.delete(player.id);
     if (player.location.interactableID) {
       this._removePlayerFromInteractable(player);
+    }
+    for (const interactable of this._interactables) {
+      if (interactable instanceof GameArea) {
+        if (interactable.isPlayerInGame(player)) {
+          interactable.remove(player);
+        }
+      }
     }
     // Announce before dropping the player from the list: a visibility policy may need to look
     // the leaving player up while deciding who may be told about them.

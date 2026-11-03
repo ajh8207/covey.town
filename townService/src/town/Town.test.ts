@@ -21,6 +21,8 @@ import {
   ViewingArea as ViewingAreaModel,
 } from '../types/CoveyTownSocket';
 import ConversationArea from './ConversationArea';
+import GameArea from './games/GameArea';
+import TicTacToeGame from './games/TicTacToeGame';
 import SessionVisibilityPolicy, {
   VisibilityClass,
 } from './impostor/visibility/SessionVisibilityPolicy';
@@ -1623,6 +1625,22 @@ describe('Town', () => {
           const update = { ...town.getInteractable('Name3').toModel(), isPlaying: true };
           getEventListener(bob.socket, 'interactableUpdate')(update as ViewingAreaModel);
           expect(getLastEmittedEvent(bob.socketToRoomMock, 'interactableUpdate')).toBe(update);
+        });
+        it('Removes a player from a game area upon disconnect when not inside area bounds', () => {
+          const gameArea = town.getInteractable('Game1') as GameArea<TicTacToeGame>;
+          const alicePlayer = alice.player;
+          expect(alicePlayer).toBeDefined();
+          if (!alicePlayer) {
+            throw new Error('alice player undefined');
+          }
+          gameArea.handleCommand({ type: 'JoinGame' }, alicePlayer);
+          expect(gameArea.isPlayerInGame(alicePlayer)).toBe(true);
+          expect(alicePlayer.location.interactableID).not.toBe('Game1');
+
+          getEventListener(alice.socket, 'disconnect')('unknown');
+
+          expect(gameArea.isPlayerInGame(alicePlayer)).toBe(false);
+          expect(gameArea.toModel().game?.players).not.toContain(idOf(alice));
         });
       });
 
