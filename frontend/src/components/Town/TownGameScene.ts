@@ -518,6 +518,14 @@ export default class TownGameScene extends Phaser.Scene {
     this._onGameReadyListeners.forEach(listener => listener());
     this._onGameReadyListeners = [];
     this.coveyTownController.addListener('playersChanged', players => this.updatePlayers(players));
+    this.coveyTownController.addListener('launchImpostorShip', () => {
+      this.pause();
+      this.coveyTownController.pause();
+      this.scene.pause('coveyBoard');
+      this.scene.launch('impostorShip', {
+        townController: this.coveyTownController,
+      });
+    });
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
     // Dev only (off by default): act on a server forceMove here, since the ship scene that will
     // handle it is not wired yet. See DevForceMove.ts.

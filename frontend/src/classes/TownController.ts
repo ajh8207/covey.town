@@ -111,6 +111,11 @@ export type TownEvents = {
   forceMove: (payload: ForceMovePayload) => void;
 
   /**
+   * An event that requests launching the Impostor ship scene.
+   */
+  launchImpostorShip: () => void;
+
+  /**
    * An event that indicates that the set of active interactable areas has changed. This event is dispatched
    * after updating the set of interactable areas - the new set of interactable areas can be found on the TownController.
    */
@@ -412,6 +417,14 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    */
   public interactEnd(objectNoLongerInteracting: Interactable) {
     this._interactableEmitter.emit('endInteraction', objectNoLongerInteracting);
+  }
+
+  /**
+   * Closes the active interactable modal and emits the event to launch the Impostor ship scene.
+   */
+  public launchShipScene() {
+    this._interactableEmitter.emit('endInteraction');
+    this.emit('launchImpostorShip');
   }
 
   public async getChatMessages(_interactableID: string | undefined): Promise<ChatMessage[]> {

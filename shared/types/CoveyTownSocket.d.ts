@@ -439,6 +439,7 @@ export type InteractableCommandReturnType<CommandType extends InteractableComman
   CommandType extends GameMoveCommand<TicTacToeMove> ? undefined :
   CommandType extends ImpostorCommand ? undefined :
   CommandType extends LeaveGameCommand ? undefined :
+  CommandType extends StartGameCommand ? undefined :
   never;
 
 export type InteractableCommandResponse<MessageType> = {

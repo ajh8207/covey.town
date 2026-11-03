@@ -277,6 +277,48 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * The player who created or currently hosts the lobby (the first player to join).
+   */
+  get host(): PlayerController | undefined {
+    return this._players[0];
+  }
+
+  /**
+   * True if the local player is currently the lobby host.
+   */
+  get isHost(): boolean {
+    return this.host?.id === this._townController.ourPlayer.id;
+  }
+
+  /**
+   * Minimum players required to start an Impostor game (4).
+   */
+  get minPlayers(): number {
+    return 4;
+  }
+
+  /**
+   * Maximum players supported in an Impostor game lobby (10).
+   */
+  get maxPlayers(): number {
+    return 10;
+  }
+
+  /**
+   * True if the lobby has reached maximum player capacity (10).
+   */
+  get isLobbyFull(): boolean {
+    return this._players.length >= 10;
+  }
+
+  /**
+   * True if the local player is the host and the lobby is ready to start (>= 4 players).
+   */
+  get canStart(): boolean {
+    return this.isHost && this.status === 'WAITING_TO_START' && this._players.length >= 4;
+  }
+
+  /**
    * True if the local player is currently alive in the game.
    */
   get isAlive(): boolean {

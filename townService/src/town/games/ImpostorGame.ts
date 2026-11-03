@@ -1,0 +1,200 @@
+import InvalidParametersError, {
+  GAME_FULL_MESSAGE,
+  GAME_NOT_IN_PROGRESS_MESSAGE,
+  GAME_NOT_STARTABLE_MESSAGE,
+  ONLY_HOST_CAN_START_MESSAGE,
+  PLAYER_ALREADY_IN_GAME_MESSAGE,
+  PLAYER_NOT_IN_GAME_MESSAGE,
+} from '../../lib/InvalidParametersError';
+import Player from '../../lib/Player';
+import {
+  GameMove,
+  ImpostorGameState,
+  ImpostorMove,
+  ImpostorTeam,
+  PlayerID,
+} from '../../types/CoveyTownSocket';
+import Game from './Game';
+
+export const MIN_IMPOSTOR_PLAYERS = 4;
+export const MAX_IMPOSTOR_PLAYERS = 10;
+export const TASKS_PER_PLAYER = 4;
+
+/**
+ * An ImpostorGame manages the state and lifecycle of a social deduction game.
+ * In Sprint 3 (Task 3.A1), it implements the lobby mechanics:
+ * - Supports 4 to 10 players.
+ * - The first player to join becomes the host.
+ * - When the host leaves, host status hands off to the next joined player.
+ * - The host can start the game once at least 4 players have joined.
+ */
+export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
+  public constructor() {
+    super({
+      status: 'WAITING_FOR_PLAYERS',
+      alivePlayers: [],
+      deadPlayers: [],
+      bodies: [],
+      tasksCompleted: 0,
+      totalTasks: 0,
+      isMeetingActive: false,
+    });
+  }
+
+  /**
+   * The PlayerID of the current lobby host, or undefined if no players have joined.
+   * The first player in the players list is always the host.
+   */
+  public get host(): PlayerID | undefined {
+    return this._players[0]?.id;
+  }
+
+  /**
+   * Indicates whether the given player is the current lobby host.
+   *
+   * @param player The player to check
+   * @returns true if the player is the host
+   */
+  public isHost(player: Player): boolean {
+    return this.host === player.id;
+  }
+
+  /**
+   * Joins a player to the lobby.
+   *
+   * @param player The player attempting to join
+   * @throws InvalidParametersError if player is already in the game
+   * @throws InvalidParametersError if game is full or already in progress
+   */
+  protected _join(player: Player): void {
+    if (this._players.some(p => p.id === player.id)) {
+      throw new InvalidParametersError(PLAYER_ALREADY_IN_GAME_MESSAGE);
+    }
+    if (this.state.status === 'IN_PROGRESS' || this.state.status === 'OVER') {
+      throw new InvalidParametersError(GAME_FULL_MESSAGE);
+    }
+    if (this._players.length >= MAX_IMPOSTOR_PLAYERS) {
+      throw new InvalidParametersError(GAME_FULL_MESSAGE);
+    }
+
+    const nextCount = this._players.length + 1;
+    if (nextCount >= MIN_IMPOSTOR_PLAYERS) {
+      this.state = {
+        ...this.state,
+        status: 'WAITING_TO_START',
+      };
+    } else {
+      this.state = {
+        ...this.state,
+        status: 'WAITING_FOR_PLAYERS',
+      };
+    }
+  }
+
+  /**
+   * Removes a player from the game.
+   * If the host leaves, the next player in line automatically becomes the host.
+   *
+   * @param player The player leaving the game
+   * @throws InvalidParametersError if the player is not in the game
+   */
+  protected _leave(player: Player): void {
+    if (!this._players.some(p => p.id === player.id)) {
+      throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
+    }
+
+    const remainingCount = this._players.length - 1;
+    if (this.state.status === 'WAITING_TO_START' && remainingCount < MIN_IMPOSTOR_PLAYERS) {
+      this.state = {
+        ...this.state,
+        status: 'WAITING_FOR_PLAYERS',
+      };
+    } else if (remainingCount === 0) {
+      this.state = {
+        ...this.state,
+        status: 'WAITING_FOR_PLAYERS',
+      };
+    }
+
+    if (this.state.status === 'IN_PROGRESS') {
+      const alivePlayers = this.state.alivePlayers.filter(id => id !== player.id);
+      const deadPlayers = this.state.deadPlayers.filter(id => id !== player.id);
+      this.state = {
+        ...this.state,
+        alivePlayers,
+        deadPlayers,
+      };
+      if (alivePlayers.length < 2) {
+        this.endGame();
+      }
+    }
+  }
+
+  /**
+   * Starts the game. Only the host can start, and only when the lobby has at least 4 players.
+   *
+   * @param player The player attempting to start the game
+   * @throws InvalidParametersError if game is not in WAITING_TO_START status
+   * @throws InvalidParametersError if caller is not the host
+   * @throws InvalidParametersError if lobby has fewer than 4 players
+   */
+  public startGame(player: Player): void {
+    if (this.state.status !== 'WAITING_TO_START') {
+      throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
+    }
+    if (player.id !== this.host) {
+      throw new InvalidParametersError(ONLY_HOST_CAN_START_MESSAGE);
+    }
+    if (this._players.length < MIN_IMPOSTOR_PLAYERS) {
+      throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
+    }
+
+    this.state = {
+      ...this.state,
+      status: 'IN_PROGRESS',
+      alivePlayers: this._players.map(p => p.id),
+      deadPlayers: [],
+      bodies: [],
+      tasksCompleted: 0,
+      totalTasks: this._players.length * TASKS_PER_PLAYER,
+      isMeetingActive: false,
+    };
+  }
+
+  /**
+   * Concludes the game and sets the winner.
+   *
+   * @param winner The winning team, if any
+   */
+  public endGame(winner?: ImpostorTeam): void {
+    this.state = {
+      ...this.state,
+      status: 'OVER',
+      winner,
+    };
+    const scores: { [playerName: string]: number } = {};
+    for (const player of this._players) {
+      scores[player.userName] = winner ? 1 : 0;
+    }
+    this._result = {
+      gameID: this.id,
+      scores,
+    };
+  }
+
+  /**
+   * Applies an in-game action.
+   *
+   * @param move The move payload to apply
+   * @throws InvalidParametersError if game is not in progress or player is not in game
+   */
+  public applyMove(move: GameMove<ImpostorMove>): void {
+    if (this.state.status !== 'IN_PROGRESS') {
+      throw new InvalidParametersError(GAME_NOT_IN_PROGRESS_MESSAGE);
+    }
+    if (!this._players.some(p => p.id === move.playerID)) {
+      throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
+    }
+    // Specific in-game move dispatching is integrated in Sprint 4 (4.A1)
+  }
+}

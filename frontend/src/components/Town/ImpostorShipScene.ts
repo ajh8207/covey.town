@@ -2,6 +2,8 @@
 import Phaser from 'phaser';
 import TownController from '../../classes/TownController';
 import UnlockManifoldsTask from '../../classes/impostor/tasks/UnlockManifoldsTask';
+import ImpostorSessionController from '../../classes/interactable/ImpostorSessionController';
+import { isImpostorArea } from '../../types/TypeUtils';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 /**
@@ -9,6 +11,10 @@ import UnlockManifoldsTask from '../../classes/impostor/tasks/UnlockManifoldsTas
  * the server-side speed check (DS-6) can be given the same limit.
  */
 export const SHIP_MOVEMENT_SPEED = 4;
+
+const HUD_FONT =
+  'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const HUD_RES = 3;
 
 export default class ImpostorShipScene extends Phaser.Scene {
   /**
@@ -27,6 +33,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
   }
 
   private _townController!: TownController;
+
+  private _sessionController?: ImpostorSessionController;
 
   private _unlockManifoldsTask!: UnlockManifoldsTask;
 
@@ -47,14 +55,33 @@ export default class ImpostorShipScene extends Phaser.Scene {
     D: Phaser.Input.Keyboard.Key;
   };
 
+  private _lobbyHUD?: Phaser.GameObjects.Container;
+
+  private _leaveConfirmDialog?: Phaser.GameObjects.Container;
+
+  private _isPausedForDialog = false;
+
+  private _gameUpdatedListener?: () => void;
+
+  private _toastNotice?: Phaser.GameObjects.Container;
+
   /**
    * Initializes the scene with the existing town controller.
    *
    * @param data - The data passed when launching the scene,
-   * including the town controller instance.
+   * including the town controller instance and optional session controller.
    */
-  init(data: { townController: TownController }): void {
+  init(data: {
+    townController: TownController;
+    sessionController?: ImpostorSessionController;
+  }): void {
     this._townController = data?.townController;
+    this._sessionController = data?.sessionController;
+    if (!this._sessionController && this._townController) {
+      this._sessionController = this._townController.gameAreas.find(c =>
+        isImpostorArea(c.toInteractableAreaModel()),
+      ) as ImpostorSessionController | undefined;
+    }
   }
 
   /**
@@ -96,11 +123,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     this._interactionPrompt = this.add
       .text(this._taskX, this._taskY - 100, 'Press [E] to interact', {
+        fontFamily: HUD_FONT,
         fontSize: '32px',
         color: '#ffffff',
         backgroundColor: '#111827',
         padding: { x: 12, y: 8 },
         fontStyle: 'bold',
+        resolution: HUD_RES,
       })
       .setOrigin(0.5)
       .setDepth(500)
@@ -223,11 +252,81 @@ export default class ImpostorShipScene extends Phaser.Scene {
     camera.setZoom(0.4);
     camera.startFollow(this._player, true);
 
-    this.input.keyboard?.once('keydown-ESC', () => {
-      this.scene.stop('impostorShip');
-      this._townController.unPause();
-      this.scene.resume('coveyBoard');
-      this.scene.resume('town');
+    this._createLobbyHUD();
+
+    this._gameUpdatedListener = () => {
+      this._updateLobbyHUD();
+    };
+    this._sessionController?.addListener('gameUpdated', this._gameUpdatedListener);
+    this._sessionController?.addListener('playersChange', this._gameUpdatedListener);
+    this._townController?.addListener('interactableAreasChanged', this._gameUpdatedListener);
+
+    this.events.once('shutdown', () => {
+      if (this._gameUpdatedListener) {
+        if (this._sessionController) {
+          this._sessionController.removeListener('gameUpdated', this._gameUpdatedListener);
+          this._sessionController.removeListener('playersChange', this._gameUpdatedListener);
+        }
+        this._townController?.removeListener('interactableAreasChanged', this._gameUpdatedListener);
+        this._gameUpdatedListener = undefined;
+      }
+      this._closeLeaveConfirmDialog();
+      if (this._toastNotice) {
+        this._toastNotice.destroy();
+        this._toastNotice = undefined;
+      }
+      if (this._lobbyHUD) {
+        this._lobbyHUD.destroy();
+        this._lobbyHUD = undefined;
+      }
+    });
+
+    this.input.keyboard?.on('keydown-ESC', async () => {
+      if (this._leaveConfirmDialog) {
+        this._closeLeaveConfirmDialog();
+        return;
+      }
+
+      if (this._unlockManifoldsTask.isOpen) {
+        this._unlockManifoldsTask.close();
+        return;
+      }
+
+      const status = this._sessionController?.status;
+      if (status === 'IN_PROGRESS') {
+        this._showLeaveConfirmDialog();
+      } else {
+        await this._leaveShip();
+      }
+    });
+
+    this.input.keyboard?.on('keydown-ENTER', async () => {
+      if (this._leaveConfirmDialog) {
+        this._closeLeaveConfirmDialog();
+        await this._leaveShip();
+        return;
+      }
+      if (
+        !this._unlockManifoldsTask.isOpen &&
+        this._lobbyHUD?.visible &&
+        this._sessionController?.isHost
+      ) {
+        if (this._sessionController.canStart) {
+          try {
+            await this._sessionController.startGame();
+          } catch (err) {
+            console.error('Failed to start game:', err);
+            this._showToastNotice(`Error starting match: ${(err as Error).message}`);
+          }
+        } else {
+          const players = this._sessionController.players;
+          const minPlayers = this._sessionController.minPlayers;
+          this._showToastNotice(
+            `Need at least ${minPlayers} players to start ` +
+              `(${players.length}/${minPlayers} joined)`,
+          );
+        }
+      }
     });
   }
 
@@ -237,7 +336,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * This method is called on every game tick.
    */
   update(): void {
-    if (this._unlockManifoldsTask.isOpen) {
+    if (this._isPausedForDialog || this._unlockManifoldsTask.isOpen) {
       const body = this._player.body as MatterJS.BodyType;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
       return;
@@ -293,5 +392,397 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._player.anims.stop();
       this._player.setTexture('atlas', 'misa-front');
     }
+  }
+
+  private _createLobbyHUD(): void {
+    if (this._sessionController?.status === 'IN_PROGRESS') {
+      return;
+    }
+
+    const hud = this.add.container(40, 40).setDepth(900).setScrollFactor(0);
+    this._lobbyHUD = hud;
+
+    const bg = this.add.graphics();
+    bg.fillStyle(0x0f172a, 0.88);
+    bg.fillRoundedRect(0, 0, 700, 460, 16);
+    bg.lineStyle(3, 0x3b82f6, 0.9);
+    bg.strokeRoundedRect(0, 0, 700, 460, 16);
+    hud.add(bg);
+
+    const title = this.add
+      .text(350, 40, 'GRAVEYARD SHIFT LOBBY', {
+        fontFamily: HUD_FONT,
+        fontSize: '34px',
+        fontStyle: 'bold',
+        color: '#60a5fa',
+        resolution: HUD_RES,
+      })
+      .setOrigin(0.5);
+    hud.add(title);
+
+    const statusText = this.add
+      .text(350, 90, '', {
+        fontFamily: HUD_FONT,
+        fontSize: '24px',
+        fontStyle: 'bold',
+        color: '#facc15',
+        resolution: HUD_RES,
+      })
+      .setOrigin(0.5);
+    hud.add(statusText);
+
+    const rosterText = this.add.text(40, 130, '', {
+      fontFamily: HUD_FONT,
+      fontSize: '24px',
+      color: '#e2e8f0',
+      lineSpacing: 10,
+      resolution: HUD_RES,
+    });
+    hud.add(rosterText);
+
+    const startBtnContainer = this.add.container(350, 350).setScrollFactor(0);
+    hud.add(startBtnContainer);
+
+    const leavePrompt = this.add
+      .text(350, 420, 'Press [ESC] to Leave Lobby', {
+        fontFamily: HUD_FONT,
+        fontSize: '22px',
+        color: '#94a3b8',
+        fontStyle: 'italic',
+        resolution: HUD_RES,
+      })
+      .setOrigin(0.5);
+    hud.add(leavePrompt);
+
+    this._updateLobbyHUD();
+  }
+
+  private _updateLobbyHUD(): void {
+    if (!this._lobbyHUD) return;
+
+    if (this._sessionController?.status === 'IN_PROGRESS') {
+      if (this._lobbyHUD.visible) {
+        this._lobbyHUD.setVisible(false);
+        this._showToastNotice('MATCH STARTED! Complete tasks or find the Impostor!');
+      }
+      return;
+    }
+    this._lobbyHUD.setVisible(true);
+
+    if (!this._sessionController && this._townController) {
+      this._sessionController = this._townController.gameAreas.find(c =>
+        isImpostorArea(c.toInteractableAreaModel()),
+      ) as ImpostorSessionController | undefined;
+    }
+
+    const controller = this._sessionController;
+    const players = controller?.players ?? [];
+    const minPlayers = controller?.minPlayers ?? 4;
+    const maxPlayers = controller?.maxPlayers ?? 10;
+    const isHost = controller?.isHost ?? false;
+    const canStart = controller?.canStart ?? false;
+
+    const statusText = this._lobbyHUD.getAt(2) as Phaser.GameObjects.Text;
+    const canStartStatus = canStart ? 'Ready to Start' : 'Waiting for Players';
+    statusText.setText(`${players.length} / ${maxPlayers} Players (${canStartStatus})`);
+    statusText.setColor(canStart ? '#4ade80' : '#facc15');
+
+    const rosterText = this._lobbyHUD.getAt(3) as Phaser.GameObjects.Text;
+    const ourPlayerId = this._townController?.ourPlayer?.id;
+    const hostId = controller?.host?.id;
+
+    if (players.length === 0) {
+      rosterText.setText('Waiting for players to join...');
+    } else {
+      const names = players.slice(0, 5).map(p => {
+        let tag = p.userName;
+        if (p.id === hostId) tag += ' [HOST]';
+        if (p.id === ourPlayerId) tag += ' [YOU]';
+        return tag;
+      });
+      if (players.length > 5) {
+        names.push(`...and ${players.length - 5} more`);
+      }
+      rosterText.setText(names.join('\n'));
+    }
+
+    const startBtnContainer = this._lobbyHUD.getAt(4) as Phaser.GameObjects.Container;
+    startBtnContainer.removeAll(true);
+
+    if (isHost) {
+      const btnW = 340;
+      const btnH = 65;
+
+      if (canStart) {
+        const startBtn = this.add
+          .rectangle(0, 0, btnW, btnH, 0x16a34a)
+          .setScrollFactor(0)
+          .setInteractive({ useHandCursor: true });
+
+        const btnText = this.add
+          .text(0, -9, 'START GAME', {
+            fontFamily: HUD_FONT,
+            fontSize: '24px',
+            fontStyle: 'bold',
+            color: '#ffffff',
+            resolution: HUD_RES,
+          })
+          .setOrigin(0.5);
+
+        const subText = this.add
+          .text(0, 16, '(Click or Press ENTER)', {
+            fontFamily: HUD_FONT,
+            fontSize: '15px',
+            color: '#bbf7d0',
+            resolution: HUD_RES,
+          })
+          .setOrigin(0.5);
+
+        startBtn.on('pointerdown', async () => {
+          try {
+            await this._sessionController?.startGame();
+          } catch (err) {
+            console.error('Failed to start game:', err);
+            this._showToastNotice(`Error starting match: ${(err as Error).message}`);
+          }
+        });
+        startBtn.on('pointerover', () => {
+          startBtn.setFillStyle(0x22c55e);
+        });
+        startBtn.on('pointerout', () => {
+          startBtn.setFillStyle(0x16a34a);
+        });
+
+        startBtnContainer.add([startBtn, btnText, subText]);
+      } else {
+        const waitingBtn = this.add
+          .rectangle(0, 0, btnW, btnH, 0x475569, 0.85)
+          .setScrollFactor(0)
+          .setInteractive({ useHandCursor: true });
+
+        const btnText = this.add
+          .text(0, 0, `START GAME (${players.length}/${minPlayers} Players)`, {
+            fontFamily: HUD_FONT,
+            fontSize: '20px',
+            fontStyle: 'bold',
+            color: '#cbd5e1',
+            resolution: HUD_RES,
+          })
+          .setOrigin(0.5);
+
+        waitingBtn.on('pointerdown', () => {
+          this._showToastNotice(
+            `Need at least ${minPlayers} players to start ` +
+              `(${players.length}/${minPlayers} joined)`,
+          );
+        });
+        waitingBtn.on('pointerover', () => {
+          waitingBtn.setFillStyle(0x64748b, 0.95);
+        });
+        waitingBtn.on('pointerout', () => {
+          waitingBtn.setFillStyle(0x475569, 0.85);
+        });
+
+        startBtnContainer.add([waitingBtn, btnText]);
+      }
+    } else {
+      const waitingNotice = this.add
+        .text(0, 0, 'Waiting for host to start match...', {
+          fontFamily: HUD_FONT,
+          fontSize: '22px',
+          color: '#94a3b8',
+          resolution: HUD_RES,
+        })
+        .setOrigin(0.5);
+      startBtnContainer.add(waitingNotice);
+    }
+  }
+
+  private _showLeaveConfirmDialog(): void {
+    if (this._leaveConfirmDialog) return;
+
+    this._isPausedForDialog = true;
+    const camera = this.cameras.main;
+    const centerX = camera.width / 2;
+    const centerY = camera.height / 2;
+
+    const dialog = this.add.container(0, 0).setDepth(2000).setScrollFactor(0);
+    this._leaveConfirmDialog = dialog;
+
+    const backdrop = this.add
+      .rectangle(centerX, centerY, camera.width * 4, camera.height * 4, 0x000000, 0.75)
+      .setScrollFactor(0)
+      .setInteractive();
+    dialog.add(backdrop);
+
+    const cardW = 900;
+    const cardH = 460;
+
+    const cardBg = this.add.graphics();
+    cardBg.fillStyle(0x1e293b, 0.98);
+    cardBg.fillRoundedRect(centerX - cardW / 2, centerY - cardH / 2, cardW, cardH, 20);
+    cardBg.lineStyle(4, 0xef4444, 1);
+    cardBg.strokeRoundedRect(centerX - cardW / 2, centerY - cardH / 2, cardW, cardH, 20);
+    dialog.add(cardBg);
+
+    const title = this.add
+      .text(centerX, centerY - 140, 'LEAVE MATCH?', {
+        fontFamily: HUD_FONT,
+        fontSize: '48px',
+        fontStyle: 'bold',
+        color: '#ef4444',
+        resolution: HUD_RES,
+      })
+      .setOrigin(0.5);
+    dialog.add(title);
+
+    const desc = this.add
+      .text(
+        centerX,
+        centerY - 40,
+        'Are you sure you want to leave the game in progress?\nYou will forfeit this match.',
+        {
+          fontFamily: HUD_FONT,
+          fontSize: '28px',
+          color: '#cbd5e1',
+          align: 'center',
+          lineSpacing: 10,
+          resolution: HUD_RES,
+        },
+      )
+      .setOrigin(0.5);
+    dialog.add(desc);
+
+    const btnW = 320;
+    const btnH = 80;
+    const leaveBtnX = centerX - 190;
+    const leaveBtnY = centerY + 100;
+
+    const leaveBtn = this.add
+      .rectangle(leaveBtnX, leaveBtnY, btnW, btnH, 0xdc2626)
+      .setScrollFactor(0)
+      .setInteractive({ useHandCursor: true });
+
+    const leaveBtnText = this.add
+      .text(leaveBtnX, leaveBtnY, 'Leave Match', {
+        fontFamily: HUD_FONT,
+        fontSize: '30px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        resolution: HUD_RES,
+      })
+      .setOrigin(0.5);
+
+    leaveBtn.on('pointerdown', async () => {
+      this._closeLeaveConfirmDialog();
+      await this._leaveShip();
+    });
+    leaveBtn.on('pointerover', () => {
+      leaveBtn.setFillStyle(0xef4444);
+    });
+    leaveBtn.on('pointerout', () => {
+      leaveBtn.setFillStyle(0xdc2626);
+    });
+
+    const cancelBtnX = centerX + 190;
+    const cancelBtnY = centerY + 100;
+
+    const cancelBtn = this.add
+      .rectangle(cancelBtnX, cancelBtnY, btnW, btnH, 0x475569)
+      .setScrollFactor(0)
+      .setInteractive({ useHandCursor: true });
+
+    const cancelBtnText = this.add
+      .text(cancelBtnX, cancelBtnY, 'Cancel', {
+        fontFamily: HUD_FONT,
+        fontSize: '30px',
+        fontStyle: 'bold',
+        color: '#ffffff',
+        resolution: HUD_RES,
+      })
+      .setOrigin(0.5);
+
+    cancelBtn.on('pointerdown', () => {
+      this._closeLeaveConfirmDialog();
+    });
+    cancelBtn.on('pointerover', () => {
+      cancelBtn.setFillStyle(0x64748b);
+    });
+    cancelBtn.on('pointerout', () => {
+      cancelBtn.setFillStyle(0x475569);
+    });
+
+    dialog.add([leaveBtn, leaveBtnText, cancelBtn, cancelBtnText]);
+  }
+
+  private _closeLeaveConfirmDialog(): void {
+    if (this._leaveConfirmDialog) {
+      this._leaveConfirmDialog.destroy();
+      this._leaveConfirmDialog = undefined;
+      this._isPausedForDialog = false;
+    }
+  }
+
+  private _showToastNotice(message: string): void {
+    if (this._toastNotice) {
+      this._toastNotice.destroy();
+      this._toastNotice = undefined;
+    }
+    const camera = this.cameras.main;
+    const centerX = camera.width / 2;
+    const toast = this.add.container(centerX, 80).setDepth(2100).setScrollFactor(0);
+    this._toastNotice = toast;
+
+    const bg = this.add.graphics();
+    bg.fillStyle(0x1e293b, 0.95);
+    bg.fillRoundedRect(-280, -25, 560, 50, 10);
+    bg.lineStyle(2, 0xeab308, 1);
+    bg.strokeRoundedRect(-280, -25, 560, 50, 10);
+
+    const txt = this.add
+      .text(0, 0, message, {
+        fontFamily: HUD_FONT,
+        fontSize: '20px',
+        color: '#fef08a',
+        fontStyle: 'bold',
+        resolution: HUD_RES,
+      })
+      .setOrigin(0.5);
+
+    toast.add([bg, txt]);
+
+    this.time.delayedCall(3000, () => {
+      if (this._toastNotice === toast) {
+        this._toastNotice.destroy();
+        this._toastNotice = undefined;
+      }
+    });
+  }
+
+  private async _leaveShip(): Promise<void> {
+    if (this._sessionController && this._sessionController.isPlayer) {
+      try {
+        await this._sessionController.leaveGame();
+      } catch (err) {
+        console.error('Error leaving game:', err);
+      }
+    }
+    if (this._gameUpdatedListener && this._sessionController) {
+      this._sessionController.removeListener('gameUpdated', this._gameUpdatedListener);
+      this._gameUpdatedListener = undefined;
+    }
+    this._closeLeaveConfirmDialog();
+    if (this._toastNotice) {
+      this._toastNotice.destroy();
+      this._toastNotice = undefined;
+    }
+    if (this._lobbyHUD) {
+      this._lobbyHUD.destroy();
+      this._lobbyHUD = undefined;
+    }
+    this.scene.stop('impostorShip');
+    this._townController.unPause();
+    this.scene.resume('coveyBoard');
+    this.scene.resume('town');
   }
 }

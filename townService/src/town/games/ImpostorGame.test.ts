@@ -1,0 +1,228 @@
+import { createPlayerForTesting } from '../../TestUtils';
+import {
+  GAME_FULL_MESSAGE,
+  GAME_NOT_IN_PROGRESS_MESSAGE,
+  GAME_NOT_STARTABLE_MESSAGE,
+  ONLY_HOST_CAN_START_MESSAGE,
+  PLAYER_ALREADY_IN_GAME_MESSAGE,
+  PLAYER_NOT_IN_GAME_MESSAGE,
+} from '../../lib/InvalidParametersError';
+import Player from '../../lib/Player';
+import ImpostorGame, {
+  MAX_IMPOSTOR_PLAYERS,
+  MIN_IMPOSTOR_PLAYERS,
+  TASKS_PER_PLAYER,
+} from './ImpostorGame';
+
+describe('ImpostorGame', () => {
+  let game: ImpostorGame;
+  let players: Player[];
+
+  beforeEach(() => {
+    game = new ImpostorGame();
+    players = Array.from({ length: 12 }, () => createPlayerForTesting());
+  });
+
+  describe('Lobby Initialization', () => {
+    it('Initializes in WAITING_FOR_PLAYERS status with no host and empty lists', () => {
+      expect(game.state.status).toBe('WAITING_FOR_PLAYERS');
+      expect(game.host).toBeUndefined();
+      expect(game.state.alivePlayers).toEqual([]);
+      expect(game.state.deadPlayers).toEqual([]);
+      expect(game.state.tasksCompleted).toBe(0);
+      expect(game.state.totalTasks).toBe(0);
+      expect(game.state.isMeetingActive).toBe(false);
+    });
+  });
+
+  describe('Joining the Lobby', () => {
+    it('Assigns the first player to join as the lobby host', () => {
+      game.join(players[0]);
+      expect(game.host).toBe(players[0].id);
+      expect(game.isHost(players[0])).toBe(true);
+      expect(game.isHost(players[1])).toBe(false);
+      expect(game.state.status).toBe('WAITING_FOR_PLAYERS');
+    });
+
+    it('Keeps the first player as host when subsequent players join', () => {
+      game.join(players[0]);
+      game.join(players[1]);
+      game.join(players[2]);
+      expect(game.host).toBe(players[0].id);
+      expect(game.state.status).toBe('WAITING_FOR_PLAYERS');
+    });
+
+    it('Transitions status to WAITING_TO_START when the 4th player joins', () => {
+      game.join(players[0]);
+      game.join(players[1]);
+      game.join(players[2]);
+      expect(game.state.status).toBe('WAITING_FOR_PLAYERS');
+
+      game.join(players[3]);
+      expect(game.state.status).toBe('WAITING_TO_START');
+      expect(game.host).toBe(players[0].id);
+    });
+
+    it('Accepts up to 10 players in the lobby', () => {
+      for (let i = 0; i < MAX_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+      expect(game.state.status).toBe('WAITING_TO_START');
+      expect(game.host).toBe(players[0].id);
+    });
+
+    it('Rejects an 11th player when the lobby is full', () => {
+      for (let i = 0; i < MAX_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+      expect(() => game.join(players[MAX_IMPOSTOR_PLAYERS])).toThrowError(GAME_FULL_MESSAGE);
+    });
+
+    it('Rejects a player who is already in the game', () => {
+      game.join(players[0]);
+      expect(() => game.join(players[0])).toThrowError(PLAYER_ALREADY_IN_GAME_MESSAGE);
+    });
+
+    it('Rejects joins when the game is already in progress or over', () => {
+      for (let i = 0; i < MIN_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+      game.startGame(players[0]);
+      expect(game.state.status).toBe('IN_PROGRESS');
+      expect(() => game.join(players[4])).toThrowError(GAME_FULL_MESSAGE);
+
+      game.endGame('Crewmates');
+      expect(game.state.status).toBe('OVER');
+      expect(() => game.join(players[5])).toThrowError(GAME_FULL_MESSAGE);
+    });
+  });
+
+  describe('Leaving the Lobby and Host Handoff', () => {
+    it('Throws an error when a player who is not in the game tries to leave', () => {
+      expect(() => game.leave(players[0])).toThrowError(PLAYER_NOT_IN_GAME_MESSAGE);
+    });
+
+    it('Leaves a non-host player without changing the host', () => {
+      game.join(players[0]);
+      game.join(players[1]);
+      game.join(players[2]);
+
+      game.leave(players[1]);
+      expect(game.host).toBe(players[0].id);
+    });
+
+    it('Hands off host status to the next player when the current host leaves', () => {
+      game.join(players[0]);
+      game.join(players[1]);
+      game.join(players[2]);
+      game.join(players[3]);
+
+      expect(game.host).toBe(players[0].id);
+
+      game.leave(players[0]);
+      expect(game.host).toBe(players[1].id);
+      expect(game.isHost(players[1])).toBe(true);
+    });
+
+    it('Reverts to WAITING_FOR_PLAYERS if players drop below 4', () => {
+      for (let i = 0; i < MIN_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+      expect(game.state.status).toBe('WAITING_TO_START');
+
+      game.leave(players[3]);
+      expect(game.state.status).toBe('WAITING_FOR_PLAYERS');
+    });
+
+    it('Sets host to undefined when the last player leaves', () => {
+      game.join(players[0]);
+      game.leave(players[0]);
+      expect(game.host).toBeUndefined();
+      expect(game.state.status).toBe('WAITING_FOR_PLAYERS');
+    });
+  });
+
+  describe('Starting the Game', () => {
+    beforeEach(() => {
+      for (let i = 0; i < MIN_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+    });
+
+    it('Allows the host to start the game when at least 4 players are present', () => {
+      expect(game.state.status).toBe('WAITING_TO_START');
+      game.startGame(players[0]);
+      expect(game.state.status).toBe('IN_PROGRESS');
+      expect(game.state.alivePlayers).toEqual(players.slice(0, 4).map(p => p.id));
+      expect(game.state.deadPlayers).toEqual([]);
+      expect(game.state.totalTasks).toBe(4 * TASKS_PER_PLAYER);
+      expect(game.state.tasksCompleted).toBe(0);
+    });
+
+    it('Rejects start requests from a player who is not the host', () => {
+      expect(() => game.startGame(players[1])).toThrowError(ONLY_HOST_CAN_START_MESSAGE);
+      expect(game.state.status).toBe('WAITING_TO_START');
+    });
+
+    it('Rejects start requests when fewer than 4 players are in the lobby', () => {
+      const smallGame = new ImpostorGame();
+      smallGame.join(players[0]);
+      smallGame.join(players[1]);
+      expect(smallGame.state.status).toBe('WAITING_FOR_PLAYERS');
+      expect(() => smallGame.startGame(players[0])).toThrowError(GAME_NOT_STARTABLE_MESSAGE);
+    });
+
+    it('Rejects start requests when the game is already in progress', () => {
+      game.startGame(players[0]);
+      expect(() => game.startGame(players[0])).toThrowError(GAME_NOT_STARTABLE_MESSAGE);
+    });
+  });
+
+  describe('Game Lifecycle & Moves', () => {
+    beforeEach(() => {
+      for (let i = 0; i < MIN_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+      game.startGame(players[0]);
+    });
+
+    it('Rejects moves when the player is not in the game', () => {
+      expect(() =>
+        game.applyMove({
+          gameID: game.id,
+          playerID: players[10].id,
+          move: { moveType: 'CallMeeting' },
+        }),
+      ).toThrowError(PLAYER_NOT_IN_GAME_MESSAGE);
+    });
+
+    it('Rejects moves when the game is not in progress', () => {
+      game.endGame('Crewmates');
+      expect(() =>
+        game.applyMove({
+          gameID: game.id,
+          playerID: players[0].id,
+          move: { moveType: 'CallMeeting' },
+        }),
+      ).toThrowError(GAME_NOT_IN_PROGRESS_MESSAGE);
+    });
+
+    it('Correctly records game conclusion and result model in endGame', () => {
+      game.endGame('Crewmates');
+      expect(game.state.status).toBe('OVER');
+      expect(game.state.winner).toBe('Crewmates');
+      const model = game.toModel();
+      expect(model.result).toBeDefined();
+      expect(model.result?.scores[players[0].userName]).toBe(1);
+    });
+
+    it('Ends the game if players leaving during progress reduces living players below 2', () => {
+      game.leave(players[1]);
+      game.leave(players[2]);
+      expect(game.state.status).toBe('IN_PROGRESS');
+
+      game.leave(players[3]);
+      expect(game.state.status).toBe('OVER');
+    });
+  });
+});

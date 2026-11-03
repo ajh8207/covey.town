@@ -848,7 +848,7 @@ export default class Town implements SessionHost {
       );
 
     const gameAreas = objectLayer.objects
-      .filter(eachObject => eachObject.type === 'GameArea')
+      .filter(eachObject => eachObject.type === 'GameArea' || eachObject.type === 'ImpostorArcade')
       .map(eachGameAreaObj => GameAreaFactory(eachGameAreaObj, this._broadcastEmitter));
 
     const newAreas = [...viewingAreas, ...conversationAreas, ...gameAreas];
