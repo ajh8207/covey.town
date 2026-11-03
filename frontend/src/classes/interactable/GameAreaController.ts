@@ -51,8 +51,17 @@ export default abstract class GameAreaController<
     this._townController = townController;
 
     const game = gameArea.game;
-    if (game && game.players)
-      this._players = game.players.map(playerID => this._townController.getPlayer(playerID));
+    if (game && game.players) {
+      this._players = game.players
+        .map(playerID => {
+          try {
+            return this._townController.getPlayer(playerID);
+          } catch {
+            return undefined;
+          }
+        })
+        .filter((player): player is PlayerController => player !== undefined);
+    }
   }
 
   get history(): GameResult[] {
@@ -104,7 +113,15 @@ export default abstract class GameAreaController<
     const gameEnding =
       this._model.game?.state.status === 'IN_PROGRESS' && newModel.game?.state.status === 'OVER';
     const newPlayers =
-      newModel.game?.players.map(playerID => this._townController.getPlayer(playerID)) ?? [];
+      newModel.game?.players
+        .map(playerID => {
+          try {
+            return this._townController.getPlayer(playerID);
+          } catch {
+            return undefined;
+          }
+        })
+        .filter((player): player is PlayerController => player !== undefined) ?? [];
     if (!newPlayers && this._players.length > 0) {
       this._players = [];
       //TODO - Bounty for figuring out how to make the types work here
