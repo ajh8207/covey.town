@@ -35,10 +35,36 @@ export default function ImpostorModals(): JSX.Element {
     return <></>;
   }
 
+  const handleReturnToLobby = async () => {
+    townController.exitShipScene();
+    townController.unPause();
+    try {
+      await controller.joinGame();
+    } catch {
+      // ignore if already in game or error
+    }
+  };
+
+  const handleExitToTown = async () => {
+    townController.exitShipScene();
+    townController.unPause();
+    if (controller.isPlayer) {
+      try {
+        await controller.leaveGame();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   return (
     <>
       <RoleRevealModal controller={controller} />
-      <GameOverModal controller={controller} />
+      <GameOverModal
+        controller={controller}
+        onReturnToLobby={handleReturnToLobby}
+        onExitToTown={handleExitToTown}
+      />
     </>
   );
 }

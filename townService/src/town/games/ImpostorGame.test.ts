@@ -257,12 +257,60 @@ describe('ImpostorGame', () => {
     });
 
     it('Ends the game if players leaving during progress reduces living players below 2', () => {
-      game.leave(players[1]);
-      game.leave(players[2]);
+      const crewmateIds = Object.keys(game.assignedRoles || {}).filter(
+        id => game.assignedRoles?.[id] === 'Crewmate',
+      );
+      const crewmates = crewmateIds.map(id => players.find(p => p.id === id) as Player);
+      game.leave(crewmates[0]);
+      game.leave(crewmates[1]);
       expect(game.state.status).toBe('IN_PROGRESS');
 
-      game.leave(players[3]);
+      game.leave(crewmates[2]);
       expect(game.state.status).toBe('OVER');
+    });
+
+    it('Ends the game when the impostor leaves during in-progress match', () => {
+      const impostorId = Object.keys(game.assignedRoles || {}).find(
+        id => game.assignedRoles?.[id] === 'Impostor',
+      );
+      expect(impostorId).toBeDefined();
+      const impostorPlayer = players.find(p => p.id === impostorId) as Player;
+      game.leave(impostorPlayer);
+      expect(game.state.status).toBe('OVER');
+      expect(game.state.winner).toBe('Crewmates');
+      expect(game.state.winReason).toBe('OPPONENT_DISCONNECTED');
+    });
+
+    it('Ends the game with TASKS_COMPLETED when total tasks are reached via applyMove', () => {
+      const initialTotal = game.state.totalTasks;
+      expect(initialTotal).toBeGreaterThan(0);
+      for (let i = 0; i < initialTotal - 1; i++) {
+        game.applyMove({
+          gameID: game.id,
+          playerID: players[0].id,
+          move: { moveType: 'CompleteTask', taskID: `task-${i}` },
+        });
+        expect(game.state.status).toBe('IN_PROGRESS');
+      }
+      game.applyMove({
+        gameID: game.id,
+        playerID: players[0].id,
+        move: { moveType: 'CompleteTask', taskID: `task-final` },
+      });
+      expect(game.state.status).toBe('OVER');
+      expect(game.state.winner).toBe('Crewmates');
+      expect(game.state.winReason).toBe('TASKS_COMPLETED');
+    });
+
+    it('Reduces totalTasks when a crewmate leaves during progress', () => {
+      const initialTotal = game.state.totalTasks;
+      const crewmateId = Object.keys(game.assignedRoles || {}).find(
+        id => game.assignedRoles?.[id] === 'Crewmate',
+      );
+      expect(crewmateId).toBeDefined();
+      const crewmatePlayer = players.find(p => p.id === crewmateId) as Player;
+      game.leave(crewmatePlayer);
+      expect(game.state.totalTasks).toBe(initialTotal - TASKS_PER_PLAYER);
     });
   });
 });

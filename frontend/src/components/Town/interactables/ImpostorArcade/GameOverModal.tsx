@@ -60,10 +60,28 @@ export default function GameOverModal({
   const [players, setPlayers] = useState<PlayerController[]>(controller.players);
   const [deadPlayers, setDeadPlayers] = useState<PlayerController[]>(controller.deadPlayers);
   const [myRole, setMyRole] = useState<ImpostorRole | undefined>(controller.myRole);
-  const [internalIsOpen, setInternalIsOpen] = useState<boolean>(controller.status === 'OVER');
+
+  const wasInGame =
+    controller.finalRoles !== undefined
+      ? townController.ourPlayer.id in controller.finalRoles
+      : controller.isPlayer || controller.myRole !== undefined;
+  const [internalIsOpen, setInternalIsOpen] = useState<boolean>(
+    controller.status === 'OVER' && wasInGame,
+  );
 
   const isControlled = controlledIsOpen !== undefined;
   const showModal = isControlled ? controlledIsOpen : internalIsOpen;
+
+  useEffect(() => {
+    if (showModal) {
+      townController.pause();
+    }
+    return () => {
+      if (showModal) {
+        townController.unPause();
+      }
+    };
+  }, [showModal, townController]);
 
   useEffect(() => {
     const updateGameOverState = () => {
@@ -74,7 +92,12 @@ export default function GameOverModal({
       setDeadPlayers(controller.deadPlayers);
       setMyRole(controller.myRole);
 
-      if (controller.status === 'OVER') {
+      const inGame =
+        controller.finalRoles !== undefined
+          ? townController.ourPlayer.id in controller.finalRoles
+          : controller.isPlayer || controller.myRole !== undefined;
+
+      if (controller.status === 'OVER' && inGame) {
         setInternalIsOpen(true);
       } else {
         setInternalIsOpen(false);
@@ -84,7 +107,12 @@ export default function GameOverModal({
     controller.addListener('gameUpdated', updateGameOverState);
     controller.addListener('gameEnd', updateGameOverState);
 
-    if (controller.status === 'OVER') {
+    const initialInGame =
+      controller.finalRoles !== undefined
+        ? townController.ourPlayer.id in controller.finalRoles
+        : controller.isPlayer || controller.myRole !== undefined;
+
+    if (controller.status === 'OVER' && initialInGame) {
       setInternalIsOpen(true);
     }
 
@@ -92,28 +120,45 @@ export default function GameOverModal({
       controller.removeListener('gameUpdated', updateGameOverState);
       controller.removeListener('gameEnd', updateGameOverState);
     };
-  }, [controller]);
+  }, [controller, townController]);
 
   const handleClose = () => {
     setInternalIsOpen(false);
+    townController.unPause();
     if (controlledOnClose) {
       controlledOnClose();
     }
   };
 
-  const handleReturnToLobby = () => {
+  const handleReturnToLobby = async () => {
     handleClose();
     if (onReturnToLobby) {
       onReturnToLobby();
+    } else {
+      townController.exitShipScene();
+      townController.unPause();
+      try {
+        await controller.joinGame();
+      } catch {
+        // ignore
+      }
     }
   };
 
-  const handleExitToTown = () => {
+  const handleExitToTown = async () => {
     handleClose();
     if (onExitToTown) {
       onExitToTown();
     } else {
-      townController.pause();
+      townController.exitShipScene();
+      townController.unPause();
+      if (controller.isPlayer) {
+        try {
+          await controller.leaveGame();
+        } catch {
+          // ignore
+        }
+      }
     }
   };
 
@@ -219,18 +264,27 @@ export default function GameOverModal({
                   </Tr>
                 </Thead>
                 <Tbody data-testid='game-over-roster-body'>
-                  {players.map(player => {
-                    const isDead = deadPlayers.some(dp => dp.id === player.id);
+                  {(finalRoles ? Object.keys(finalRoles) : players.map(p => p.id)).map(playerId => {
+                    const playerObj = players.find(p => p.id === playerId);
+                    const resolvedName =
+                      controller.playerNames?.[playerId] ??
+                      playerObj?.userName ??
+                      townController.players.find(p => p.id === playerId)?.userName ??
+                      playerId;
+                    const isDead =
+                      deadPlayers.some(dp => dp.id === playerId) ||
+                      (controller.alivePlayerIDs.length > 0 &&
+                        !controller.alivePlayerIDs.includes(playerId));
                     const revealedRole =
-                      finalRoles?.[player.id] ??
-                      (player.id === townController.ourPlayer.id ? myRole : undefined);
-                    const isCurrentUser = player.id === townController.ourPlayer.id;
+                      finalRoles?.[playerId] ??
+                      (playerId === townController.ourPlayer.id ? myRole : undefined);
+                    const isCurrentUser = playerId === townController.ourPlayer.id;
 
                     return (
-                      <Tr key={player.id}>
+                      <Tr key={playerId}>
                         <Td fontWeight={isCurrentUser ? 'bold' : 'normal'}>
                           <HStack spacing={2}>
-                            <Text>{player.userName}</Text>
+                            <Text>{resolvedName}</Text>
                             {isCurrentUser && (
                               <Badge colorScheme='blue' fontSize='xs'>
                                 YOU
@@ -240,11 +294,11 @@ export default function GameOverModal({
                         </Td>
                         <Td>
                           {revealedRole === 'Impostor' ? (
-                            <Badge colorScheme='red' data-testid={`role-badge-${player.id}`}>
+                            <Badge colorScheme='red' data-testid={`role-badge-${playerId}`}>
                               IMPOSTOR
                             </Badge>
                           ) : revealedRole === 'Crewmate' ? (
-                            <Badge colorScheme='cyan' data-testid={`role-badge-${player.id}`}>
+                            <Badge colorScheme='cyan' data-testid={`role-badge-${playerId}`}>
                               CREWMATE
                             </Badge>
                           ) : (

@@ -9,9 +9,10 @@ import {
   Text,
   VStack,
 } from '@chakra-ui/react';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useContext, useEffect, useState } from 'react';
 import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
+import TownControllerContext from '../../../../contexts/TownControllerContext';
 import { ImpostorRole } from '../../../../types/CoveyTownSocket';
 
 export const ROLE_REVEAL_DURATION_MS = 4000;
@@ -39,6 +40,7 @@ export default function RoleRevealModal({
   onClose: controlledOnClose,
   autoDismissMs = ROLE_REVEAL_DURATION_MS,
 }: RoleRevealModalProps): JSX.Element {
+  const townController = useContext(TownControllerContext);
   const [role, setRole] = useState<ImpostorRole | undefined>(controller.myRole);
   const [teammates, setTeammates] = useState<PlayerController[]>(controller.impostorTeammates);
   const [internalIsOpen, setInternalIsOpen] = useState<boolean>(false);
@@ -46,6 +48,17 @@ export default function RoleRevealModal({
 
   const isControlled = controlledIsOpen !== undefined;
   const showModal = isControlled ? controlledIsOpen : internalIsOpen;
+
+  useEffect(() => {
+    if (showModal) {
+      townController?.pause();
+    }
+    return () => {
+      if (showModal) {
+        townController?.unPause();
+      }
+    };
+  }, [showModal, townController]);
 
   useEffect(() => {
     const onRoleChanged = (newRole: ImpostorRole | undefined) => {
@@ -91,13 +104,14 @@ export default function RoleRevealModal({
 
   const handleClose = useCallback(() => {
     setInternalIsOpen(false);
+    townController?.unPause();
     if (controller.instanceID) {
       setDismissedForGameId(controller.instanceID);
     }
     if (controlledOnClose) {
       controlledOnClose();
     }
-  }, [controller.instanceID, controlledOnClose]);
+  }, [controller.instanceID, controlledOnClose, townController]);
 
   useEffect(() => {
     if (!showModal) {

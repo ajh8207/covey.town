@@ -257,11 +257,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._gameUpdatedListener = () => {
       this._updateLobbyHUD();
     };
+    const onExitShip = () => {
+      this._leaveShip();
+    };
     this._sessionController?.addListener('gameUpdated', this._gameUpdatedListener);
     this._sessionController?.addListener('playersChange', this._gameUpdatedListener);
     this._townController?.addListener('interactableAreasChanged', this._gameUpdatedListener);
+    this._townController?.addListener('exitImpostorShip', onExitShip);
 
     this.events.once('shutdown', () => {
+      this._townController?.removeListener('exitImpostorShip', onExitShip);
       if (this._gameUpdatedListener) {
         if (this._sessionController) {
           this._sessionController.removeListener('gameUpdated', this._gameUpdatedListener);

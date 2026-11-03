@@ -138,12 +138,31 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     if (this.state.status === 'IN_PROGRESS') {
       const alivePlayers = this.state.alivePlayers.filter(id => id !== player.id);
       const deadPlayers = this.state.deadPlayers.filter(id => id !== player.id);
+      const leavingPlayerRole = this._assignedRoles?.[player.id];
+      let newTotalTasks = this.state.totalTasks;
+      if (leavingPlayerRole === 'Crewmate') {
+        newTotalTasks = Math.max(0, this.state.totalTasks - TASKS_PER_PLAYER);
+      }
       this.state = {
         ...this.state,
         alivePlayers,
         deadPlayers,
+        totalTasks: newTotalTasks,
       };
-      if (alivePlayers.length < 2) {
+
+      if (this._assignedRoles) {
+        const aliveImpostors = alivePlayers.filter(id => this._assignedRoles?.[id] === 'Impostor');
+        const aliveCrewmates = alivePlayers.filter(id => this._assignedRoles?.[id] === 'Crewmate');
+        if (aliveImpostors.length === 0) {
+          this.endGame('Crewmates', 'OPPONENT_DISCONNECTED');
+        } else if (aliveCrewmates.length === 0) {
+          this.endGame('Impostors', 'CREWMATES_ELIMINATED');
+        } else if (newTotalTasks > 0 && this.state.tasksCompleted >= newTotalTasks) {
+          this.endGame('Crewmates', 'TASKS_COMPLETED');
+        } else if (alivePlayers.length < 2) {
+          this.endGame();
+        }
+      } else if (alivePlayers.length < 2) {
         this.endGame();
       }
     }
@@ -171,8 +190,12 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     const assignment = assignRoles(this._players.map(p => p.id));
     this._roleAssignment = assignment;
     const finalRoles: Record<PlayerID, ImpostorRole> = {};
+    const playerNames: Record<PlayerID, string> = {};
     for (const [pId, role] of assignment.roles.entries()) {
       finalRoles[pId] = role;
+    }
+    for (const p of this._players) {
+      playerNames[p.id] = p.userName;
     }
     this._assignedRoles = finalRoles;
 
@@ -185,6 +208,7 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       tasksCompleted: 0,
       totalTasks: this._players.length * TASKS_PER_PLAYER,
       isMeetingActive: false,
+      playerNames,
     };
   }
 
@@ -239,6 +263,15 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     if (!this._players.some(p => p.id === move.playerID)) {
       throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
     }
-    // Specific in-game move dispatching is integrated in Sprint 4 (4.A1)
+    if (move.move.moveType === 'CompleteTask') {
+      const newTasksCompleted = this.state.tasksCompleted + 1;
+      this.state = {
+        ...this.state,
+        tasksCompleted: newTasksCompleted,
+      };
+      if (this.state.totalTasks > 0 && newTasksCompleted >= this.state.totalTasks) {
+        this.endGame('Crewmates', 'TASKS_COMPLETED');
+      }
+    }
   }
 }

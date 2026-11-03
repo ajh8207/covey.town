@@ -1,9 +1,8 @@
 import assert from 'assert';
-import { generateKey } from 'crypto';
 import EventEmitter from 'events';
 import _ from 'lodash';
 import { nanoid } from 'nanoid';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import TypedEmitter from 'typed-emitter';
 import Interactable from '../components/Town/Interactable';
@@ -114,6 +113,11 @@ export type TownEvents = {
    * An event that requests launching the Impostor ship scene.
    */
   launchImpostorShip: () => void;
+
+  /**
+   * An event that requests exiting the Impostor ship scene.
+   */
+  exitImpostorShip: () => void;
 
   /**
    * An event that indicates that the set of active interactable areas has changed. This event is dispatched
@@ -425,6 +429,13 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
   public launchShipScene() {
     this._interactableEmitter.emit('endInteraction');
     this.emit('launchImpostorShip');
+  }
+
+  /**
+   * Emits the event to exit the Impostor ship scene and return to town.
+   */
+  public exitShipScene() {
+    this.emit('exitImpostorShip');
   }
 
   public async getChatMessages(_interactableID: string | undefined): Promise<ChatMessage[]> {

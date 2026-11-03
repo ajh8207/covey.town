@@ -285,6 +285,20 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * Usernames of all players in the match keyed by PlayerID.
+   */
+  get playerNames(): Readonly<Record<PlayerID, string>> | undefined {
+    return this._model.game?.state.playerNames;
+  }
+
+  /**
+   * PlayerIDs of players who are still alive.
+   */
+  get alivePlayerIDs(): ReadonlyArray<PlayerID> {
+    return this._model.game?.state.alivePlayers ?? [];
+  }
+
+  /**
    * Status of the game.
    */
   get status(): GameStatus {

@@ -266,6 +266,8 @@ export interface ImpostorGameState extends GameState {
   winReason?: ImpostorWinReason;
   /** Revealed roles of all players in the match once the game concludes */
   finalRoles?: Readonly<Record<PlayerID, ImpostorRole>>;
+  /** Usernames of all players in the match keyed by PlayerID */
+  playerNames?: Readonly<Record<PlayerID, string>>;
 }
 
 /**
