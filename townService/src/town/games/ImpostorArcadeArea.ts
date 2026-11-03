@@ -34,6 +34,17 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     return 'ImpostorArcade';
   }
 
+  protected override _removePlayerFromGame(_player: Player): void {
+    // In ImpostorArcade, moving off the arcade cabinet tile removes the player from
+    // the cabinet's physical occupants, but does not eject them from an active match.
+    // Ejection from the game only occurs via explicit LeaveGame or upon disconnect.
+  }
+
+  public handlePlayerDisconnect(player: Player): void {
+    super._removePlayerFromGame(player);
+    super.remove(player);
+  }
+
   private _stateUpdated(updatedState: GameInstance<ImpostorGameState>) {
     if (updatedState.state.status === 'OVER') {
       const gameID = this._game?.id;

@@ -309,7 +309,11 @@ describe('ImpostorArcadeArea', () => {
       expect(gameArea.isPlayerInGame(player1)).toBe(false);
       gameArea.handleCommand({ type: 'JoinGame' }, player1);
       expect(gameArea.isPlayerInGame(player1)).toBe(true);
+      // Moving off the cabinet removes from occupants, but not from the game
       gameArea.remove(player1);
+      expect(gameArea.isPlayerInGame(player1)).toBe(true);
+      // Disconnect cleanly removes from the game
+      gameArea.handlePlayerDisconnect(player1);
       expect(gameArea.isPlayerInGame(player1)).toBe(false);
     });
 

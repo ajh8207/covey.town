@@ -341,7 +341,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * This method is called on every game tick.
    */
   update(): void {
-    if (this._isPausedForDialog || this._unlockManifoldsTask.isOpen) {
+    if (
+      this._isPausedForDialog ||
+      this._unlockManifoldsTask.isOpen ||
+      this._townController.paused
+    ) {
       const body = this._player.body as MatterJS.BodyType;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
       return;

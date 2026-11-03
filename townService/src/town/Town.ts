@@ -339,7 +339,15 @@ export default class Town implements SessionHost {
       }
     }
     for (const interactable of this._interactables) {
-      if (interactable instanceof GameArea) {
+      if (interactable instanceof ImpostorArcadeArea) {
+        try {
+          if (interactable.isPlayerInGame(player)) {
+            interactable.handlePlayerDisconnect(player);
+          }
+        } catch (err) {
+          logError(err);
+        }
+      } else if (interactable instanceof GameArea) {
         try {
           if (interactable.isPlayerInGame(player)) {
             interactable.remove(player);

@@ -595,6 +595,9 @@ export default class TownGameScene extends Phaser.Scene {
   }
 
   resume() {
+    if (this.scene.isActive('impostorShip')) {
+      return;
+    }
     if (this._paused) {
       this._paused = false;
       if (this.input && this.input.keyboard) {
