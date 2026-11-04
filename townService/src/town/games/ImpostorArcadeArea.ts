@@ -2,14 +2,17 @@ import InvalidParametersError, {
   GAME_ID_MISSMATCH_MESSAGE,
   GAME_NOT_IN_PROGRESS_MESSAGE,
   INVALID_COMMAND_MESSAGE,
+  PLAYER_NOT_IN_GAME_MESSAGE,
 } from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
 import {
   GameInstance,
   ImpostorGameState,
+  ImpostorPrivateState,
   InteractableCommand,
   InteractableCommandReturnType,
   InteractableType,
+  PlayerID,
 } from '../../types/CoveyTownSocket';
 import GameArea from './GameArea';
 import ImpostorGame from './ImpostorGame';
@@ -20,22 +23,104 @@ import ImpostorGame from './ImpostorGame';
  * area changes to all connected players in the town.
  */
 export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
+  private _privateStateSender?: (playerID: PlayerID, state: ImpostorPrivateState) => void;
+
+  private _designatedHostID?: PlayerID;
+
+  private _isConcluding = false;
+
+  private _concludingParticipants = new Set<PlayerID>();
+
+  private _concludingPending = new Set<PlayerID>();
+
+  private _concludingTimer?: NodeJS.Timeout;
+
+  public setPrivateStateSender(
+    sender: (playerID: PlayerID, state: ImpostorPrivateState) => void,
+  ): void {
+    this._privateStateSender = sender;
+  }
+
   protected getType(): InteractableType {
     return 'ImpostorArcade';
+  }
+
+  protected override _removePlayerFromGame(_player: Player): void {
+    // In ImpostorArcade, moving off the arcade cabinet tile removes the player from
+    // the cabinet's physical occupants, but does not eject them from an active match.
+    // Ejection from the game only occurs via explicit LeaveGame or upon disconnect.
+  }
+
+  private _startConcludingPhase(): void {
+    if (!this._isConcluding && this._game) {
+      this._isConcluding = true;
+      const participantIDs = this._game.players.map(p => p.id);
+      this._concludingParticipants = new Set(participantIDs);
+      this._concludingPending = new Set(participantIDs);
+      if (typeof this._game.setConcluding === 'function') {
+        this._game.setConcluding(true);
+      }
+      if (this._concludingTimer) {
+        clearTimeout(this._concludingTimer);
+      }
+      this._concludingTimer = setTimeout(() => {
+        this._endConcludingPhase();
+      }, 10500);
+      this._concludingTimer.unref?.();
+    }
+  }
+
+  private _endConcludingPhase(): void {
+    if (this._concludingTimer) {
+      clearTimeout(this._concludingTimer);
+      this._concludingTimer = undefined;
+    }
+    this._isConcluding = false;
+    this._concludingParticipants.clear();
+    this._concludingPending.clear();
+    if (this._game) {
+      if (this._game.state.status === 'OVER') {
+        this._game = undefined;
+      } else if (typeof this._game.setConcluding === 'function') {
+        this._game.setConcluding(false);
+      }
+      this._emitAreaChanged();
+    }
+  }
+
+  public handlePlayerDisconnect(player: Player): void {
+    if (player.id === this._designatedHostID) {
+      this._designatedHostID = this._game?.players.find(p => p.id !== player.id)?.id;
+    }
+    if (this._isConcluding) {
+      this._concludingPending.delete(player.id);
+      if (this._concludingPending.size === 0) {
+        this._endConcludingPhase();
+      }
+    }
+    super._removePlayerFromGame(player);
+    super.remove(player);
   }
 
   private _stateUpdated(updatedState: GameInstance<ImpostorGameState>) {
     if (updatedState.state.status === 'OVER') {
       const gameID = this._game?.id;
       if (gameID && !this._history.find(eachResult => eachResult.gameID === gameID)) {
-        const scores: { [playerName: string]: number } = {};
-        for (const player of this._occupants) {
-          scores[player.userName] = updatedState.state.winner ? 1 : 0;
+        if (updatedState.result) {
+          this._history.push(updatedState.result);
+        } else {
+          const scores: { [playerName: string]: number } = {};
+          for (const player of this._occupants) {
+            scores[player.userName] = updatedState.state.winner ? 1 : 0;
+          }
+          this._history.push({
+            gameID,
+            scores,
+          });
         }
-        this._history.push({
-          gameID,
-          scores,
-        });
+      }
+      if (!this._isConcluding && this._game) {
+        this._startConcludingPhase();
       }
     }
     this._emitAreaChanged();
@@ -58,13 +143,38 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     player: Player,
   ): InteractableCommandReturnType<CommandType> {
     if (command.type === 'JoinGame') {
+      if (this._game?.state.status === 'OVER' && !this._isConcluding) {
+        this._startConcludingPhase();
+      }
+      if (this._isConcluding && !this._concludingParticipants.has(player.id)) {
+        throw new InvalidParametersError('Graveyard Shift match is concluding (Locked)');
+      }
       let game = this._game;
       if (!game || game.state.status === 'OVER') {
         game = new ImpostorGame();
+        if (this._isConcluding && typeof game.setConcluding === 'function') {
+          game.setConcluding(true);
+        }
         this._game = game;
       }
       game.join(player);
-      this._stateUpdated(game.toModel());
+      if (!this._designatedHostID) {
+        this._designatedHostID = player.id;
+      } else if (game.players.some(p => p.id === this._designatedHostID)) {
+        if (typeof game.setHost === 'function') {
+          game.setHost(this._designatedHostID);
+        }
+      }
+      if (this._isConcluding) {
+        this._concludingPending.delete(player.id);
+        if (this._concludingPending.size === 0) {
+          this._endConcludingPhase();
+        } else {
+          this._stateUpdated(game.toModel());
+        }
+      } else {
+        this._stateUpdated(game.toModel());
+      }
       return { gameID: game.id } as InteractableCommandReturnType<CommandType>;
     }
     if (command.type === 'LeaveGame') {
@@ -72,11 +182,29 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       if (!game) {
         throw new InvalidParametersError(GAME_NOT_IN_PROGRESS_MESSAGE);
       }
-      if (this._game?.id !== command.gameID) {
+      if (this._game?.id !== command.gameID && !this._isConcluding) {
         throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
       }
-      game.leave(player);
-      this._stateUpdated(game.toModel());
+      try {
+        game.leave(player);
+      } catch (e) {
+        if ((e as InvalidParametersError).message !== PLAYER_NOT_IN_GAME_MESSAGE) {
+          throw e;
+        }
+      }
+      if (player.id === this._designatedHostID) {
+        this._designatedHostID = game.players[0]?.id;
+      }
+      if (this._isConcluding) {
+        this._concludingPending.delete(player.id);
+        if (this._concludingPending.size === 0) {
+          this._endConcludingPhase();
+        } else {
+          this._stateUpdated(game.toModel());
+        }
+      } else {
+        this._stateUpdated(game.toModel());
+      }
       return undefined as InteractableCommandReturnType<CommandType>;
     }
     if (command.type === 'StartGame') {
@@ -89,6 +217,22 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       }
       game.startGame(player);
       this._stateUpdated(game.toModel());
+      if (this._privateStateSender && 'roleAssignment' in game) {
+        const impostorGame = game as ImpostorGame;
+        const assignment = impostorGame.roleAssignment;
+        if (assignment) {
+          for (const p of impostorGame.players) {
+            const role = assignment.roles.get(p.id) || 'Crewmate';
+            const teammates = assignment.getTeammates(p.id);
+            this._privateStateSender(p.id, {
+              gameID: game.id,
+              role,
+              impostorTeammates: teammates,
+              tasks: [],
+            });
+          }
+        }
+      }
       return undefined as InteractableCommandReturnType<CommandType>;
     }
     if (command.type === 'ImpostorCommand') {

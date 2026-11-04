@@ -56,7 +56,7 @@ export default abstract class GameArea<
 
   protected abstract getType(): InteractableType;
 
-  public remove(player: Player): void {
+  protected _removePlayerFromGame(player: Player): void {
     if (this._game) {
       try {
         this._game.leave(player);
@@ -68,6 +68,10 @@ export default abstract class GameArea<
         }
       }
     }
+  }
+
+  public remove(player: Player): void {
+    this._removePlayerFromGame(player);
     super.remove(player);
   }
 }

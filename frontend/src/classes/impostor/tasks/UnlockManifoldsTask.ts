@@ -21,8 +21,11 @@ export default class UnlockManifoldsTask {
 
   private _panel?: Phaser.GameObjects.Container;
 
-  constructor(scene: Phaser.Scene) {
+  private _onComplete?: () => void;
+
+  constructor(scene: Phaser.Scene, onComplete?: () => void) {
     this._scene = scene;
+    this._onComplete = onComplete;
   }
 
   public get isOpen(): boolean {
@@ -118,6 +121,7 @@ export default class UnlockManifoldsTask {
 
         if (this._engine.isComplete()) {
           this._isCompleted = true;
+          this._onComplete?.();
           statusText.setColor('#4ade80');
           statusText.setText('Task complete!');
 
@@ -173,5 +177,11 @@ export default class UnlockManifoldsTask {
     this._engine.reset();
     this._panel.destroy();
     this._panel = undefined;
+  }
+
+  /** Resets the task state so it can be completed again in a new match */
+  public reset(): void {
+    this.close();
+    this._isCompleted = false;
   }
 }

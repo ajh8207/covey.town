@@ -11,14 +11,25 @@ import {
   GameMove,
   ImpostorGameState,
   ImpostorMove,
+  ImpostorRole,
+  ImpostorTeam,
+  ImpostorWinReason,
+  PlayerID,
   TownEmitter,
 } from '../../types/CoveyTownSocket';
+import { RoleAssignment } from '../impostor/RoleAssigner';
 import Game from './Game';
 import GameAreaFactory from './GameAreaFactory';
 import ImpostorArcadeArea from './ImpostorArcadeArea';
 import * as ImpostorGameModule from './ImpostorGame';
 
 class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
+  public roleAssignment?: RoleAssignment;
+
+  public get players(): ReadonlyArray<Player> {
+    return this._players;
+  }
+
   public constructor() {
     super({
       status: 'WAITING_TO_START',
@@ -33,12 +44,36 @@ class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
 
   public applyMove(move: GameMove<ImpostorMove>): void {}
 
-  public endGame(winner?: 'Crewmates' | 'Impostors') {
+  public endGame(
+    winner?: ImpostorTeam,
+    winReason?: ImpostorWinReason,
+    finalRoles?: Record<PlayerID, ImpostorRole>,
+  ) {
     this.state = {
       ...this.state,
       status: 'OVER',
       winner,
+      winReason,
+      finalRoles,
     };
+    if (winner) {
+      const scores: Record<string, number> = {};
+      for (const p of this._players) {
+        if (finalRoles) {
+          const role = finalRoles[p.id];
+          const isWinner =
+            (winner === 'Crewmates' && role === 'Crewmate') ||
+            (winner === 'Impostors' && role === 'Impostor');
+          scores[p.userName] = isWinner ? 1 : 0;
+        } else {
+          scores[p.userName] = 1;
+        }
+      }
+      this._result = {
+        gameID: this.id,
+        scores,
+      };
+    }
   }
 
   public startGame(player: Player): void {
@@ -52,7 +87,24 @@ class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
     this._players.push(player);
   }
 
-  protected _leave(player: Player): void {}
+  public setHost(playerID: PlayerID): void {
+    const idx = this._players.findIndex(p => p.id === playerID);
+    if (idx > 0) {
+      const hostPlayer = this._players.splice(idx, 1)[0];
+      this._players.unshift(hostPlayer);
+    }
+  }
+
+  public setConcluding(isConcluding: boolean): void {
+    this.state = {
+      ...this.state,
+      isConcluding,
+    };
+  }
+
+  protected _leave(player: Player): void {
+    this._players = this._players.filter(p => p.id !== player.id);
+  }
 }
 
 describe('ImpostorArcadeArea', () => {
@@ -109,6 +161,7 @@ describe('ImpostorArcadeArea', () => {
 
     it('Creates a new game if the previous game ended (OVER)', () => {
       gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
       game.endGame('Crewmates');
 
       gameConstructorSpy.mockClear();
@@ -120,6 +173,88 @@ describe('ImpostorArcadeArea', () => {
       const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player2);
       expect(gameConstructorSpy).toHaveBeenCalledTimes(1);
       expect(gameID).toBe(newMockGame.id);
+    });
+
+    it('Retains the designated host when a new match starts and players rejoin', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      game.endGame('Crewmates');
+
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Player 2 returns to lobby first
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+      expect(nextGame.players[0].id).toBe(player2.id);
+
+      // Designated host (Player 1) returns to lobby second
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      expect(nextGame.players[0].id).toBe(player1.id);
+    });
+
+    it('Hands off designated host when host leaves', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+      expect(game.players[0].id).toBe(player1.id);
+
+      // Player 1 leaves
+      gameArea.handleCommand({ type: 'LeaveGame', gameID: game.id }, player1);
+
+      game.endGame('Crewmates');
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Now player 2 should be the designated host
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+      expect(nextGame.players[0].id).toBe(player2.id);
+    });
+
+    it('Locks the arcade against outside players while match is concluding', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      game.endGame('Crewmates');
+
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Player 1 (participant) returns to lobby
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+
+      // Player 3 (outsider from Covey Town) attempts to join
+      const outsider = createPlayerForTesting();
+      expect(() => gameArea.handleCommand({ type: 'JoinGame' }, outsider)).toThrowError(
+        'Graveyard Shift match is concluding (Locked)',
+      );
+    });
+
+    it('Unlocks the arcade once all participants have made their decision', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      game.endGame('Crewmates');
+
+      const nextGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(nextGame);
+
+      // Player 1 returns to lobby
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      // Player 2 leaves (exits to town)
+      gameArea.handleCommand({ type: 'LeaveGame', gameID: game.id }, player2);
+
+      // All participants decided; now outsider can join!
+      const outsider = createPlayerForTesting();
+      expect(() => gameArea.handleCommand({ type: 'JoinGame' }, outsider)).not.toThrow();
+      expect(nextGame.players.some(p => p.id === outsider.id)).toBe(true);
     });
   });
 
@@ -169,6 +304,27 @@ describe('ImpostorArcadeArea', () => {
       expect(result).toBeUndefined();
       expect(interactableUpdateSpy).toHaveBeenCalled();
       expect(game.state.status).toBe('IN_PROGRESS');
+    });
+
+    it('Sends private state to players when privateStateSender is configured', () => {
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      const privateStateSender = jest.fn();
+      gameArea.setPrivateStateSender(privateStateSender);
+
+      game.roleAssignment = {
+        roles: new Map([[player1.id, 'Crewmate']]),
+        impostors: [],
+        crewmates: [player1.id],
+        getTeammates: () => undefined,
+      };
+
+      gameArea.handleCommand({ type: 'StartGame', gameID }, player1);
+      expect(privateStateSender).toHaveBeenCalledWith(player1.id, {
+        gameID,
+        role: 'Crewmate',
+        impostorTeammates: undefined,
+        tasks: [],
+      });
     });
   });
 
@@ -253,8 +409,28 @@ describe('ImpostorArcadeArea', () => {
       expect(gameArea.isPlayerInGame(player1)).toBe(false);
       gameArea.handleCommand({ type: 'JoinGame' }, player1);
       expect(gameArea.isPlayerInGame(player1)).toBe(true);
+      // Moving off the cabinet removes from occupants, but not from the game
       gameArea.remove(player1);
+      expect(gameArea.isPlayerInGame(player1)).toBe(true);
+      // Disconnect cleanly removes from the game
+      gameArea.handlePlayerDisconnect(player1);
       expect(gameArea.isPlayerInGame(player1)).toBe(false);
+    });
+
+    it('Records match outcome with finalRoles from game result', () => {
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+
+      const finalRoles = {
+        [player1.id]: 'Crewmate' as const,
+        [player2.id]: 'Impostor' as const,
+      };
+      game.endGame('Crewmates', 'TASKS_COMPLETED', finalRoles);
+
+      gameArea.handleCommand({ type: 'LeaveGame', gameID }, player1);
+      expect(gameArea.history).toHaveLength(1);
+      expect(gameArea.history[0].scores[player1.userName]).toBe(1);
+      expect(gameArea.history[0].scores[player2.userName]).toBe(0);
     });
   });
 

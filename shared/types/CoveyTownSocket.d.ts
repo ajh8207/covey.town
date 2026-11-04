@@ -178,6 +178,16 @@ export type ImpostorRole = 'Crewmate' | 'Impostor';
 export type ImpostorTeam = 'Crewmates' | 'Impostors';
 
 /**
+ * Win condition that triggered match conclusion.
+ */
+export type ImpostorWinReason =
+  | 'TASKS_COMPLETED'
+  | 'ALL_IMPOSTORS_EJECTED'
+  | 'CREWMATES_ELIMINATED'
+  | 'OPPONENT_DISCONNECTED';
+
+
+/**
  * Phase of an emergency meeting or body report discussion
  */
 export type ImpostorMeetingPhase = 'DISCUSSION' | 'VOTING' | 'RESULTS';
@@ -252,6 +262,14 @@ export interface ImpostorGameState extends GameState {
   ejectedPlayer?: PlayerID | 'SKIP' | 'TIE';
   /** Remaining countdown in seconds for discussion or voting */
   meetingTimerSec?: number;
+  /** Reason why the game ended, if status === 'OVER' */
+  winReason?: ImpostorWinReason;
+  /** Revealed roles of all players in the match once the game concludes */
+  finalRoles?: Readonly<Record<PlayerID, ImpostorRole>>;
+  /** Usernames of all players in the match keyed by PlayerID */
+  playerNames?: Readonly<Record<PlayerID, string>>;
+  /** Whether the match is in the post-game concluding decision phase */
+  isConcluding?: boolean;
 }
 
 /**

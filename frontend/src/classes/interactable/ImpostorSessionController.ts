@@ -10,6 +10,7 @@ import {
   ImpostorTask,
   ImpostorTeam,
   ImpostorVote,
+  ImpostorWinReason,
   InteractableID,
   PlayerID,
 } from '../../types/CoveyTownSocket';
@@ -56,6 +57,8 @@ export default class ImpostorSessionController extends GameAreaController<
     if (
       this.status === 'IN_PROGRESS' &&
       this._instanceID &&
+      this._model.game?.id &&
+      this._instanceID === this._model.game.id &&
       privateState.gameID !== this._instanceID
     ) {
       return;
@@ -109,6 +112,13 @@ export default class ImpostorSessionController extends GameAreaController<
    */
   public destroy(): void {
     this._townController.removeListener('impostorPrivateUpdate', this._onPrivateUpdate);
+  }
+
+  /**
+   * The unique instance ID of the active game, or undefined if no game exists.
+   */
+  get instanceID(): string | undefined {
+    return this._instanceID ?? this._model.game?.id;
   }
 
   /**
@@ -263,10 +273,45 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * Win reason explaining how the game concluded, if status === 'OVER'.
+   */
+  get winReason(): ImpostorWinReason | undefined {
+    return this._model.game?.state.winReason;
+  }
+
+  /**
+   * Revealed roles of all participating players when the game concludes.
+   */
+  get finalRoles(): Readonly<Record<PlayerID, ImpostorRole>> | undefined {
+    return this._model.game?.state.finalRoles;
+  }
+
+  /**
+   * Usernames of all players in the match keyed by PlayerID.
+   */
+  get playerNames(): Readonly<Record<PlayerID, string>> | undefined {
+    return this._model.game?.state.playerNames;
+  }
+
+  /**
+   * PlayerIDs of players who are still alive.
+   */
+  get alivePlayerIDs(): ReadonlyArray<PlayerID> {
+    return this._model.game?.state.alivePlayers ?? [];
+  }
+
+  /**
    * Status of the game.
    */
   get status(): GameStatus {
     return this._model.game?.state.status ?? 'WAITING_FOR_PLAYERS';
+  }
+
+  /**
+   * True if the game is in the post-match concluding decision phase.
+   */
+  get isConcluding(): boolean {
+    return this._model.game?.state.isConcluding ?? false;
   }
 
   /**
@@ -397,6 +442,19 @@ export default class ImpostorSessionController extends GameAreaController<
     if (oldState?.ejectedPlayer !== newState.ejectedPlayer) {
       this.emit('ejectedPlayerChanged', this.ejectedPlayer);
     }
+    if (newState.status === 'WAITING_FOR_PLAYERS') {
+      this._privateState = undefined;
+    }
+  }
+
+  public override async joinGame(): Promise<void> {
+    this._privateState = undefined;
+    await super.joinGame();
+  }
+
+  public override async leaveGame(): Promise<void> {
+    this._privateState = undefined;
+    await super.leaveGame();
   }
 
   /**

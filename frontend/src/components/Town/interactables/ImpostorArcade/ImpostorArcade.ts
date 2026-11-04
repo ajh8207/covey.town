@@ -99,10 +99,14 @@ export default class ImpostorArcade extends Interactable {
    * with the arcade cabinet.
    */
   overlap(): void {
-    if (!this._labelText) return;
+    if (!this._labelText || this.townController.inShipScene) {
+      this._labelText?.setVisible(false);
+      return;
+    }
 
     const controller = this._getSessionController();
     const inProgress = controller?.status === 'IN_PROGRESS';
+    const isConcluding = controller?.status === 'OVER' || (controller?.isConcluding ?? false);
     const isPlayer = controller?.isPlayer ?? false;
     const playerCount = controller?.players.length ?? 0;
     const maxPlayers = controller?.maxPlayers ?? 10;
@@ -110,6 +114,9 @@ export default class ImpostorArcade extends Interactable {
 
     if (inProgress && !isPlayer) {
       this._labelText.setText('Graveyard Shift: Match in progress (Locked)');
+      this._labelText.setColor('#f87171');
+    } else if (isConcluding && !isPlayer) {
+      this._labelText.setText('Graveyard Shift: Match concluding (Locked)');
       this._labelText.setColor('#f87171');
     } else if (inProgress && isPlayer) {
       this._labelText.setText('Press space to return to Graveyard Shift');
@@ -142,21 +149,23 @@ export default class ImpostorArcade extends Interactable {
    * ship lobby as in Among Us. Blocks latecomers if a match is active or full.
    */
   async interact(): Promise<void> {
-    if (this._isJoining) {
+    if (this._isJoining || this.townController.inShipScene) {
       return;
     }
     this._isJoining = true;
     try {
       const sessionController = this._getSessionController();
       const inProgress = sessionController?.status === 'IN_PROGRESS';
+      const isConcluding =
+        sessionController?.status === 'OVER' || (sessionController?.isConcluding ?? false);
       const isPlayer = sessionController?.isPlayer ?? false;
       const isFull = sessionController?.isLobbyFull ?? false;
 
-      if ((inProgress || isFull) && !isPlayer) {
+      if ((inProgress || isConcluding || isFull) && !isPlayer) {
         return;
       }
 
-      if (sessionController && !isPlayer && !inProgress) {
+      if (sessionController && !isPlayer && !inProgress && !isConcluding) {
         try {
           await sessionController.joinGame();
         } catch (err) {
@@ -165,13 +174,7 @@ export default class ImpostorArcade extends Interactable {
       }
 
       this._labelText?.setVisible(false);
-      this.townController.pause();
-      this._scene.scene.pause('town');
-      this._scene.scene.pause('coveyBoard');
-      this._scene.scene.launch('impostorShip', {
-        townController: this.townController,
-        sessionController,
-      });
+      this.townController.launchShipScene();
     } finally {
       this._isJoining = false;
     }

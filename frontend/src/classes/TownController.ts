@@ -1,9 +1,8 @@
 import assert from 'assert';
-import { generateKey } from 'crypto';
 import EventEmitter from 'events';
 import _ from 'lodash';
 import { nanoid } from 'nanoid';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import TypedEmitter from 'typed-emitter';
 import Interactable from '../components/Town/Interactable';
@@ -116,6 +115,11 @@ export type TownEvents = {
   launchImpostorShip: () => void;
 
   /**
+   * An event that requests exiting the Impostor ship scene.
+   */
+  exitImpostorShip: () => void;
+
+  /**
    * An event that indicates that the set of active interactable areas has changed. This event is dispatched
    * after updating the set of interactable areas - the new set of interactable areas can be found on the TownController.
    */
@@ -218,6 +222,8 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * A reference to the Player object that represents the player whose browser created this TownController.
    */
   private _ourPlayer?: PlayerController;
+
+  private _inShipScene = false;
 
   /**
    * A secret token that is provided by the townsService when we connect, and is needed
@@ -420,11 +426,27 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
   }
 
   /**
+   * Returns true if our player is currently in the Impostor ship scene.
+   */
+  public get inShipScene(): boolean {
+    return this._inShipScene;
+  }
+
+  /**
    * Closes the active interactable modal and emits the event to launch the Impostor ship scene.
    */
   public launchShipScene() {
+    this._inShipScene = true;
     this._interactableEmitter.emit('endInteraction');
     this.emit('launchImpostorShip');
+  }
+
+  /**
+   * Emits the event to exit the Impostor ship scene and return to town.
+   */
+  public exitShipScene() {
+    this._inShipScene = false;
+    this.emit('exitImpostorShip');
   }
 
   public async getChatMessages(_interactableID: string | undefined): Promise<ChatMessage[]> {

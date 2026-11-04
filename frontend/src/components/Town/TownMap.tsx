@@ -7,6 +7,7 @@ import NewConversationModal from './interactables/NewCoversationModal';
 import ImpostorShipScene from './ImpostorShipScene';
 import TownGameScene from './TownGameScene';
 import GameAreaWrapper from './interactables/GamesArea';
+import ImpostorModals from './interactables/ImpostorArcade/ImpostorModals';
 import useChatContext from '../VideoCall/VideoFrontend/hooks/useChatContext/useChatContext';
 import ChatWindow from '../VideoCall/VideoFrontend/components/ChatWindow/ChatWindow';
 import clsx from 'clsx';
@@ -73,10 +74,22 @@ export default function TownMap(): JSX.Element {
     game.scene.add('coveyBoard', newGameScene, true);
     game.scene.add('impostorShip', ImpostorShipScene, false);
     const pauseListener = newGameScene.pause.bind(newGameScene);
-    const unPauseListener = newGameScene.resume.bind(newGameScene);
+    const unPauseListener = () => {
+      if (coveyTownController.inShipScene) {
+        return;
+      }
+      newGameScene.resume();
+    };
+    const preventZoom = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener('wheel', preventZoom, { passive: false });
     coveyTownController.addListener('pause', pauseListener);
     coveyTownController.addListener('unPause', unPauseListener);
     return () => {
+      window.removeEventListener('wheel', preventZoom);
       coveyTownController.removeListener('pause', pauseListener);
       coveyTownController.removeListener('unPause', unPauseListener);
       game.destroy(true);
@@ -87,6 +100,7 @@ export default function TownMap(): JSX.Element {
     <div id='app-container'>
       <NewConversationModal />
       <GameAreaWrapper />
+      <ImpostorModals />
       <aside className={clsx(classes.chatWindowContainer, { [classes.hide]: !isChatWindowOpen })}>
         <ChatWindow />
       </aside>

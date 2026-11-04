@@ -80,7 +80,8 @@ export default abstract class Interactable extends Phaser.GameObjects.Sprite {
       if (
         this.isOverlapping &&
         this._scene.cursorKeys.space.isDown &&
-        !this.townController.paused
+        !this.townController.paused &&
+        !this.townController.inShipScene
       ) {
         this.townController.interact(this);
         this.interact();

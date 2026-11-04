@@ -11,9 +11,12 @@ import {
   GameMove,
   ImpostorGameState,
   ImpostorMove,
+  ImpostorRole,
   ImpostorTeam,
+  ImpostorWinReason,
   PlayerID,
 } from '../../types/CoveyTownSocket';
+import { assignRoles, RoleAssignment } from '../impostor/RoleAssigner';
 import Game from './Game';
 
 export const MIN_IMPOSTOR_PLAYERS = 4;
@@ -47,6 +50,47 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
    */
   public get host(): PlayerID | undefined {
     return this._players[0]?.id;
+  }
+
+  /**
+   * Designates the host player by moving them to the front of the players list.
+   *
+   * @param playerID The PlayerID of the player to make host
+   */
+  public setHost(playerID: PlayerID): void {
+    const idx = this._players.findIndex(p => p.id === playerID);
+    if (idx > 0) {
+      const hostPlayer = this._players.splice(idx, 1)[0];
+      this._players.unshift(hostPlayer);
+    }
+  }
+
+  /**
+   * Sets whether the game is in the post-match concluding decision phase.
+   *
+   * @param isConcluding True if concluding, false otherwise
+   */
+  public setConcluding(isConcluding: boolean): void {
+    this.state = {
+      ...this.state,
+      isConcluding,
+    };
+  }
+
+  private _roleAssignment?: RoleAssignment;
+
+  private _assignedRoles?: Record<PlayerID, ImpostorRole>;
+
+  public get roleAssignment(): RoleAssignment | undefined {
+    return this._roleAssignment;
+  }
+
+  public get assignedRoles(): Record<PlayerID, ImpostorRole> | undefined {
+    return this._assignedRoles;
+  }
+
+  public get players(): ReadonlyArray<Player> {
+    return this._players;
   }
 
   /**
@@ -119,12 +163,31 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     if (this.state.status === 'IN_PROGRESS') {
       const alivePlayers = this.state.alivePlayers.filter(id => id !== player.id);
       const deadPlayers = this.state.deadPlayers.filter(id => id !== player.id);
+      const leavingPlayerRole = this._assignedRoles?.[player.id];
+      let newTotalTasks = this.state.totalTasks;
+      if (leavingPlayerRole === 'Crewmate') {
+        newTotalTasks = Math.max(0, this.state.totalTasks - TASKS_PER_PLAYER);
+      }
       this.state = {
         ...this.state,
         alivePlayers,
         deadPlayers,
+        totalTasks: newTotalTasks,
       };
-      if (alivePlayers.length < 2) {
+
+      if (this._assignedRoles) {
+        const aliveImpostors = alivePlayers.filter(id => this._assignedRoles?.[id] === 'Impostor');
+        const aliveCrewmates = alivePlayers.filter(id => this._assignedRoles?.[id] === 'Crewmate');
+        if (aliveImpostors.length === 0) {
+          this.endGame('Crewmates', 'OPPONENT_DISCONNECTED');
+        } else if (aliveCrewmates.length === 0) {
+          this.endGame('Impostors', 'CREWMATES_ELIMINATED');
+        } else if (newTotalTasks > 0 && this.state.tasksCompleted >= newTotalTasks) {
+          this.endGame('Crewmates', 'TASKS_COMPLETED');
+        } else if (alivePlayers.length < 2) {
+          this.endGame();
+        }
+      } else if (alivePlayers.length < 2) {
         this.endGame();
       }
     }
@@ -149,6 +212,22 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
     }
 
+    const assignment = assignRoles(this._players.map(p => p.id));
+    this._roleAssignment = assignment;
+    const finalRoles: Record<PlayerID, ImpostorRole> = {};
+    const playerNames: Record<PlayerID, string> = {};
+    for (const [pId, role] of assignment.roles.entries()) {
+      finalRoles[pId] = role;
+    }
+    for (const p of this._players) {
+      playerNames[p.id] = p.userName;
+    }
+    this._assignedRoles = finalRoles;
+
+    const crewmateCount = Array.from(assignment.roles.values()).filter(
+      r => r === 'Crewmate',
+    ).length;
+
     this.state = {
       ...this.state,
       status: 'IN_PROGRESS',
@@ -156,25 +235,43 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       deadPlayers: [],
       bodies: [],
       tasksCompleted: 0,
-      totalTasks: this._players.length * TASKS_PER_PLAYER,
+      totalTasks: crewmateCount * TASKS_PER_PLAYER,
       isMeetingActive: false,
+      playerNames,
     };
   }
 
   /**
-   * Concludes the game and sets the winner.
+   * Concludes the game, sets the winning team, win reason, and revealed roles.
    *
    * @param winner The winning team, if any
+   * @param winReason The reason the match ended
+   * @param finalRoles Mapping of all players' revealed roles
    */
-  public endGame(winner?: ImpostorTeam): void {
+  public endGame(
+    winner?: ImpostorTeam,
+    winReason?: ImpostorWinReason,
+    finalRoles?: Record<PlayerID, ImpostorRole>,
+  ): void {
+    const rolesToUse = finalRoles ?? this._assignedRoles;
     this.state = {
       ...this.state,
       status: 'OVER',
       winner,
+      winReason,
+      finalRoles: rolesToUse,
     };
     const scores: { [playerName: string]: number } = {};
     for (const player of this._players) {
-      scores[player.userName] = winner ? 1 : 0;
+      if (winner && finalRoles) {
+        const playerRole = finalRoles[player.id];
+        const isWinner =
+          (winner === 'Crewmates' && playerRole === 'Crewmate') ||
+          (winner === 'Impostors' && playerRole === 'Impostor');
+        scores[player.userName] = isWinner ? 1 : 0;
+      } else {
+        scores[player.userName] = winner ? 1 : 0;
+      }
     }
     this._result = {
       gameID: this.id,
@@ -195,6 +292,18 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     if (!this._players.some(p => p.id === move.playerID)) {
       throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
     }
-    // Specific in-game move dispatching is integrated in Sprint 4 (4.A1)
+    if (move.move.moveType === 'CompleteTask') {
+      const playerRole = this._assignedRoles?.[move.playerID];
+      if (!this._assignedRoles || playerRole === 'Crewmate') {
+        const newTasksCompleted = this.state.tasksCompleted + 1;
+        this.state = {
+          ...this.state,
+          tasksCompleted: newTasksCompleted,
+        };
+        if (this.state.totalTasks > 0 && newTasksCompleted >= this.state.totalTasks) {
+          this.endGame('Crewmates', 'TASKS_COMPLETED');
+        }
+      }
+    }
   }
 }
