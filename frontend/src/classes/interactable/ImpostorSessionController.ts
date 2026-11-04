@@ -136,6 +136,13 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * Seconds left in the current meeting phase, as sent by the server when the phase began.
+   */
+  get meetingTimerSec(): number | undefined {
+    return this._model.game?.state.meetingTimerSec;
+  }
+
+  /**
    * Player who called the current meeting or reported a dead body.
    */
   get meetingCaller(): PlayerController | undefined {
