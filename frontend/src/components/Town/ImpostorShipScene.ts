@@ -154,6 +154,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._player = this.matter.add.sprite(450, 300, 'atlas', 'misa-front');
 
     this._player.setScale(3);
+    // AI assistance: written with Claude Code, prompted by Kush; see docs/ship-art-v2/README.md.
+    // The sprite frame is 32 x 64 but the character fills only its bottom 43 rows, so the default
+    // body keeps a 63 px empty box above the head and stops players short of north walls. Collide
+    // with the lower body only, and draw the sprite so its feet stay on the body.
+    this._player.setRectangle(72, 78);
+    this._player.setOrigin(0.5, 0.797);
     this._player.setFixedRotation();
     this._player.setFriction(0, 0, 0);
     this._player.setBounce(0);
