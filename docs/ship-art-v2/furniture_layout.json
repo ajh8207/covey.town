@@ -1,0 +1,917 @@
+{
+ "note": "Furniture and task-console layout used to draw the ship (map px). Each item: footprint (circle x,y,r or rect x,y,w,h), kind, mount (floor or wall), task and station names, and the sprite drawn on it (sprites/ in this folder). Floor items are colliders unless walkable or a marker. AI assistance: written with Claude Code, prompted by Kush.",
+ "rooms": {
+  "Cafeteria": {
+   "items": [
+    {
+     "name": "Meeting Table",
+     "shape": "circle",
+     "x": 4992,
+     "y": 1920,
+     "r": 192,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "note": "2 x 2 floor tiles, emergency button in the middle",
+     "sprite": "sprites/01_meeting_table.png",
+     "anchor": "centre"
+    },
+    {
+     "name": "Meeting Marks",
+     "shape": "ring",
+     "x": 4992,
+     "y": 1920,
+     "r": 300,
+     "count": 10,
+     "kind": "marker",
+     "mount": "floor",
+     "note": "10 floor marks, 36 degrees apart, where meeting seats teleport players",
+     "sprite": "sprites/floor_mark.png"
+    },
+    {
+     "name": "Diner Table NW",
+     "shape": "circle",
+     "x": 4440,
+     "y": 1430,
+     "r": 124,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "stools": 4,
+     "sprite": "sprites/02_diner_table.png",
+     "stool_sprite": "sprites/03_diner_stool.png"
+    },
+    {
+     "name": "Diner Table NE",
+     "shape": "circle",
+     "x": 5560,
+     "y": 1420,
+     "r": 124,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "stools": 4,
+     "sprite": "sprites/02_diner_table.png",
+     "stool_sprite": "sprites/03_diner_stool.png"
+    },
+    {
+     "name": "Diner Table SW",
+     "shape": "circle",
+     "x": 4413,
+     "y": 2449,
+     "r": 124,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "stools": 4,
+     "sprite": "sprites/02_diner_table.png",
+     "stool_sprite": "sprites/03_diner_stool.png"
+    },
+    {
+     "name": "Diner Table SE",
+     "shape": "circle",
+     "x": 5604,
+     "y": 2481,
+     "r": 124,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "stools": 4,
+     "sprite": "sprites/02_diner_table.png",
+     "stool_sprite": "sprites/03_diner_stool.png"
+    },
+    {
+     "name": "Wiring Panel West",
+     "shape": "wall",
+     "x": 4262,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Fix Wiring",
+     "station": "FixWiring6",
+     "sprite": "sprites/wiring.png"
+    },
+    {
+     "name": "Wiring Panel East",
+     "shape": "wall",
+     "x": 5927,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Fix Wiring",
+     "station": "(new) FixWiring7",
+     "sprite": "sprites/wiring.png"
+    },
+    {
+     "name": "Garbage Chute",
+     "shape": "wall",
+     "x": 5248,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Empty Garbage (step 1, then Storage)",
+     "station": "(new) EmptyGarbage",
+     "sprite": "sprites/chute.png"
+    }
+   ]
+  },
+  "Weapons": {
+   "items": [
+    {
+     "name": "Turret Platform",
+     "shape": "circle",
+     "x": 6900,
+     "y": 1800,
+     "r": 150,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/04_turret.png"
+    },
+    {
+     "name": "Gunner Console",
+     "shape": "rect",
+     "x": 6840,
+     "y": 1610,
+     "w": 120,
+     "h": 60,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Clear Asteroids",
+     "station": "(new) ClearAsteroids",
+     "sprite": "sprites/05_gunner_console.png"
+    },
+    {
+     "name": "Download Panel",
+     "shape": "wall",
+     "x": 6785,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Download Data",
+     "station": "DownloadData5",
+     "sprite": "sprites/download.png"
+    },
+    {
+     "name": "Power Outlet",
+     "shape": "wall",
+     "x": 7150,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Divert Power (target)",
+     "station": "(new) DivertWeapons",
+     "sprite": "sprites/outlet.png"
+    }
+   ]
+  },
+  "O2": {
+   "items": [
+    {
+     "name": "O2 Tank A",
+     "shape": "circle",
+     "x": 6070,
+     "y": 2950,
+     "r": 52,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/06_o2_tank.png"
+    },
+    {
+     "name": "O2 Tank B",
+     "shape": "circle",
+     "x": 6185,
+     "y": 2950,
+     "r": 52,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/06_o2_tank.png"
+    },
+    {
+     "name": "Filter Planter",
+     "shape": "rect",
+     "x": 6290,
+     "y": 2920,
+     "w": 260,
+     "h": 80,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Clean O2 Filter",
+     "station": "(new) CleanO2Filter",
+     "sprite": "sprites/07_filter_planter.png"
+    },
+    {
+     "name": "Waste Chute",
+     "shape": "wall",
+     "x": 6300,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Empty Chute (step 1, then Storage)",
+     "station": "(new) EmptyChute",
+     "sprite": "sprites/chute.png"
+    }
+   ]
+  },
+  "Navigation": {
+   "items": [
+    {
+     "name": "Helm Console",
+     "shape": "rect",
+     "x": 8420,
+     "y": 2880,
+     "w": 120,
+     "h": 200,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/08_helm.png"
+    },
+    {
+     "name": "Course Screen",
+     "shape": "rect",
+     "x": 8396,
+     "y": 2890,
+     "w": 24,
+     "h": 80,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Chart Course",
+     "station": "(new) ChartCourse",
+     "walkable": true
+    },
+    {
+     "name": "Steering Wheel",
+     "shape": "rect",
+     "x": 8396,
+     "y": 2990,
+     "w": 24,
+     "h": 80,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Stabilize Steering",
+     "station": "(new) StabilizeSteering",
+     "walkable": true
+    },
+    {
+     "name": "Pilot Seat A",
+     "shape": "circle",
+     "x": 8320,
+     "y": 2930,
+     "r": 40,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/09_seat.png"
+    },
+    {
+     "name": "Pilot Seat B",
+     "shape": "circle",
+     "x": 8320,
+     "y": 3030,
+     "r": 40,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/09_seat.png"
+    },
+    {
+     "name": "Download Panel",
+     "shape": "wall",
+     "x": 8285,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Download Data",
+     "station": "DownloadData4",
+     "sprite": "sprites/download.png"
+    }
+   ]
+  },
+  "Shields": {
+   "items": [
+    {
+     "name": "Shield Emitter",
+     "shape": "circle",
+     "x": 7110,
+     "y": 4300,
+     "r": 120,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/10_shield_emitter.png"
+    },
+    {
+     "name": "Shield Panel",
+     "shape": "rect",
+     "x": 6520,
+     "y": 4560,
+     "w": 60,
+     "h": 140,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Prime Shields",
+     "station": "(new) PrimeShields",
+     "sprite": "sprites/11_shield_panel.png"
+    },
+    {
+     "name": "Power Outlet",
+     "shape": "wall",
+     "x": 7200,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Divert Power (target)",
+     "station": "(new) DivertShields",
+     "sprite": "sprites/outlet.png"
+    }
+   ]
+  },
+  "Communications": {
+   "items": [
+    {
+     "name": "Radio Desk",
+     "shape": "rect",
+     "x": 5520,
+     "y": 4740,
+     "w": 360,
+     "h": 110,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/12_radio_desk.png"
+    },
+    {
+     "name": "Comms Console",
+     "shape": "rect",
+     "x": 5600,
+     "y": 4740,
+     "w": 120,
+     "h": 110,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Comms sabotage fix",
+     "station": "(new) CommsPanel",
+     "covered_by": "Radio Desk"
+    },
+    {
+     "name": "Satellite Rack",
+     "shape": "rect",
+     "x": 6200,
+     "y": 4900,
+     "w": 120,
+     "h": 170,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/13_satellite_rack.png"
+    },
+    {
+     "name": "Download Panel",
+     "shape": "wall",
+     "x": 5957,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Download Data",
+     "station": "DownloadData2",
+     "sprite": "sprites/download.png"
+    }
+   ]
+  },
+  "Storage": {
+   "items": [
+    {
+     "name": "Crate Stack",
+     "shape": "rect",
+     "x": 4620,
+     "y": 4140,
+     "w": 400,
+     "h": 400,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/14_crate_stack.png"
+    },
+    {
+     "name": "Barrels",
+     "shape": "rect",
+     "x": 5180,
+     "y": 4620,
+     "w": 150,
+     "h": 150,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/15_barrels.png"
+    },
+    {
+     "name": "Fuel Cans",
+     "shape": "rect",
+     "x": 4660,
+     "y": 4640,
+     "w": 110,
+     "h": 70,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Fuel Engines (pick up)",
+     "station": "Fuel",
+     "sprite": "sprites/16_fuel_cans.png"
+    },
+    {
+     "name": "Dump Hatch",
+     "shape": "rect",
+     "x": 5230,
+     "y": 5050,
+     "w": 140,
+     "h": 110,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Empty Garbage / Empty Chute (step 2)",
+     "station": "Leaves",
+     "walkable": true,
+     "sprite": "sprites/floor_hatch.png"
+    },
+    {
+     "name": "Wiring Panel",
+     "shape": "wall",
+     "x": 4885,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Fix Wiring",
+     "station": "FixWiring3",
+     "sprite": "sprites/wiring.png"
+    }
+   ]
+  },
+  "Admin": {
+   "items": [
+    {
+     "name": "Map Table",
+     "shape": "rect",
+     "x": 5780,
+     "y": 3520,
+     "w": 380,
+     "h": 200,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/17_map_table.png"
+    },
+    {
+     "name": "Card Reader",
+     "shape": "rect",
+     "x": 6230,
+     "y": 3620,
+     "w": 50,
+     "h": 70,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Swipe Card",
+     "station": "SwipeCard",
+     "sprite": "sprites/18_card_reader.png"
+    },
+    {
+     "name": "Upload Panel",
+     "shape": "wall",
+     "x": 5686,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Upload Data (Download Data's step 2)",
+     "station": "DownloadData3",
+     "sprite": "sprites/upload.png"
+    }
+   ]
+  },
+  "Electrical": {
+   "items": [
+    {
+     "name": "Transformer Bank",
+     "shape": "rect",
+     "x": 3930,
+     "y": 3800,
+     "w": 130,
+     "h": 330,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/19_transformer_bank.png"
+    },
+    {
+     "name": "Generator",
+     "shape": "rect",
+     "x": 3700,
+     "y": 4140,
+     "w": 210,
+     "h": 100,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/20_generator.png"
+    },
+    {
+     "name": "Distributor",
+     "shape": "circle",
+     "x": 3760,
+     "y": 3760,
+     "r": 70,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Calibrate Distributor",
+     "station": "(new) CalibrateDistributor",
+     "sprite": "sprites/21_distributor.png"
+    },
+    {
+     "name": "Light Breakers",
+     "shape": "rect",
+     "x": 3420,
+     "y": 3900,
+     "w": 60,
+     "h": 110,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Lights sabotage fix",
+     "station": "SabotageLights",
+     "sprite": "sprites/22_light_breakers.png"
+    },
+    {
+     "name": "Wiring Panel",
+     "shape": "wall",
+     "x": 3601,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Fix Wiring",
+     "station": "FixWiring2",
+     "sprite": "sprites/wiring.png"
+    },
+    {
+     "name": "Download Panel",
+     "shape": "wall",
+     "x": 3468,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Download Data",
+     "station": "DownloadData1",
+     "sprite": "sprites/download.png"
+    },
+    {
+     "name": "Power Switchboard",
+     "shape": "wall",
+     "x": 3960,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Divert Power (step 1)",
+     "station": "(new) DivertPower",
+     "sprite": "sprites/switchboard.png"
+    }
+   ]
+  },
+  "UpperEngine": {
+   "items": [
+    {
+     "name": "Engine Block",
+     "shape": "rect",
+     "x": 1800,
+     "y": 1760,
+     "w": 260,
+     "h": 320,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/23_engine_upper.png"
+    },
+    {
+     "name": "Fuel Port",
+     "shape": "rect",
+     "x": 1880,
+     "y": 2110,
+     "w": 80,
+     "h": 40,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Fuel Engines (fill)",
+     "station": "FuelEngine",
+     "walkable": true,
+     "sprite": "sprites/fuel_port.png"
+    },
+    {
+     "name": "Output Aligner",
+     "shape": "rect",
+     "x": 2120,
+     "y": 1780,
+     "w": 90,
+     "h": 70,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Align Engine Output",
+     "station": "(new) AlignUpper",
+     "sprite": "sprites/25_output_aligner.png"
+    }
+   ]
+  },
+  "LowerEngine": {
+   "items": [
+    {
+     "name": "Engine Block",
+     "shape": "rect",
+     "x": 1760,
+     "y": 3860,
+     "w": 270,
+     "h": 440,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/24_engine_lower.png"
+    },
+    {
+     "name": "Fuel Port",
+     "shape": "rect",
+     "x": 1872,
+     "y": 4340,
+     "w": 80,
+     "h": 40,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Fuel Engines (fill)",
+     "station": "FuelLowerEngine",
+     "walkable": true,
+     "sprite": "sprites/fuel_port.png"
+    },
+    {
+     "name": "Output Aligner",
+     "shape": "rect",
+     "x": 2080,
+     "y": 4440,
+     "w": 90,
+     "h": 70,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Align Engine Output",
+     "station": "(new) AlignLower",
+     "sprite": "sprites/25_output_aligner.png"
+    }
+   ]
+  },
+  "Reactor": {
+   "items": [
+    {
+     "name": "Reactor Core",
+     "shape": "circle",
+     "x": 1250,
+     "y": 2930,
+     "r": 160,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/reactor_core.png"
+    },
+    {
+     "name": "Start Panel",
+     "shape": "rect",
+     "x": 1260,
+     "y": 3100,
+     "w": 80,
+     "h": 50,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Start Reactor",
+     "station": "StartReactor",
+     "sprite": "sprites/26_start_panel.png"
+    },
+    {
+     "name": "Manifold Keypad",
+     "shape": "wall",
+     "x": 1178,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Unlock Manifolds",
+     "station": "UnlockManifolds",
+     "sprite": "sprites/keypad.png"
+    },
+    {
+     "name": "Hand Scanner A",
+     "shape": "rect",
+     "x": 1080,
+     "y": 3450,
+     "w": 60,
+     "h": 60,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Reactor sabotage fix",
+     "station": "(new) ReactorScanA",
+     "sprite": "sprites/27_hand_scanner.png"
+    },
+    {
+     "name": "Hand Scanner B",
+     "shape": "rect",
+     "x": 1440,
+     "y": 3420,
+     "w": 60,
+     "h": 60,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Reactor sabotage fix",
+     "station": "(new) ReactorScanB",
+     "sprite": "sprites/27_hand_scanner.png"
+    }
+   ]
+  },
+  "MedBay": {
+   "items": [
+    {
+     "name": "Bed A",
+     "shape": "rect",
+     "x": 3260,
+     "y": 2440,
+     "w": 180,
+     "h": 110,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/28_bed.png"
+    },
+    {
+     "name": "Bed B",
+     "shape": "rect",
+     "x": 3260,
+     "y": 2660,
+     "w": 180,
+     "h": 110,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/28_bed.png"
+    },
+    {
+     "name": "Scanner Pad",
+     "shape": "circle",
+     "x": 3980,
+     "y": 2930,
+     "r": 100,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Submit Scan (visual)",
+     "station": "(new) SubmitScan",
+     "walkable": true,
+     "sprite": "sprites/scan_pad.png"
+    },
+    {
+     "name": "Sample Station",
+     "shape": "rect",
+     "x": 3770,
+     "y": 2440,
+     "w": 200,
+     "h": 100,
+     "tall": false,
+     "kind": "console",
+     "mount": "floor",
+     "task": "Inspect Sample",
+     "station": "(new) InspectSample",
+     "sprite": "sprites/29_sample_station.png"
+    }
+   ]
+  },
+  "Security": {
+   "items": [
+    {
+     "name": "Monitor Desk",
+     "shape": "rect",
+     "x": 2740,
+     "y": 2700,
+     "w": 210,
+     "h": 80,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/30_monitor_desk.png"
+    },
+    {
+     "name": "Desk Chair",
+     "shape": "circle",
+     "x": 2845,
+     "y": 2840,
+     "r": 40,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/09_seat.png"
+    },
+    {
+     "name": "Power Outlet",
+     "shape": "wall",
+     "x": 3040,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Divert Power (target)",
+     "station": "(new) DivertSecurity",
+     "sprite": "sprites/outlet.png"
+    }
+   ]
+  },
+  "Hallways": {
+   "items": [
+    {
+     "name": "Wiring Panel",
+     "shape": "wall",
+     "x": 2435,
+     "y_hint": 2953,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Fix Wiring",
+     "station": "FixWiring1",
+     "sprite": "sprites/wiring.png"
+    },
+    {
+     "name": "Wiring Panel",
+     "shape": "wall",
+     "x": 5474,
+     "y_hint": 3275,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Fix Wiring",
+     "station": "FixWiring4",
+     "sprite": "sprites/wiring.png"
+    },
+    {
+     "name": "Wiring Panel",
+     "shape": "wall",
+     "x": 7843,
+     "y_hint": 2841,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Fix Wiring",
+     "station": "FixWiring5",
+     "sprite": "sprites/wiring.png"
+    }
+   ]
+  },
+  "Lobby": {
+   "items": [
+    {
+     "name": "Lockers West",
+     "shape": "rect",
+     "x": 4320,
+     "y": 420,
+     "w": 80,
+     "h": 330,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/31_lockers.png"
+    },
+    {
+     "name": "Lockers East",
+     "shape": "rect",
+     "x": 5020,
+     "y": 420,
+     "w": 80,
+     "h": 330,
+     "tall": true,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/31_lockers.png",
+     "mirror": true
+    },
+    {
+     "name": "Bench West",
+     "shape": "rect",
+     "x": 4440,
+     "y": 560,
+     "w": 160,
+     "h": 60,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/32_bench.png"
+    },
+    {
+     "name": "Bench East",
+     "shape": "rect",
+     "x": 4800,
+     "y": 560,
+     "w": 160,
+     "h": 60,
+     "tall": false,
+     "kind": "furniture",
+     "mount": "floor",
+     "sprite": "sprites/32_bench.png"
+    },
+    {
+     "name": "Time Clock",
+     "shape": "wall",
+     "x": 4900,
+     "kind": "console",
+     "mount": "wall",
+     "task": "Host starts the shift (lobby)",
+     "station": "(new) TimeClock",
+     "sprite": "sprites/time_clock.png"
+    }
+   ]
+  }
+ }
+}

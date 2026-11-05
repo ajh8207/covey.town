@@ -1,0 +1,502 @@
+{
+ "note": "Map changes implied by the code-drawn furniture (2026-11-04). NOT applied to the live map: task stations are Arthur's (task engine), meeting seats are Nick's (meetings). AI assistance: written with Claude Code, prompted by Kush.",
+ "keep": [
+  {
+   "room": "Weapons",
+   "console": "Download Panel",
+   "task": "Download Data",
+   "station": "DownloadData5",
+   "at": [
+    6785,
+    1422
+   ]
+  },
+  {
+   "room": "Navigation",
+   "console": "Download Panel",
+   "task": "Download Data",
+   "station": "DownloadData4",
+   "at": [
+    8285,
+    2587
+   ]
+  },
+  {
+   "room": "Communications",
+   "console": "Download Panel",
+   "task": "Download Data",
+   "station": "DownloadData2",
+   "at": [
+    5958,
+    4655
+   ]
+  },
+  {
+   "room": "Storage",
+   "console": "Fuel Cans",
+   "task": "Fuel Engines (pick up)",
+   "station": "Fuel",
+   "at": [
+    4712,
+    4623
+   ]
+  },
+  {
+   "room": "Storage",
+   "console": "Dump Hatch",
+   "task": "Empty Garbage / Empty Chute (step 2)",
+   "station": "Leaves",
+   "at": [
+    5302,
+    5108
+   ]
+  },
+  {
+   "room": "Storage",
+   "console": "Wiring Panel",
+   "task": "Fix Wiring",
+   "station": "FixWiring3",
+   "at": [
+    4886,
+    3705
+   ]
+  },
+  {
+   "room": "Admin",
+   "console": "Card Reader",
+   "task": "Swipe Card",
+   "station": "SwipeCard",
+   "at": [
+    6250,
+    3665
+   ]
+  },
+  {
+   "room": "Admin",
+   "console": "Upload Panel",
+   "task": "Upload Data (Download Data's step 2)",
+   "station": "DownloadData3",
+   "at": [
+    5686,
+    3265
+   ]
+  },
+  {
+   "room": "Electrical",
+   "console": "Light Breakers",
+   "task": "Lights sabotage fix",
+   "station": "SabotageLights",
+   "at": [
+    3489,
+    3957
+   ]
+  },
+  {
+   "room": "Electrical",
+   "console": "Wiring Panel",
+   "task": "Fix Wiring",
+   "station": "FixWiring2",
+   "at": [
+    3602,
+    3448
+   ]
+  },
+  {
+   "room": "Electrical",
+   "console": "Download Panel",
+   "task": "Download Data",
+   "station": "DownloadData1",
+   "at": [
+    3468,
+    3452
+   ]
+  },
+  {
+   "room": "UpperEngine",
+   "console": "Fuel Port",
+   "task": "Fuel Engines (fill)",
+   "station": "FuelEngine",
+   "at": [
+    1921,
+    2184
+   ]
+  },
+  {
+   "room": "LowerEngine",
+   "console": "Fuel Port",
+   "task": "Fuel Engines (fill)",
+   "station": "FuelLowerEngine",
+   "at": [
+    1912,
+    4368
+   ]
+  },
+  {
+   "room": "Reactor",
+   "console": "Start Panel",
+   "task": "Start Reactor",
+   "station": "StartReactor",
+   "at": [
+    1298,
+    3111
+   ]
+  },
+  {
+   "room": "Reactor",
+   "console": "Manifold Keypad",
+   "task": "Unlock Manifolds",
+   "station": "UnlockManifolds",
+   "at": [
+    1178,
+    2492
+   ]
+  },
+  {
+   "room": "Hallways",
+   "console": "Wiring Panel",
+   "task": "Fix Wiring",
+   "station": "FixWiring1",
+   "at": [
+    2432,
+    2952
+   ]
+  },
+  {
+   "room": "Hallways",
+   "console": "Wiring Panel",
+   "task": "Fix Wiring",
+   "station": "FixWiring4",
+   "at": [
+    5473,
+    3276
+   ]
+  },
+  {
+   "room": "Hallways",
+   "console": "Wiring Panel",
+   "task": "Fix Wiring",
+   "station": "FixWiring5",
+   "at": [
+    7843,
+    2840
+   ]
+  }
+ ],
+ "move": [
+  {
+   "room": "Cafeteria",
+   "console": "Wiring Panel West",
+   "task": "Fix Wiring",
+   "station": "FixWiring6",
+   "from": [
+    4481,
+    1398
+   ],
+   "to": [
+    4262,
+    null
+   ]
+  }
+ ],
+ "new": [
+  {
+   "room": "Cafeteria",
+   "console": "Wiring Panel East",
+   "task": "Fix Wiring",
+   "station": "FixWiring7",
+   "at": [
+    5927,
+    null
+   ]
+  },
+  {
+   "room": "Cafeteria",
+   "console": "Garbage Chute",
+   "task": "Empty Garbage (step 1, then Storage)",
+   "station": "EmptyGarbage",
+   "at": [
+    5248,
+    null
+   ]
+  },
+  {
+   "room": "Weapons",
+   "console": "Gunner Console",
+   "task": "Clear Asteroids",
+   "station": "ClearAsteroids",
+   "at": [
+    6900,
+    1640
+   ]
+  },
+  {
+   "room": "Weapons",
+   "console": "Power Outlet",
+   "task": "Divert Power (target)",
+   "station": "DivertWeapons",
+   "at": [
+    7150,
+    null
+   ]
+  },
+  {
+   "room": "O2",
+   "console": "Filter Planter",
+   "task": "Clean O2 Filter",
+   "station": "CleanO2Filter",
+   "at": [
+    6420,
+    2960
+   ]
+  },
+  {
+   "room": "O2",
+   "console": "Waste Chute",
+   "task": "Empty Chute (step 1, then Storage)",
+   "station": "EmptyChute",
+   "at": [
+    6300,
+    null
+   ]
+  },
+  {
+   "room": "Navigation",
+   "console": "Course Screen",
+   "task": "Chart Course",
+   "station": "ChartCourse",
+   "at": [
+    8408,
+    2930
+   ]
+  },
+  {
+   "room": "Navigation",
+   "console": "Steering Wheel",
+   "task": "Stabilize Steering",
+   "station": "StabilizeSteering",
+   "at": [
+    8408,
+    3030
+   ]
+  },
+  {
+   "room": "Shields",
+   "console": "Shield Panel",
+   "task": "Prime Shields",
+   "station": "PrimeShields",
+   "at": [
+    6550,
+    4630
+   ]
+  },
+  {
+   "room": "Shields",
+   "console": "Power Outlet",
+   "task": "Divert Power (target)",
+   "station": "DivertShields",
+   "at": [
+    7200,
+    null
+   ]
+  },
+  {
+   "room": "Communications",
+   "console": "Comms Console",
+   "task": "Comms sabotage fix",
+   "station": "CommsPanel",
+   "at": [
+    5660,
+    4795
+   ]
+  },
+  {
+   "room": "Electrical",
+   "console": "Distributor",
+   "task": "Calibrate Distributor",
+   "station": "CalibrateDistributor",
+   "at": [
+    3760,
+    3760
+   ]
+  },
+  {
+   "room": "Electrical",
+   "console": "Power Switchboard",
+   "task": "Divert Power (step 1)",
+   "station": "DivertPower",
+   "at": [
+    3960,
+    null
+   ]
+  },
+  {
+   "room": "UpperEngine",
+   "console": "Output Aligner",
+   "task": "Align Engine Output",
+   "station": "AlignUpper",
+   "at": [
+    2165,
+    1815
+   ]
+  },
+  {
+   "room": "LowerEngine",
+   "console": "Output Aligner",
+   "task": "Align Engine Output",
+   "station": "AlignLower",
+   "at": [
+    2125,
+    4475
+   ]
+  },
+  {
+   "room": "Reactor",
+   "console": "Hand Scanner A",
+   "task": "Reactor sabotage fix",
+   "station": "ReactorScanA",
+   "at": [
+    1110,
+    3480
+   ]
+  },
+  {
+   "room": "Reactor",
+   "console": "Hand Scanner B",
+   "task": "Reactor sabotage fix",
+   "station": "ReactorScanB",
+   "at": [
+    1470,
+    3450
+   ]
+  },
+  {
+   "room": "MedBay",
+   "console": "Scanner Pad",
+   "task": "Submit Scan (visual)",
+   "station": "SubmitScan",
+   "at": [
+    3980,
+    2930
+   ]
+  },
+  {
+   "room": "MedBay",
+   "console": "Sample Station",
+   "task": "Inspect Sample",
+   "station": "InspectSample",
+   "at": [
+    3870,
+    2490
+   ]
+  },
+  {
+   "room": "Security",
+   "console": "Power Outlet",
+   "task": "Divert Power (target)",
+   "station": "DivertSecurity",
+   "at": [
+    3040,
+    null
+   ]
+  },
+  {
+   "room": "Lobby",
+   "console": "Time Clock",
+   "task": "Host starts the shift (lobby)",
+   "station": "TimeClock",
+   "at": [
+    4900,
+    null
+   ]
+  }
+ ],
+ "remove": [
+  {
+   "station": "DownloadData6",
+   "at": [
+    5872,
+    1659
+   ],
+   "why": "its Galley wall spot is now the second wiring panel"
+  }
+ ],
+ "meetingSeats": {
+  "note": "10 seats on the floor marks, 300 px from the meeting table centre, 36 degrees apart",
+  "tableCentre": [
+   4992,
+   1920
+  ],
+  "seats": [
+   {
+    "name": "MeetingSeat1",
+    "to": [
+     5085,
+     1635
+    ]
+   },
+   {
+    "name": "MeetingSeat2",
+    "to": [
+     5235,
+     1744
+    ]
+   },
+   {
+    "name": "MeetingSeat3",
+    "to": [
+     5292,
+     1920
+    ]
+   },
+   {
+    "name": "MeetingSeat4",
+    "to": [
+     5235,
+     2096
+    ]
+   },
+   {
+    "name": "MeetingSeat5",
+    "to": [
+     5085,
+     2205
+    ]
+   },
+   {
+    "name": "MeetingSeat6",
+    "to": [
+     4899,
+     2205
+    ]
+   },
+   {
+    "name": "MeetingSeat7",
+    "to": [
+     4749,
+     2096
+    ]
+   },
+   {
+    "name": "MeetingSeat8",
+    "to": [
+     4692,
+     1920
+    ]
+   },
+   {
+    "name": "MeetingSeat9",
+    "to": [
+     4749,
+     1744
+    ]
+   },
+   {
+    "name": "MeetingSeat10",
+    "to": [
+     4899,
+     1635
+    ]
+   }
+  ]
+ }
+}
