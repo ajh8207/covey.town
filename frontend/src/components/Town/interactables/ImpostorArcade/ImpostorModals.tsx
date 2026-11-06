@@ -2,15 +2,17 @@ import React, { useEffect, useState } from 'react';
 import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
 import useTownController from '../../../../hooks/useTownController';
 import { isImpostorArea } from '../../../../types/TypeUtils';
+import EjectReveal from './EjectReveal';
 import GameOverModal from './GameOverModal';
+import MeetingModal from './MeetingModal';
 import RoleRevealModal from './RoleRevealModal';
 
 /**
  * Global ImpostorModals component rendered at the town level.
  *
- * Mounts RoleRevealModal and GameOverModal for any active Impostor arcade
+ * Mounts RoleRevealModal, MeetingModal, EjectReveal and GameOverModal for any active Impostor arcade
  * session in the town so that players inside the Phaser ship scene or in town
- * receive role reveal and game-over overlays directly over the game canvas.
+ * receive role reveal, meeting and game-over overlays directly over the game canvas.
  */
 export default function ImpostorModals(): JSX.Element {
   const townController = useTownController();
@@ -60,6 +62,8 @@ export default function ImpostorModals(): JSX.Element {
   return (
     <>
       <RoleRevealModal controller={controller} />
+      <MeetingModal controller={controller} />
+      <EjectReveal controller={controller} />
       <GameOverModal
         controller={controller}
         onReturnToLobby={handleReturnToLobby}
