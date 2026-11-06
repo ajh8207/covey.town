@@ -10,8 +10,8 @@ import RoleRevealModal from './RoleRevealModal';
 /**
  * Global ImpostorModals component rendered at the town level.
  *
- * Mounts RoleRevealModal, MeetingModal, EjectReveal and GameOverModal for any active Impostor arcade
- * session in the town so that players inside the Phaser ship scene or in town
+ * Mounts RoleRevealModal, MeetingModal, EjectReveal and GameOverModal for any active Impostor
+ * arcade session in the town so that players inside the Phaser ship scene or in town
  * receive role reveal, meeting and game-over overlays directly over the game canvas.
  */
 export default function ImpostorModals(): JSX.Element {
