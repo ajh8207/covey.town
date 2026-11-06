@@ -2,6 +2,33 @@
 import Phaser from 'phaser';
 import TownController from '../../classes/TownController';
 import UnlockManifoldsTask from '../../classes/impostor/tasks/UnlockManifoldsTask';
+import FixWiringTask from '../../classes/impostor/tasks/FixWiringTask';
+import DownloadDataTask from '../../classes/impostor/tasks/DownloadDataTask';
+import ReactorTask from '../../classes/impostor/tasks/ReactorTask';
+import FuelTask from '../../classes/impostor/tasks/FuelTask';
+import GarbageTask, { garbageTexture } from '../../classes/impostor/tasks/GarbageTask';
+import SwipeCardTask from '../../classes/impostor/tasks/SwipeCardTask';
+import LightsTask from '../../classes/impostor/tasks/LightsTask';
+import AlignTask from '../../classes/impostor/tasks/AlignTask';
+import GyroTask from '../../classes/impostor/tasks/GyroTask';
+import ShieldsTask from '../../classes/impostor/tasks/ShieldsTask';
+import DivertPowerTask from '../../classes/impostor/tasks/DivertPowerTask';
+import AcceptPowerTask from '../../classes/impostor/tasks/AcceptPowerTask';
+import AsteroidsTask from '../../classes/impostor/tasks/AsteroidsTask';
+import ChartTask from '../../classes/impostor/tasks/ChartTask';
+import O2FilterTask from '../../classes/impostor/tasks/O2FilterTask';
+import DistributorTask from '../../classes/impostor/tasks/DistributorTask';
+import SampleTask from '../../classes/impostor/tasks/SampleTask';
+import ScanTask from '../../classes/impostor/tasks/ScanTask';
+import O2KeypadTask from '../../classes/impostor/tasks/O2KeypadTask';
+import { newO2Code } from '../../classes/impostor/tasks/O2KeypadEngine';
+import { ShipTask } from '../../classes/impostor/tasks/ShipTask';
+import { preloadTaskPanelFrame } from '../../classes/impostor/tasks/TaskPanelFrame';
+import {
+  StationSpot,
+  stationInReach,
+  usableStations,
+} from '../../classes/impostor/highlights/StationReach';
 import ImpostorSessionController from '../../classes/interactable/ImpostorSessionController';
 import { isImpostorArea } from '../../types/TypeUtils';
 import TownGameScene from './TownGameScene';
@@ -16,6 +43,71 @@ export const SHIP_MOVEMENT_SPEED = 4;
 const HUD_FONT =
   'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 const HUD_RES = 3;
+
+/** Camera zoom of the ship view: the whole 8842 px wide ship is shown at this scale. */
+const SHIP_ZOOM = 0.4;
+
+/** Height of the base view in pixels (the same value as VIEW_HEIGHT in TownMap). */
+const BASE_VIEW_HEIGHT = 600;
+
+/** Most pixels the sharp ship view may use, as a multiple of the base 600 px view height. */
+const MAX_RENDER_SCALE = 2;
+
+const HIGHLIGHT_PATH = '/assets/ui/highlights';
+
+const HIGHLIGHT_MANIFEST_KEY = 'station-highlights';
+
+/** One entry of highlights.json: a station's outline image and its top-left corner (map px). */
+interface HighlightEntry {
+  station: string;
+  file: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  /**
+   * The part of the drawing this station is used from, when one sprite holds two stations (the
+   * helm: screen on top for Chart Course, wheel below for Stabilize Steering). Map pixels.
+   */
+  reach?: { x: number; y: number; width: number; height: number };
+}
+
+/** Size of the emergency button, in base view pixels (it grows with the sharp view). */
+const EMERGENCY_BUTTON_SIZE = 110;
+
+/** Gap between the emergency button and the view's bottom right corner, in base view pixels. */
+const EMERGENCY_BUTTON_MARGIN = 24;
+
+/**
+ * How close (map pixels) to the middle of the emergency button the player must be. The button sits
+ * in the middle of the meeting table (radius 192), so this is the table's edge plus a step.
+ */
+const EMERGENCY_REACH = 340;
+
+/** How many pieces of garbage fly out of the Storage hatch when it is emptied. */
+const GARBAGE_BURST = 12;
+
+/** Where the hull cannon sits: its mount overlaps the Weapons room's east hull edge (map px). */
+const hullCannon = { x: 7334, y: 1984 };
+
+/** How far the cannon's beams reach into space, in map pixels. */
+const BEAM_LENGTH = 2600;
+
+/** How long an auto-walk may take before it gives up, in milliseconds. */
+const AUTO_WALK_LIMIT_MS = 3000;
+
+/** Stations that fix a sabotage rather than hold a task: they never count as finished tasks. */
+const sabotageFixes: ReadonlySet<string> = new Set([
+  'SabotageLights',
+  'O2KeypadO2',
+  'O2KeypadAdmin',
+]);
+
+/** Width and height of the E key hint, in map pixels. */
+const KEY_HINT_SIZE = 54;
+
+/** The transparent margin around each outline image (PAD in the art repo's highlights.py). */
+const OUTLINE_MARGIN = 40;
 
 export default class ImpostorShipScene extends Phaser.Scene {
   /**
@@ -41,17 +133,57 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _player!: Phaser.Physics.Matter.Sprite;
 
+  /** Every task station on the map, by name and position. */
+  private _stations: StationSpot[] = [];
+
+  /** Each station's glow outline, shown only while this player may use it and is in reach. */
+  private readonly _highlights = new Map<string, Phaser.GameObjects.Image>();
+
+  /** The station this player may use and is standing near, if any. */
+  private _stationInReach?: StationSpot;
+
   private _spawnX = 0;
 
   private _spawnY = 0;
 
   private _lastGameStatus?: string;
 
-  private _taskX = 0;
+  /** HUD button that calls a meeting; it pops up only at the emergency button table. */
+  private _emergencyButton!: Phaser.GameObjects.Image;
 
-  private _taskY = 0;
+  /** Where the emergency button is (the middle of its map object), if the map has one. */
+  private _emergencySpot?: StationSpot;
 
-  private _interactionPrompt!: Phaser.GameObjects.Text;
+  /** Whether the emergency button is popped up (the player is at the table). */
+  private _emergencyButtonShown = false;
+
+  /** The emergency button's pop animation, from 0 (hidden) to 1 (full size); tweened. */
+  private readonly _emergencyPop = { value: 0 };
+
+  /** Every task this client can open, one per station that has a task screen. */
+  private _tasks: ShipTask[] = [];
+
+  /** Stations whose finished task is already reported (or was finished outside a match). */
+  private readonly _reportedTasks = new Set<string>();
+
+  /** Where each station's outline is (map px), so the E hint can sit just above it. */
+  private readonly _highlightEntries = new Map<string, HighlightEntry>();
+
+  /**
+   * The code of the current O2 sabotage, shared by both O2 keypads and fixed for the whole
+   * sabotage. Until the sabotage system (Nick) exists there is one code per ship visit; that
+   * system should set a new one with newO2Code() each time an O2 sabotage starts.
+   */
+  private _o2Code = newO2Code();
+
+  /** The laser cannon on the outside of the Weapons hull. */
+  private _hullCannon?: Phaser.GameObjects.Container;
+
+  /** Where the player is being walked to before a task starts (the scanner pad), if anywhere. */
+  private _autoWalk?: { x: number; y: number; task: ShipTask; giveUpAt: number };
+
+  /** A small "E" key cap shown above the station in reach. */
+  private _keyHint!: Phaser.GameObjects.Container;
 
   private _interactKey!: Phaser.Input.Keyboard.Key;
 
@@ -67,6 +199,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _leaveConfirmDialog?: Phaser.GameObjects.Container;
 
   private _isPausedForDialog = false;
+
+  /** How many times more pixels than the base view the ship view has (1 = the base 600 px). */
+  private _renderScale = 1;
+
+  /** Resolution for HUD text: it is drawn at its on-screen size so it is not resampled. */
+  private _textResolution = HUD_RES;
 
   private _isLeaving = false;
 
@@ -100,6 +238,39 @@ export default class ImpostorShipScene extends Phaser.Scene {
   preload(): void {
     this.load.image('skeld-bg', '/assets/ship/The_Skeld_map.jpg');
     this.load.tilemapTiledJSON('skeld-map', '/assets/maps/skeld.json');
+    UnlockManifoldsTask.preload(this);
+    preloadTaskPanelFrame(this);
+    FixWiringTask.preload(this);
+    DownloadDataTask.preload(this);
+    ReactorTask.preload(this);
+    FuelTask.preload(this);
+    GarbageTask.preload(this);
+    SwipeCardTask.preload(this);
+    LightsTask.preload(this);
+    AlignTask.preload(this);
+    GyroTask.preload(this);
+    ShieldsTask.preload(this);
+    DivertPowerTask.preload(this);
+    AcceptPowerTask.preload(this);
+    AsteroidsTask.preload(this);
+    ChartTask.preload(this);
+    O2FilterTask.preload(this);
+    DistributorTask.preload(this);
+    SampleTask.preload(this);
+    O2KeypadTask.preload(this);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Station
+    // outlines (made by the art repo's ship render from the same sprites) and the emergency button.
+    this.load.json(HIGHLIGHT_MANIFEST_KEY, `${HIGHLIGHT_PATH}/highlights.json`);
+    this.load.once(
+      `filecomplete-json-${HIGHLIGHT_MANIFEST_KEY}`,
+      (_key: string, _type: string, entries: HighlightEntry[]) => {
+        entries.forEach(entry => {
+          this.load.image(`highlight-${entry.station}`, `${HIGHLIGHT_PATH}/${entry.file}`);
+        });
+      },
+    );
+    this.load.image('hud-use', '/assets/ui/hud/btn_use.png');
+    this.load.image('hud-use-disabled', '/assets/ui/hud/btn_use_disabled.png');
   }
 
   /**
@@ -122,34 +293,88 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const map = this.make.tilemap({ key: 'skeld-map' });
     // Display the complete map as one image.
     const background = this.add.image(0, 0, 'skeld-bg').setOrigin(0, 0);
+    // AI assistance: written with Claude Code, prompted by Kush. The game config has
+    // pixelArt: true, which forces nearest-neighbour sampling and a CSS 'pixelated' canvas. The
+    // ship is smooth painted art shown at zoom 0.4, so sample it with linear filtering and let the
+    // browser smooth the canvas, then undo both on shutdown.
+    this.textures.get('skeld-bg').setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.textures.get('atlas').setFilter(Phaser.Textures.FilterMode.LINEAR);
+    const gameCanvas = this.game.canvas;
+    gameCanvas.style.imageRendering = 'auto';
+
+    // Sharp view: the base view is only 600 px tall and the browser stretches it to the window,
+    // which blurs everything, and text drawn at "full size" and shrunk by the camera zoom is
+    // resampled badly. Ask TownMap for a view with about one canvas pixel per screen pixel
+    // (renderScale), zoom the camera by the same factor so the same part of the ship is shown, and
+    // draw text at its on-screen size (textResolution).
+    const mapContainer = document.getElementById('map-container');
+    const wantedScale = mapContainer
+      ? (mapContainer.clientHeight * window.devicePixelRatio) / BASE_VIEW_HEIGHT
+      : 1;
+    this._renderScale = Math.min(MAX_RENDER_SCALE, Math.max(1, wantedScale));
+    this._textResolution = SHIP_ZOOM * this._renderScale;
+    this.game.registry.set('renderScale', this._renderScale);
+    this.game.registry.set('textResolution', this._textResolution);
+    this.game.events.emit('fitView');
+    this.events.once('shutdown', () => {
+      this.textures.get('atlas').setFilter(Phaser.Textures.FilterMode.NEAREST);
+      gameCanvas.style.imageRendering = 'pixelated';
+      this.game.registry.remove('textResolution');
+      this.game.registry.set('renderScale', 1);
+      this.game.events.emit('fitView');
+    });
 
     // Use the image dimensions for the camera bounds.
     const mapWidth = background.width;
     const mapHeight = background.height;
-    const taskObject = map.objects
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Every task
+    // station on the map; the one this player may use and is near glows (in this browser only),
+    // instead of a "Press [E] to interact" label.
+    this._stations = map.objects
       .flatMap(layer => layer.objects)
-      .find(object => object.name === 'UnlockManifolds');
-
-    if (!taskObject || taskObject.x === undefined || taskObject.y === undefined) {
+      .filter(object => object.type === 'TaskStation')
+      .filter(object => object.x !== undefined && object.y !== undefined)
+      .map(object => ({ name: object.name, x: object.x as number, y: object.y as number }));
+    if (!this._stations.some(station => station.name === this._unlockManifoldsTask.objectName)) {
       throw new Error('UnlockManifolds object not found in skeld.json');
     }
+    this._tasks = [this._unlockManifoldsTask, ...this._stationTasks()];
+    this._createHighlights();
+    // Measure reach to each console as drawn: the outline image minus its transparent margin.
+    this._stations = this._stations.map(station => {
+      const outline = this._highlightEntries.get(station.name);
+      return outline
+        ? {
+            ...station,
+            bounds: outline.reach ?? {
+              x: outline.x + OUTLINE_MARGIN,
+              y: outline.y + OUTLINE_MARGIN,
+              width: outline.width - 2 * OUTLINE_MARGIN,
+              height: outline.height - 2 * OUTLINE_MARGIN,
+            },
+          }
+        : station;
+    });
+    this._createKeyHint();
 
-    this._taskX = taskObject.x;
-    this._taskY = taskObject.y;
-
-    this._interactionPrompt = this.add
-      .text(this._taskX, this._taskY - 100, 'Press [E] to interact', {
-        fontFamily: HUD_FONT,
-        fontSize: '32px',
-        color: '#ffffff',
-        backgroundColor: '#111827',
-        padding: { x: 12, y: 8 },
-        fontStyle: 'bold',
-        resolution: HUD_RES,
-      })
-      .setOrigin(0.5)
-      .setDepth(500)
-      .setVisible(false);
+    // The emergency button is a polygon on the meeting table; use the middle of its points.
+    const emergencyObject = map.objects
+      .flatMap(layer => layer.objects)
+      .find(object => object.name === 'EmergencyButton');
+    if (emergencyObject?.x !== undefined && emergencyObject.y !== undefined) {
+      const points = emergencyObject.polygon ?? [{ x: 0, y: 0 }];
+      this._emergencySpot = {
+        name: 'EmergencyButton',
+        x:
+          emergencyObject.x +
+          points.reduce((sum, point) => sum + (point.x ?? 0), 0) / points.length,
+        y:
+          emergencyObject.y +
+          points.reduce((sum, point) => sum + (point.y ?? 0), 0) / points.length,
+      };
+    }
+    this._createEmergencyButton();
+    this._createHullCannon();
     // Using the original Covey.Town character sprite
     this._player = this.matter.add.sprite(450, 300, 'atlas', 'misa-front');
 
@@ -273,8 +498,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     const camera = this.cameras.main;
     camera.setBounds(0, 0, mapWidth, mapHeight);
-    camera.setZoom(0.4);
-    camera.startFollow(this._player, true);
+    camera.setZoom(SHIP_ZOOM * this._renderScale);
+    camera.roundPixels = false;
+    camera.startFollow(this._player, false);
 
     this._createLobbyHUD();
 
@@ -316,8 +542,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
         return;
       }
 
-      if (this._unlockManifoldsTask.isOpen) {
-        this._unlockManifoldsTask.close();
+      const openTask = this._openTask();
+      if (openTask) {
+        openTask.close();
         return;
       }
 
@@ -335,11 +562,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         await this._leaveShip();
         return;
       }
-      if (
-        !this._unlockManifoldsTask.isOpen &&
-        this._lobbyHUD?.visible &&
-        this._sessionController?.isHost
-      ) {
+      if (!this._openTask() && this._lobbyHUD?.visible && this._sessionController?.isHost) {
         if (this._sessionController.canStart) {
           try {
             await this._sessionController.startGame();
@@ -365,31 +588,48 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * This method is called on every game tick.
    */
   update(): void {
-    if (
-      this._isPausedForDialog ||
-      this._unlockManifoldsTask.isOpen ||
-      this._townController.paused
-    ) {
+    this._reportFinishedTasks();
+    if (this._isPausedForDialog || this._openTask() || this._townController.paused) {
       const body = this._player.body as MatterJS.BodyType;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
       return;
     }
 
-    const distance = Phaser.Math.Distance.Between(
-      this._player.x,
-      this._player.y,
-      this._taskX,
-      this._taskY,
+    if (this._autoWalk) {
+      this._walkOn(this._autoWalk);
+      return;
+    }
+
+    // Only stations this player may use can glow: those with a task screen, not finished yet, and
+    // ready (see _isReady for the two pairs of tasks).
+    const usable = usableStations(
+      this._sessionController?.myRole,
+      this._tasks.map(task => ({
+        name: task.objectName,
+        completed: task.isCompleted,
+        ready: this._isReady(task),
+      })),
     );
-
-    const inRange = distance <= 180;
-
-    this._interactionPrompt.setVisible(
-      inRange && !this._unlockManifoldsTask.isOpen && !this._unlockManifoldsTask.isCompleted,
+    this._stationInReach = stationInReach(
+      this._player,
+      this._stations,
+      usable,
+      undefined,
+      this._stationInReach?.name,
     );
+    this._highlights.forEach((outline, station) => {
+      outline.setVisible(station === this._stationInReach?.name);
+    });
+    this._placeKeyHint();
+    const spot = this._emergencySpot;
+    this._popEmergencyButton(
+      spot !== undefined &&
+        stationInReach(this._player, [spot], new Set([spot.name]), EMERGENCY_REACH) !== undefined,
+    );
+    this._placeEmergencyButton();
 
-    if (inRange && Phaser.Input.Keyboard.JustDown(this._interactKey)) {
-      this._unlockManifoldsTask.open();
+    if (this._stationInReach && Phaser.Input.Keyboard.JustDown(this._interactKey)) {
+      this._useStationInReach();
       return;
     }
 
@@ -413,6 +653,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
       x: dx * SHIP_MOVEMENT_SPEED,
       y: dy * SHIP_MOVEMENT_SPEED,
     });
+    this._showWalk(dx, dy);
+  }
+
+  /** Plays the walk animation for a direction, or stands still when there is none. */
+  private _showWalk(dx: number, dy: number): void {
     if (dx < 0) {
       this._player.anims.play('misa-left-walk', true);
     } else if (dx > 0) {
@@ -425,6 +670,437 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._player.anims.stop();
       this._player.setTexture('atlas', 'misa-front');
     }
+  }
+
+  /**
+   * Walks the player one step towards an auto-walk target, and starts its task on arrival.
+   * Gives up if something blocks the way for too long.
+   *
+   * @param walk where to go, what to start there, and when to give up
+   */
+  private _walkOn(walk: { x: number; y: number; task: ShipTask; giveUpAt: number }): void {
+    const body = this._player.body as MatterJS.BodyType;
+    const dx = walk.x - this._player.x;
+    const dy = walk.y - this._player.y;
+    const distance = Math.hypot(dx, dy);
+    const arrived = distance <= SHIP_MOVEMENT_SPEED;
+    if (arrived || this.time.now > walk.giveUpAt) {
+      this._autoWalk = undefined;
+      this.matter.body.setVelocity(body, { x: 0, y: 0 });
+      this._showWalk(0, 0);
+      if (arrived) {
+        walk.task.open();
+      } else {
+        this._showToastNotice('Could not reach the scanner pad');
+      }
+      return;
+    }
+    const stepX = dx / distance;
+    const stepY = dy / distance;
+    this.matter.body.setVelocity(body, {
+      x: stepX * SHIP_MOVEMENT_SPEED,
+      y: stepY * SHIP_MOVEMENT_SPEED,
+    });
+    if (Math.abs(stepX) > Math.abs(stepY)) {
+      this._showWalk(stepX, 0);
+    } else {
+      this._showWalk(0, stepY);
+    }
+  }
+
+  /**
+   * Adds one hidden, pulsing outline per station from highlights.json. They are drawn above the
+   * ship but below the player, and update() shows only the one in reach.
+   */
+  private _createHighlights(): void {
+    const entries = (this.cache.json.get(HIGHLIGHT_MANIFEST_KEY) ?? []) as HighlightEntry[];
+    entries.forEach(entry => {
+      const key = `highlight-${entry.station}`;
+      if (!this.textures.exists(key)) {
+        return;
+      }
+      this.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
+      const outline = this.add.image(entry.x, entry.y, key).setOrigin(0, 0).setVisible(false);
+      this.tweens.add({
+        targets: outline,
+        alpha: { from: 1, to: 0.45 },
+        duration: 700,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.InOut',
+      });
+      this._highlights.set(entry.station, outline);
+      this._highlightEntries.set(entry.station, entry);
+    });
+  }
+
+  /**
+   * Adds the emergency button (art kit Job A): hidden until the player stands at the emergency
+   * button table, then it pops up in the bottom right corner; clicking it calls a meeting.
+   */
+  private _createEmergencyButton(): void {
+    ['hud-use', 'hud-use-disabled'].forEach(key => {
+      if (this.textures.exists(key)) {
+        this.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
+      }
+    });
+    this._emergencyButton = this.add
+      .image(0, 0, 'hud-use')
+      .setScrollFactor(0)
+      .setDepth(950)
+      .setVisible(false)
+      .setInteractive({ useHandCursor: true });
+    this._emergencyButton.on('pointerdown', () => {
+      this._callMeeting();
+    });
+  }
+
+  /**
+   * Pops the emergency button in (or out) when the player comes to (or leaves) the table: it grows
+   * from nothing with a slight overshoot and fades in, and shrinks and fades away.
+   *
+   * @param near whether the player is at the emergency button table
+   */
+  private _popEmergencyButton(near: boolean): void {
+    if (near === this._emergencyButtonShown) {
+      return;
+    }
+    this._emergencyButtonShown = near;
+    this.tweens.killTweensOf(this._emergencyPop);
+    this.tweens.add({
+      targets: this._emergencyPop,
+      value: near ? 1 : 0,
+      duration: near ? 280 : 160,
+      ease: near ? 'Back.Out' : 'Quad.In',
+    });
+  }
+
+  /**
+   * Keeps the emergency button in the view's bottom right corner at a fixed on-screen size, scaled
+   * by its pop animation. Objects that ignore scrolling are still scaled by the camera zoom around
+   * the view's centre, so the wanted screen position and size are converted back by the zoom. It
+   * shows greyed out while no match is running, because only a running match can have meetings.
+   */
+  private _placeEmergencyButton(): void {
+    const pop = this._emergencyPop.value;
+    if (pop <= 0.01) {
+      this._emergencyButton.setVisible(false);
+      return;
+    }
+    const camera = this.cameras.main;
+    const zoom = camera.zoom;
+    const size = EMERGENCY_BUTTON_SIZE * this._renderScale;
+    const margin = EMERGENCY_BUTTON_MARGIN * this._renderScale;
+    const middleX = camera.width / 2;
+    const middleY = camera.height / 2;
+    const screenX = camera.width - margin - size / 2;
+    const screenY = camera.height - margin - size / 2;
+    const live = this._sessionController?.status === 'IN_PROGRESS';
+    const texture = live ? 'hud-use' : 'hud-use-disabled';
+    if (this._emergencyButton.texture.key !== texture) {
+      this._emergencyButton.setTexture(texture);
+    }
+    this._emergencyButton
+      .setVisible(true)
+      .setAlpha(Math.min(1, pop))
+      .setPosition(middleX + (screenX - middleX) / zoom, middleY + (screenY - middleY) / zoom)
+      .setDisplaySize((size * pop) / zoom, (size * pop) / zoom);
+  }
+
+  /** Asks the server for an emergency meeting; it decides whether this player may call one. */
+  private async _callMeeting(): Promise<void> {
+    if (this._isPausedForDialog || this._openTask() || !this._emergencyButtonShown) {
+      return;
+    }
+    try {
+      await this._sessionController?.callMeeting();
+    } catch (err) {
+      this._showToastNotice(`Cannot call a meeting: ${(err as Error).message}`);
+    }
+  }
+
+  /** Opens the station in reach, if any (the E key comes here). */
+  private _useStationInReach(): void {
+    if (this._isPausedForDialog || this._openTask()) {
+      return;
+    }
+    const station = this._stationInReach;
+    const task = this._tasks.find(each => each.objectName === station?.name);
+    // The scan happens in the middle of the pad, so walk the player there first.
+    if (task instanceof ScanTask && station?.bounds) {
+      const pad = station.bounds;
+      this._autoWalk = {
+        x: pad.x + pad.width / 2,
+        y: pad.y + pad.height / 2,
+        task,
+        giveUpAt: this.time.now + AUTO_WALK_LIMIT_MS,
+      };
+      return;
+    }
+    task?.open();
+  }
+
+  /**
+   * The task screen for a map station, if the client has one. Unlock Manifolds is made in
+   * create(), because the scene also looks it up by name.
+   *
+   * @param station the TaskStation object's name
+   * @returns a new task for that station, or undefined
+   */
+  private _taskFor(station: string): ShipTask | undefined {
+    if (/^FixWiring\d+$/.test(station)) return new FixWiringTask(this, station);
+    if (/^DownloadData\d+$/.test(station)) return new DownloadDataTask(this, station);
+    if (station === 'StartReactor') return new ReactorTask(this, station);
+    if (station === 'Fuel') return new FuelTask(this, station, 'can');
+    if (station === 'FuelEngine' || station === 'FuelLowerEngine') {
+      return new FuelTask(this, station, 'engine');
+    }
+    if (station === 'Leaves') {
+      return new GarbageTask(this, station, 'EMPTY GARBAGE', () => this._floatGarbageOut(station));
+    }
+    if (station === 'SwipeCard') return new SwipeCardTask(this, station);
+    if (station === 'SabotageLights') return new LightsTask(this, station);
+    if (station === 'AlignUpper' || station === 'AlignLower') return new AlignTask(this, station);
+    if (station === 'StabilizeSteering') return new GyroTask(this, station);
+    if (station === 'PrimeShields') return new ShieldsTask(this, station);
+    if (station === 'DivertPower') return new DivertPowerTask(this, station);
+    const outlet = /^AcceptPower(Weapons|Shields|Security)$/.exec(station);
+    if (outlet) return new AcceptPowerTask(this, station, outlet[1]);
+    if (station === 'ClearAsteroids') {
+      return new AsteroidsTask(this, station, () => this._fireHullCannon());
+    }
+    if (station === 'ChartCourse') return new ChartTask(this, station);
+    if (station === 'CleanO2Filter') return new O2FilterTask(this, station);
+    if (station === 'CalibrateDistributor') return new DistributorTask(this, station);
+    if (station === 'InspectSample') return new SampleTask(this, station);
+    // O2 sabotage fix: playable like a task until the sabotage system (Nick) exists.
+    if (station === 'O2KeypadO2' || station === 'O2KeypadAdmin') {
+      return new O2KeypadTask(this, station, () => this._o2Code);
+    }
+    if (station === 'SubmitScan') {
+      return new ScanTask(this, station, () => ({ x: this._player.x, y: this._player.y }));
+    }
+    if (station === 'EmptyGarbage') return new GarbageTask(this, station);
+    if (station === 'EmptyChute') return new GarbageTask(this, station, 'EMPTY CHUTE');
+    return undefined;
+  }
+
+  /**
+   * Whether a task may be done yet. Two tasks come in pairs: the upload needs a finished download
+   * somewhere, and fuelling an engine needs the fuel can filled in Storage first.
+   *
+   * @param task the task
+   * @returns false while the step it needs is not done
+   */
+  private _isReady(task: ShipTask): boolean {
+    if (task instanceof DownloadDataTask && task.isUpload) {
+      return this._tasks.some(
+        other => other instanceof DownloadDataTask && !other.isUpload && other.isCompleted,
+      );
+    }
+    if (task instanceof FuelTask && task.step === 'engine') {
+      return this._tasks.some(
+        other => other instanceof FuelTask && other.step === 'can' && other.isCompleted,
+      );
+    }
+    if (task instanceof AcceptPowerTask) {
+      return this._tasks.some(
+        other =>
+          other instanceof DivertPowerTask && other.isCompleted && other.targetRoom === task.room,
+      );
+    }
+    if (task instanceof GarbageTask && task.objectName === 'Leaves') {
+      return this._tasks.some(
+        other =>
+          (other.objectName === 'EmptyGarbage' || other.objectName === 'EmptyChute') &&
+          other.isCompleted,
+      );
+    }
+    return true;
+  }
+
+  /**
+   * Throws a burst of garbage out of a station (the Storage hatch) into space. Only this player
+   * sees it for now: showing it to everyone needs other players in the ship scene and a server
+   * event.
+   *
+   * @param station the station the garbage leaves from
+   */
+  private _floatGarbageOut(station: string): void {
+    const from = this._stations.find(each => each.name === station);
+    if (!from) return;
+    for (let i = 0; i < GARBAGE_BURST; i += 1) {
+      const piece = this.add
+        .image(from.x + Phaser.Math.Between(-50, 50), from.y, garbageTexture(i))
+        .setDepth(650)
+        .setScale(0.7)
+        .setRotation(Math.random() * Math.PI * 2);
+      this.tweens.add({
+        targets: piece,
+        x: piece.x + Phaser.Math.Between(-280, 280),
+        y: from.y + Phaser.Math.Between(520, 820),
+        rotation: piece.rotation + Phaser.Math.FloatBetween(-6, 6),
+        scale: 0.35,
+        alpha: 0,
+        delay: i * 90,
+        duration: Phaser.Math.Between(2200, 3200),
+        ease: 'Sine.Out',
+        onComplete: () => piece.destroy(),
+      });
+    }
+  }
+
+  /**
+   * Draws the twin laser cannon on the outside of the Weapons hull, in the art's flat style
+   * (plum outline, teal barrels, cream muzzles). It fires when Clear Asteroids shoots.
+   */
+  private _createHullCannon(): void {
+    const g = this.add.graphics();
+    g.fillStyle(0x2a1e35, 1);
+    g.fillRoundedRect(-46, -78, 92, 156, 20);
+    g.fillStyle(0x3d2a4f, 1);
+    g.fillRoundedRect(-38, -70, 76, 140, 16);
+    [-28, 28].forEach(dy => {
+      g.fillStyle(0x2a1e35, 1);
+      g.fillRoundedRect(8, dy - 18, 158, 36, 12);
+      g.fillStyle(0x2f6f73, 1);
+      g.fillRoundedRect(14, dy - 12, 140, 24, 9);
+      g.fillStyle(0x2a1e35, 1);
+      g.fillRoundedRect(146, dy - 21, 38, 42, 10);
+      g.fillStyle(0xf4e6c8, 1);
+      g.fillRoundedRect(151, dy - 15, 28, 30, 8);
+    });
+    g.fillStyle(0x2a1e35, 1);
+    g.fillCircle(0, 0, 42);
+    g.fillStyle(0x2f6f73, 1);
+    g.fillCircle(0, 0, 34);
+    g.fillStyle(0x7fc8b8, 1);
+    g.fillCircle(-9, -11, 9);
+    this._hullCannon = this.add.container(hullCannon.x, hullCannon.y, [g]).setDepth(5);
+  }
+
+  /**
+   * Fires the hull cannon once: a short recoil and two beams that shoot out into space and fade.
+   * Only this player sees it for now; showing it to everyone needs other players in the ship.
+   */
+  private _fireHullCannon(): void {
+    const cannon = this._hullCannon;
+    if (!cannon) return;
+    this.tweens.killTweensOf(cannon);
+    cannon.x = hullCannon.x;
+    this.tweens.add({ targets: cannon, x: hullCannon.x - 16, duration: 60, yoyo: true });
+    const beam = this.add
+      .graphics()
+      .setPosition(hullCannon.x + 186, hullCannon.y)
+      .setDepth(4);
+    [-28, 28].forEach(dy => {
+      beam.fillStyle(0xf5a54a, 0.45);
+      beam.fillRect(0, dy - 13, BEAM_LENGTH, 26);
+      beam.fillStyle(0xf4e6c8, 1);
+      beam.fillRect(0, dy - 4, BEAM_LENGTH, 8);
+    });
+    beam.setScale(0.02, 1);
+    this.tweens.add({
+      targets: beam,
+      scaleX: 1,
+      duration: 110,
+      ease: 'Quad.Out',
+      onComplete: () => {
+        this.tweens.add({
+          targets: beam,
+          alpha: 0,
+          duration: 240,
+          onComplete: () => beam.destroy(),
+        });
+      },
+    });
+  }
+
+  /** The task whose panel is on screen, if any. */
+  private _openTask(): ShipTask | undefined {
+    return this._tasks.find(task => task.isOpen);
+  }
+
+  /** A new task for every map station that has a task screen (Unlock Manifolds is made apart). */
+  private _stationTasks(): ShipTask[] {
+    return this._stations
+      .map(station => this._taskFor(station.name))
+      .filter((task): task is ShipTask => task !== undefined);
+  }
+
+  /**
+   * Starts every task over for a new match: closes any open panel, makes the tasks again and
+   * forgets which were reported. The O2 keypads get a new code.
+   */
+  private _resetTasks(): void {
+    this._autoWalk = undefined;
+    this._tasks.forEach(task => task.close());
+    this._unlockManifoldsTask.reset();
+    this._o2Code = newO2Code();
+    this._reportedTasks.clear();
+    this._tasks = [this._unlockManifoldsTask, ...this._stationTasks()];
+  }
+
+  /**
+   * Tells the server once about each task this player finishes during a match; the server counts
+   * them towards the crewmates' task win. Unlock Manifolds reports itself, and the sabotage fixes
+   * (lights and the O2 keypads) are not tasks, so they are never reported. A task finished outside
+   * a match is only marked, so it does not count later.
+   */
+  private _reportFinishedTasks(): void {
+    this._tasks.forEach(task => {
+      const station = task.objectName;
+      if (
+        !task.isCompleted ||
+        task === this._unlockManifoldsTask ||
+        sabotageFixes.has(station) ||
+        this._reportedTasks.has(station)
+      ) {
+        return;
+      }
+      this._reportedTasks.add(station);
+      const session = this._sessionController;
+      if (session?.status !== 'IN_PROGRESS' || !session.isPlayer) {
+        return;
+      }
+      session.completeTask(station).catch(err => {
+        console.error('Error completing task:', err);
+      });
+    });
+  }
+
+  /** Builds the small "E" key cap (as Gurdeep suggested) shown beside the station in reach. */
+  private _createKeyHint(): void {
+    const size = KEY_HINT_SIZE;
+    const cap = this.add.graphics();
+    cap.fillStyle(0x2a1e35, 1);
+    cap.fillRoundedRect(-size / 2 - 4, -size / 2 - 4, size + 8, size + 11, 11);
+    cap.fillStyle(0xf4e6c8, 1);
+    cap.fillRoundedRect(-size / 2, -size / 2, size, size, 8);
+    const letter = this.add
+      .text(0, 0, 'E', {
+        fontFamily: HUD_FONT,
+        fontSize: '36px',
+        fontStyle: 'bold',
+        color: '#2a1e35',
+        resolution: this._textResolution,
+      })
+      .setOrigin(0.5);
+    this._keyHint = this.add.container(0, 0, [cap, letter]).setDepth(600).setVisible(false);
+  }
+
+  /** Puts the E hint beside the outline of the station in reach (its right side), or hides it. */
+  private _placeKeyHint(): void {
+    const station = this._stationInReach;
+    if (!station) {
+      this._keyHint.setVisible(false);
+      return;
+    }
+    const outline = this._highlightEntries.get(station.name);
+    // The outline image has a transparent margin of about 25 px around the glow.
+    const x = outline ? outline.x + outline.width - 10 + KEY_HINT_SIZE / 2 : station.x + 100;
+    const y = outline ? outline.y + outline.height / 2 : station.y;
+    this._keyHint.setPosition(x, y).setVisible(true);
   }
 
   /**
@@ -462,7 +1138,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         fontSize: '34px',
         fontStyle: 'bold',
         color: '#60a5fa',
-        resolution: HUD_RES,
+        resolution: this._textResolution,
       })
       .setOrigin(0.5);
     hud.add(title);
@@ -473,7 +1149,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         fontSize: '24px',
         fontStyle: 'bold',
         color: '#facc15',
-        resolution: HUD_RES,
+        resolution: this._textResolution,
       })
       .setOrigin(0.5);
     hud.add(statusText);
@@ -483,7 +1159,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       fontSize: '24px',
       color: '#e2e8f0',
       lineSpacing: 10,
-      resolution: HUD_RES,
+      resolution: this._textResolution,
     });
     hud.add(rosterText);
 
@@ -496,7 +1172,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         fontSize: '22px',
         color: '#94a3b8',
         fontStyle: 'italic',
-        resolution: HUD_RES,
+        resolution: this._textResolution,
       })
       .setOrigin(0.5);
     hud.add(leavePrompt);
@@ -522,6 +1198,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
           this._showToastNotice('MATCH STARTED! Complete tasks or find the Impostor!');
         }
       }
+      // Tasks done for practice in the lobby start over, so every task can count in the match.
+      if (this._lastGameStatus !== 'IN_PROGRESS') {
+        this._resetTasks();
+      }
       this._lastGameStatus = 'IN_PROGRESS';
       return;
     }
@@ -541,7 +1221,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       (currentStatus === 'WAITING_FOR_PLAYERS' || currentStatus === 'WAITING_TO_START')
     ) {
       this.resetPlayerToSpawn();
-      this._unlockManifoldsTask?.reset();
+      this._resetTasks();
     }
     this._lastGameStatus = currentStatus;
 
@@ -603,7 +1283,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
             fontSize: '24px',
             fontStyle: 'bold',
             color: '#ffffff',
-            resolution: HUD_RES,
+            resolution: this._textResolution,
           })
           .setOrigin(0.5);
 
@@ -612,7 +1292,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
             fontFamily: HUD_FONT,
             fontSize: '15px',
             color: '#bbf7d0',
-            resolution: HUD_RES,
+            resolution: this._textResolution,
           })
           .setOrigin(0.5);
 
@@ -644,7 +1324,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
             fontSize: '20px',
             fontStyle: 'bold',
             color: '#cbd5e1',
-            resolution: HUD_RES,
+            resolution: this._textResolution,
           })
           .setOrigin(0.5);
 
@@ -669,7 +1349,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
           fontFamily: HUD_FONT,
           fontSize: '22px',
           color: '#94a3b8',
-          resolution: HUD_RES,
+          resolution: this._textResolution,
         })
         .setOrigin(0.5);
       startBtnContainer.add(waitingNotice);
@@ -709,7 +1389,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         fontSize: '48px',
         fontStyle: 'bold',
         color: '#ef4444',
-        resolution: HUD_RES,
+        resolution: this._textResolution,
       })
       .setOrigin(0.5);
     dialog.add(title);
@@ -725,7 +1405,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
           color: '#cbd5e1',
           align: 'center',
           lineSpacing: 10,
-          resolution: HUD_RES,
+          resolution: this._textResolution,
         },
       )
       .setOrigin(0.5);
@@ -747,7 +1427,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         fontSize: '30px',
         fontStyle: 'bold',
         color: '#ffffff',
-        resolution: HUD_RES,
+        resolution: this._textResolution,
       })
       .setOrigin(0.5);
 
@@ -776,7 +1456,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         fontSize: '30px',
         fontStyle: 'bold',
         color: '#ffffff',
-        resolution: HUD_RES,
+        resolution: this._textResolution,
       })
       .setOrigin(0.5);
 
@@ -823,7 +1503,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         fontSize: '20px',
         color: '#fef08a',
         fontStyle: 'bold',
-        resolution: HUD_RES,
+        resolution: this._textResolution,
       })
       .setOrigin(0.5);
 

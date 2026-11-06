@@ -36,9 +36,12 @@
     transform: rotate(360deg);
   }
 }
+/* AI assistance: written with Claude Code, prompted by Kush. The town fills the window, so the
+   game canvas (Phaser RESIZE mode) can follow the size of #map-container. */
 #app-container {
   display: flex;
   flex-direction: row;
+  height: 100vh;
 }
 
 #social-container li {
@@ -56,6 +59,12 @@
 }
 #map-container {
   flex-grow: 10;
+  min-width: 0;
+  height: 100%;
+  overflow: hidden;
+}
+#map-container canvas {
+  display: block;
 }
 
 .participant-wrapper {

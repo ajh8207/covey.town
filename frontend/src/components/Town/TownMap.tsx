@@ -42,6 +42,9 @@ const useStyles = makeStyles((theme: Theme) =>
   }),
 );
 
+/** How many world pixels tall the view is, whatever the size of the window (the original frame) */
+const VIEW_HEIGHT = 600;
+
 export default function TownMap(): JSX.Element {
   const coveyTownController = useTownController();
   const { isChatWindowOpen } = useChatContext();
@@ -55,11 +58,16 @@ export default function TownMap(): JSX.Element {
       render: { pixelArt: true, powerPreference: 'high-performance' },
       scale: {
         expandParent: false,
-        mode: Phaser.Scale.ScaleModes.WIDTH_CONTROLS_HEIGHT,
+        // AI assistance: written with Claude Code, prompted by Kush. The view is always
+        // VIEW_HEIGHT world pixels tall and as wide as the window's proportions need (see
+        // fitViewToContainer below), so the zoom stays as before, the canvas fills the window and
+        // the camera keeps the player centered.
+        mode: Phaser.Scale.ScaleModes.FIT,
+        autoCenter: Phaser.Scale.Center.CENTER_BOTH,
         autoRound: true,
       },
       width: 800,
-      height: 600,
+      height: VIEW_HEIGHT,
       fps: { target: 30 },
       physics: {
         default: 'arcade',
@@ -70,6 +78,34 @@ export default function TownMap(): JSX.Element {
     };
 
     const game = new Phaser.Game(config);
+
+    // Keeps the view VIEW_HEIGHT tall and as wide as the container's proportions need: the canvas
+    // then fills the container with no bars, and the extra width shows more of the map sideways.
+    const container = document.getElementById('map-container');
+    const fitViewToContainer = () => {
+      if (!container || container.clientWidth === 0 || container.clientHeight === 0) {
+        return;
+      }
+      // AI assistance: written with Claude Code, prompted by Kush. A scene can ask for a sharper
+      // view by storing a 'renderScale' in the game registry (the ship scene does): the view then
+      // has that many times more pixels but shows the same part of the world, because the scene
+      // zooms its camera by the same factor. Without the key the view is VIEW_HEIGHT pixels tall,
+      // as before.
+      const renderScale = (game.registry.get('renderScale') as number | undefined) ?? 1;
+      const height = Math.round(VIEW_HEIGHT * renderScale);
+      const width = Math.round((height * container.clientWidth) / container.clientHeight);
+      if (width !== game.scale.gameSize.width || height !== game.scale.gameSize.height) {
+        game.scale.setGameSize(width, height);
+      }
+    };
+    game.events.on('fitView', fitViewToContainer);
+    const resizeObserver =
+      typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fitViewToContainer);
+    if (container) {
+      resizeObserver?.observe(container);
+    }
+    fitViewToContainer();
+
     const newGameScene = new TownGameScene(coveyTownController);
     game.scene.add('coveyBoard', newGameScene, true);
     game.scene.add('impostorShip', ImpostorShipScene, false);
@@ -92,6 +128,8 @@ export default function TownMap(): JSX.Element {
       window.removeEventListener('wheel', preventZoom);
       coveyTownController.removeListener('pause', pauseListener);
       coveyTownController.removeListener('unPause', unPauseListener);
+      resizeObserver?.disconnect();
+      game.events.off('fitView', fitViewToContainer);
       game.destroy(true);
     };
   }, [coveyTownController]);

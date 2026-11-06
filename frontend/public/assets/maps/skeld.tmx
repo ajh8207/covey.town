@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="309" height="227" tilewidth="32" tileheight="32" infinite="0" nextlayerid="5" nextobjectid="121">
+<map version="1.10" tiledversion="1.12.2" orientation="orthogonal" renderorder="right-down" width="309" height="227" tilewidth="32" tileheight="32" infinite="0" nextlayerid="5" nextobjectid="845">
  <layer id="1" name="Tile Layer 1" width="309" height="227">
   <data encoding="csv">
 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
@@ -235,55 +235,1045 @@
   <image source="../ship/The_Skeld_map.jpg" width="8842" height="6174"/>
  </imagelayer>
  <objectgroup id="3" name="Collision">
-  <object id="1" name="Table 1" x="4593" y="1316">
-   <polygon points="0,0 54,1 79,-31 169,0 245,63 278,125 281,201 253,270 205,322 119,366 91,371 58,313 2,312 -31,377 -144,343 -220,275 -247,171 -234,108 -181,32 -88,-18 -17,-30"/>
+  <object id="150" name="Wall" x="4288" y="256">
+   <polygon points="0,0 -64,0 -64,576 0,576"/>
   </object>
-  <object id="2" name="Table 2" x="5487" y="1309">
-   <polygon points="0,0 54,1 79,-31 169,0 245,63 278,125 281,201 253,270 205,322 119,366 91,371 58,313 2,312 -31,377 -144,343 -220,275 -247,171 -234,108 -181,32 -88,-18 -17,-30"/>
+  <object id="151" name="Wall" x="4288" y="832">
+   <polygon points="0,0 0,64 320,64 320,0"/>
   </object>
-  <object id="5" name="Table 5" x="5494" y="2252">
-   <polygon points="0,0 54,1 79,-31 169,0 245,63 278,125 281,201 253,270 205,322 119,366 91,371 58,313 2,312 -31,377 -144,343 -220,275 -247,171 -234,108 -181,32 -88,-18 -17,-30"/>
+  <object id="152" name="Wall" x="4608" y="832">
+   <polygon points="0,0 -64,0 -64,64 0,64"/>
   </object>
-  <object id="6" name="Table 4" x="4586" y="2252">
-   <polygon points="0,0 54,1 79,-31 169,0 245,63 278,125 281,201 253,270 205,322 119,366 91,371 58,313 2,312 -31,377 -144,343 -220,275 -247,171 -234,108 -181,32 -88,-18 -17,-30"/>
+  <object id="153" name="Wall" x="4608" y="896">
+   <polygon points="0,0 0,-64 -160,-64 -160,0"/>
   </object>
-  <object id="7" name="Table 3" x="5050" y="1790">
-   <polygon points="0,0 54,1 79,-31 169,0 245,63 278,125 281,201 253,270 205,322 119,366 91,371 58,313 2,312 -31,377 -144,343 -220,275 -247,171 -234,108 -181,32 -88,-18 -17,-30"/>
+  <object id="154" name="Wall" x="4448" y="896">
+   <polygon points="0,0 -45.25,-45.25 -397.25,306.75 -352,352"/>
   </object>
-  <object id="16" name="ShipRight" x="4468" y="1038.67">
-   <polygon points="0,0 525.333,-5.33333 525.333,-172 384,-173.333 386.667,-514.667 521.333,-560 622.667,-561.333 756,-510.667 766.667,-176 620,-177.333 621.333,-6.66667 1130.67,0 1640,510.667 1642.67,798.667 1654.67,808 2168,808 2173.33,748 2198.67,680 2260,608 2270.67,590.667 2268,413.333 2462.67,416 2798.67,744 2645.33,746.667 2640,816 2625.33,878.667 2588,925.333 2598.67,1621.33 2998.67,1624 3000,1858.67 3488,1865.33 3500,1828 3570.67,1826.67 3577.33,1582.67 3905.33,1585.33 3938.67,1602.67 3921.33,1625.33 3946.67,1649.33 4014.67,1690.67 4030.67,1729.33 4069.33,1748 4092,1756 4124,1773.33 4078.67,1770.67 4062.67,1824 4088,1840 4100,1962.67 4069.33,1989.33 4069.33,2009.33 4089.33,2033.33 4088,2062.67 4121.33,2076 4202.67,2017.33 4204,2041.33 4014.67,2194.67 3996,2185.33 3990.67,2105.33 3956,2097.33 3894.67,2118.67 3897.33,2193.33 3898.67,2225.33 3936,2252 3912,2277.33 3577.33,2278.67 3573.33,2025.33 3497.33,2032 3480,2012 3464,2016 3461.33,2033.33 3077.33,2032 3056,2013.33 3038.67,2017.33 3034.67,2037.33 3005.33,2037.33 3001.33,2344 2644,2344 2629.33,2332 2610.67,2330.67 2601.33,2349.33 2577.33,2352 2573.33,2512 2578.67,2913.33 2606.67,2952 2852,2950.67 2856,2973.33 2592,2972 2586.67,3146.67 2625.33,3196 2656,3280 2654.67,3344 2628,3404 2588,3445.33 2585.33,3633.33 2468,3753.33 2330.67,3754.67 2325.33,3716 2088,3717.33 2089.33,3644 2125.33,3638.67 2132,3622.67 2354.67,3624 2352,3517.33 2250.67,3452 2189.33,3352 2028,3349.33 2012,3376 1824,3382.67 1818.67,3666.67 1920,3668 1925.33,3824 1882.67,3822.67 1886.67,3922.67 1834.67,3925.33 1836,4081.33 1876,4084 1750.67,4212 1737.33,4209.33 1729.33,4121.33 1701.33,4113.33 1688,4060 1552,4124 1546.67,4096 1481.33,4077.33 1462.67,3981.33 1410.67,3986.67 1386.67,4020 1404,4110.67 1361.33,4120 1346.67,4141.33 1302.67,4117.33 1278.67,4125.33 1282.67,4214.67 1226.67,4216 1076,4078.67 1133.33,4078.67 1133.33,3920 1082.67,3913.33 1082.67,3816 1069.33,3816 1040,3824 1034.67,3710.67 1297.33,3710.67 1320,3704 1478.67,3705.33 1512,3668 1554.67,3668 1550.67,3388 926.667,3389.33 922.667,4214.67 916,4616 3788,4129.33 4372,1673.33 3660,-78.6667 208,-778.667"/>
+  <object id="155" name="Wall" x="4096" y="1248">
+   <polygon points="0,0 -64,0 -64,416 0,416"/>
   </object>
-  <object id="17" name="ShipLeft" x="4466" y="1038">
-   <polygon points="0,0 -352,346 -362,802 -1912,806 -1924,558 -2434,566 -2460,580 -2538,578 -2656,654 -2514,668 -2492,694 -2090,730 -2088,1124 -2512,1134 -2538,1188 -2578,1222 -2742,1226 -2750,1338 -2408,1340 -2382,1384 -2390,1956 -2646,1974 -2664,1938 -2700,1944 -2706,1692 -2986,1690 -2988,1392 -3152,1390 -3208,1416 -3206,1458 -3360,1576 -3378,1640 -3276,1642 -3200,1694 -3190,1882 -3186,2002 -3110,2042 -3106,2108 -3126,2132 -3202,2126 -3192,2208 -3230,2232 -3308,2182 -3354,2182 -3366,2550 -3160,2688 -2994,2688 -2992,2382 -2706,2384 -2706,2144 -2394,2156 -2394,2764 -2408,2790 -2544,2796 -2542,2812 -2648,2810 -2656,2788 -2752,2792 -2748,2824 -2624,2834 -2578,2870 -2422,2896 -2082,2918 -2078,3314 -2506,3326 -2518,3376 -2588,3406 -2732,3416 -2544,3572 -1932,3578 -1928,3290 -1592,3282 -1530,3296 -1542,3796 -162,3796 -156,3846 218,4212 920,4224 960,4222 -210,4642 -3050,3710 -3632,2630 -3694,792 -2226,88"/>
+  <object id="156" name="Wall" x="4096" y="1664">
+   <polygon points="0,0 0,-64 -1504,-64 -1504,0"/>
   </object>
-  <object id="38" x="6104" y="2036">
-   <polygon points="0,0 362,-4 396,-44 628,-40 664,-14 700,4 702,262 730,296 722,618 546,630 510,596 200,622 116,700 46,692 -38,778 72,776 -20,878 -10,900 106,900 142,842 228,850 230,890 372,898 384,840 490,834 506,804 1136,802 1148,1172 720,1176 710,2090 636,2126 562,2210 -728,2212 -738,1738 -792,1714 -910,1718 -916,1458 -860,1450 -566,1464 -540,1448 -518,1462 -520,1930 206,1928 354,1780 360,1320 298,1262 240,1264 232,1314 -362,1338 -352,1270 -524,1274 -540,1296 -910,1298 -908,866 -462,870 -6,416"/>
+  <object id="157" name="Wall" x="2592" y="1664">
+   <polygon points="0,0 64,0 64,-224 0,-224"/>
   </object>
-  <object id="39" name="InteriorLeft" x="3708" y="2024">
-   <polygon points="0,0 402,2 406,436 844,880 1276,882 1288,1712 994,1726 988,1798 884,1838 606,2092 594,2632 -94,2644 -86,2330 172,2316 366,2132 352,1780 582,1564 574,1516 300,1522 -38,1498 -50,1460 -312,1466 -322,1716 126,1718 158,1762 148,1982 -290,1982 -290,2634 -554,2634 -560,2120 -1150,2132 -1180,1816 -1412,1808 -1422,1172 -1072,1172 -1056,1246 -1052,1390 -654,1392 -658,1244 -622,1240 -640,1166 -700,1158 -804,1104 -810,942 -794,922 -640,924 -628,720 -756,598 -844,610 -842,668 -880,692 -974,680 -1080,770 -1094,966 -1106,992 -1414,988 -1422,364 -1166,360 -1174,2 -240,10 -236,262 -278,278 -288,462 -478,486 -478,532 -282,552 -282,698 -476,728 -480,940 -340,1116 566,1120 576,1054 486,974 416,954 342,852 262,774 248,726 52,712 50,546 250,536 252,488 58,482 -16,256 -32,4"/>
+  <object id="158" name="Wall" x="2592" y="1440">
+   <polygon points="0,0 0,-64 -640,-64 -640,0"/>
   </object>
-  <object id="100" name="Chair" x="8525.33" y="3009.33">
-   <polygon points="0,0 -90.6667,-10.6667 -124,-118.667 -88,-173.333 -53.3333,-164 -44,-105.333 16,-98.6667"/>
+  <object id="159" name="Wall" x="1952" y="1440">
+   <polygon points="0,0 -45.25,-45.25 -205.25,114.75 -160,160"/>
   </object>
-  <object id="101" name="Chair" x="8410.67" y="2829.33">
-   <polygon points="0,0 -70.6667,-40 -78.6667,-142.667 -58.6667,-153.333 5.33333,-121.333 54.6667,-74.6667 53.3333,-48"/>
+  <object id="160" name="Wall" x="1792" y="1600">
+   <polygon points="0,0 -28.62,-57.24 -92.62,-25.24 -64,32"/>
   </object>
-  <object id="102" x="6842.67" y="1860">
-   <polygon points="0,0 -48,-34.6667 -61.3333,-133.333 -32,-140 18.6667,-94.6667 20,-113.333 88,-56"/>
+  <object id="161" name="Wall" x="1728" y="1632">
+   <polygon points="0,0 -64,0 -64,768 0,768"/>
   </object>
-  <object id="103" x="4640" y="4310.67">
-   <polygon points="0,0 -1.33333,-174.667 78.6667,-177.333 133.333,-208 158.667,-190.667 237.333,-260 304,-234.667 369.333,-237.333 350.667,-277.333 412,-337.333 490.667,-325.333 504,-270.667 502.667,-238.667 541.333,-234.667 538.667,130.667 557.333,184 550.667,240 517.333,253.333 477.333,246.667 480,337.333 386.667,344 386.667,386.667 308,470.667 173.333,420 172,341.333 126.667,340 122.667,240 12,245.333 -1.33333,128 -53.3333,168 -154.667,125.333 -146.667,29.3333 -86.6667,-32"/>
+  <object id="162" name="Wall" x="1728" y="2400">
+   <polygon points="0,0 0,64 320,64 320,0"/>
   </object>
-  <object id="120" name="AdminTable" x="5830.67" y="3568">
-   <polygon points="0,0 428,-2.66667 429.333,174.667 429.333,206.667 298.667,204 294.667,221.333 125.333,221.333 121.333,202.667 -8,206.667"/>
+  <object id="163" name="Wall" x="2048" y="2400">
+   <polygon points="0,0 -64,0 -64,448 0,448"/>
+  </object>
+  <object id="164" name="Wall" x="2048" y="2848">
+   <polygon points="0,0 0,-64 -224,-64 -224,0"/>
+  </object>
+  <object id="165" name="Wall" x="1824" y="2848">
+   <polygon points="0,0 64,0 64,-256 0,-256"/>
+  </object>
+  <object id="166" name="Wall" x="1824" y="2592">
+   <polygon points="0,0 0,-64 -288,-64 -288,0"/>
+  </object>
+  <object id="167" name="Wall" x="1536" y="2592">
+   <polygon points="0,0 64,0 64,-288 0,-288"/>
+  </object>
+  <object id="168" name="Wall" x="1536" y="2304">
+   <polygon points="0,0 0,-64 -192,-64 -192,0"/>
+  </object>
+  <object id="169" name="Wall" x="1344" y="2304">
+   <polygon points="0,0 -32.93,-54.88 -352.93,137.12 -320,192"/>
+  </object>
+  <object id="170" name="Wall" x="1024" y="2496">
+   <polygon points="0,0 -64,0 -64,1056 0,1056"/>
+  </object>
+  <object id="171" name="Wall" x="1024" y="3552">
+   <polygon points="0,0 -32.93,54.88 287.07,246.88 320,192"/>
+  </object>
+  <object id="172" name="Wall" x="1344" y="3744">
+   <polygon points="0,0 0,64 192,64 192,0"/>
+  </object>
+  <object id="173" name="Wall" x="1536" y="3744">
+   <polygon points="0,0 64,0 64,-288 0,-288"/>
+  </object>
+  <object id="174" name="Wall" x="1536" y="3456">
+   <polygon points="0,0 0,64 288,64 288,0"/>
+  </object>
+  <object id="175" name="Wall" x="1824" y="3456">
+   <polygon points="0,0 64,0 64,-256 0,-256"/>
+  </object>
+  <object id="176" name="Wall" x="1824" y="3200">
+   <polygon points="0,0 0,64 224,64 224,0"/>
+  </object>
+  <object id="177" name="Wall" x="2048" y="3200">
+   <polygon points="0,0 -64,0 -64,480 0,480"/>
+  </object>
+  <object id="178" name="Wall" x="2048" y="3680">
+   <polygon points="0,0 0,-64 -320,-64 -320,0"/>
+  </object>
+  <object id="179" name="Wall" x="1728" y="3680">
+   <polygon points="0,0 -64,0 -64,800 0,800"/>
+  </object>
+  <object id="180" name="Wall" x="1728" y="4480">
+   <polygon points="0,0 -45.25,45.25 -13.25,77.25 32,32"/>
+  </object>
+  <object id="181" name="Wall" x="1760" y="4512">
+   <polygon points="0,0 -35.5,53.25 156.5,181.25 192,128"/>
+  </object>
+  <object id="182" name="Wall" x="1952" y="4640">
+   <polygon points="0,0 0,64 640,64 640,0"/>
+  </object>
+  <object id="183" name="Wall" x="2592" y="4640">
+   <polygon points="0,0 64,0 64,-288 0,-288"/>
+  </object>
+  <object id="184" name="Wall" x="2592" y="4352">
+   <polygon points="0,0 0,64 320,64 320,0"/>
+  </object>
+  <object id="185" name="Wall" x="2912" y="4352">
+   <polygon points="0,0 -64,0 -64,512 0,512"/>
+  </object>
+  <object id="186" name="Wall" x="2912" y="4864">
+   <polygon points="0,0 0,64 1376,64 1376,0"/>
+  </object>
+  <object id="187" name="Wall" x="4288" y="4864">
+   <polygon points="0,0 -64,0 -64,32 0,32"/>
+  </object>
+  <object id="188" name="Wall" x="4288" y="4896">
+   <polygon points="0,0 -45.25,45.25 338.75,429.25 384,384"/>
+  </object>
+  <object id="189" name="Wall" x="4672" y="5280">
+   <polygon points="0,0 0,64 736,64 736,0"/>
+  </object>
+  <object id="190" name="Wall" x="5408" y="5280">
+   <polygon points="0,0 64,0 64,-832 0,-832"/>
+  </object>
+  <object id="191" name="Wall" x="5408" y="4448">
+   <polygon points="0,0 0,64 576,64 576,0"/>
+  </object>
+  <object id="192" name="Wall" x="5984" y="4448">
+   <polygon points="0,0 -64,0 -64,128 0,128"/>
+  </object>
+  <object id="193" name="Wall" x="5984" y="4576">
+   <polygon points="0,0 0,-64 -512,-64 -512,0"/>
+  </object>
+  <object id="194" name="Wall" x="5472" y="4576">
+   <polygon points="0,0 -64,0 -64,544 0,544"/>
+  </object>
+  <object id="195" name="Wall" x="5472" y="5120">
+   <polygon points="0,0 -40.97,49.17 151.03,209.17 192,160"/>
+  </object>
+  <object id="196" name="Wall" x="5664" y="5280">
+   <polygon points="0,0 0,64 544,64 544,0"/>
+  </object>
+  <object id="197" name="Wall" x="6208" y="5280">
+   <polygon points="0,0 40.97,49.17 232.97,-110.83 192,-160"/>
+  </object>
+  <object id="198" name="Wall" x="6400" y="5120">
+   <polygon points="0,0 64,0 64,-544 0,-544"/>
+  </object>
+  <object id="199" name="Wall" x="6400" y="4576">
+   <polygon points="0,0 0,-64 -128,-64 -128,0"/>
+  </object>
+  <object id="200" name="Wall" x="6272" y="4576">
+   <polygon points="0,0 64,0 64,-128 0,-128"/>
+  </object>
+  <object id="201" name="Wall" x="6272" y="4448">
+   <polygon points="0,0 0,64 192,64 192,0"/>
+  </object>
+  <object id="202" name="Wall" x="6464" y="4448">
+   <polygon points="0,0 -64,0 -64,384 0,384"/>
+  </object>
+  <object id="203" name="Wall" x="6464" y="4832">
+   <polygon points="0,0 0,64 448,64 448,0"/>
+  </object>
+  <object id="204" name="Wall" x="6912" y="4832">
+   <polygon points="0,0 45.25,45.25 429.25,-338.75 384,-384"/>
+  </object>
+  <object id="205" name="Wall" x="7296" y="4448">
+   <polygon points="0,0 64,0 64,-576 0,-576"/>
+  </object>
+  <object id="206" name="Wall" x="7296" y="3872">
+   <polygon points="0,0 0,-64 -224,-64 -224,0"/>
+  </object>
+  <object id="207" name="Wall" x="7072" y="3872">
+   <polygon points="0,0 64,0 64,-480 0,-480"/>
+  </object>
+  <object id="208" name="Wall" x="7072" y="3392">
+   <polygon points="0,0 0,64 416,64 416,0"/>
+  </object>
+  <object id="209" name="Wall" x="7488" y="3392">
+   <polygon points="0,0 64,0 64,-320 0,-320"/>
+  </object>
+  <object id="210" name="Wall" x="7488" y="3072">
+   <polygon points="0,0 0,64 512,64 512,0"/>
+  </object>
+  <object id="211" name="Wall" x="8000" y="3072">
+   <polygon points="0,0 -64,0 -64,256 0,256"/>
+  </object>
+  <object id="212" name="Wall" x="8000" y="3328">
+   <polygon points="0,0 0,64 352,64 352,0"/>
+  </object>
+  <object id="213" name="Wall" x="8352" y="3328">
+   <polygon points="0,0 45.25,45.25 173.25,-82.75 128,-128"/>
+  </object>
+  <object id="214" name="Wall" x="8480" y="3200">
+   <polygon points="0,0 35.5,53.25 131.5,-10.75 96,-64"/>
+  </object>
+  <object id="215" name="Wall" x="8576" y="3136">
+   <polygon points="0,0 45.25,45.25 77.25,13.25 32,-32"/>
+  </object>
+  <object id="216" name="Wall" x="8608" y="3104">
+   <polygon points="0,0 64,0 64,-384 0,-384"/>
+  </object>
+  <object id="217" name="Wall" x="8608" y="2720">
+   <polygon points="0,0 42.52,-47.83 -245.48,-303.83 -288,-256"/>
+  </object>
+  <object id="218" name="Wall" x="8320" y="2464">
+   <polygon points="0,0 0,-64 -320,-64 -320,0"/>
+  </object>
+  <object id="219" name="Wall" x="8000" y="2464">
+   <polygon points="0,0 -64,0 -64,256 0,256"/>
+  </object>
+  <object id="220" name="Wall" x="8000" y="2720">
+   <polygon points="0,0 0,-64 -512,-64 -512,0"/>
+  </object>
+  <object id="221" name="Wall" x="7488" y="2720">
+   <polygon points="0,0 64,0 64,-256 0,-256"/>
+  </object>
+  <object id="222" name="Wall" x="7488" y="2464">
+   <polygon points="0,0 0,-64 -416,-64 -416,0"/>
+  </object>
+  <object id="223" name="Wall" x="7072" y="2464">
+   <polygon points="0,0 64,0 64,-192 0,-192"/>
+  </object>
+  <object id="224" name="Wall" x="7072" y="2272">
+   <polygon points="0,0 0,64 224,64 224,0"/>
+  </object>
+  <object id="225" name="Wall" x="7296" y="2272">
+   <polygon points="0,0 64,0 64,-576 0,-576"/>
+  </object>
+  <object id="226" name="Wall" x="7296" y="1696">
+   <polygon points="0,0 45.25,-45.25 -338.75,-429.25 -384,-384"/>
+  </object>
+  <object id="227" name="Wall" x="6912" y="1312">
+   <polygon points="0,0 0,-64 -448,-64 -448,0"/>
+  </object>
+  <object id="228" name="Wall" x="6464" y="1312">
+   <polygon points="0,0 -64,0 -64,352 0,352"/>
+  </object>
+  <object id="229" name="Wall" x="6464" y="1664">
+   <polygon points="0,0 0,-64 -352,-64 -352,0"/>
+  </object>
+  <object id="230" name="Wall" x="6112" y="1664">
+   <polygon points="0,0 64,0 64,-256 0,-256"/>
+  </object>
+  <object id="231" name="Wall" x="6112" y="1408">
+   <polygon points="0,0 28.62,-57.24 -35.38,-89.24 -64,-32"/>
+  </object>
+  <object id="232" name="Wall" x="6048" y="1376">
+   <polygon points="0,0 46.79,-43.67 -401.21,-523.67 -448,-480"/>
+  </object>
+  <object id="233" name="Wall" x="5600" y="896">
+   <polygon points="0,0 0,-64 -800,-64 -800,0"/>
+  </object>
+  <object id="234" name="Wall" x="4800" y="896">
+   <polygon points="0,0 64,0 64,-64 0,-64"/>
+  </object>
+  <object id="235" name="Wall" x="4800" y="832">
+   <polygon points="0,0 0,64 320,64 320,0"/>
+  </object>
+  <object id="236" name="Wall" x="5120" y="832">
+   <polygon points="0,0 64,0 64,-576 0,-576"/>
+  </object>
+  <object id="237" name="Wall" x="5120" y="256">
+   <polygon points="0,0 45.25,-45.25 -114.75,-205.25 -160,-160"/>
+  </object>
+  <object id="238" name="Wall" x="4960" y="96">
+   <polygon points="0,0 0,-64 -512,-64 -512,0"/>
+  </object>
+  <object id="239" name="Wall" x="4448" y="96">
+   <polygon points="0,0 -45.25,-45.25 -205.25,114.75 -160,160"/>
+  </object>
+  <object id="240" name="Wall" x="5408" y="3616">
+   <polygon points="0,0 0,-64 -160,-64 -160,0"/>
+  </object>
+  <object id="241" name="Wall" x="5248" y="3616">
+   <polygon points="0,0 64,0 64,-96 0,-96"/>
+  </object>
+  <object id="242" name="Wall" x="5248" y="3520">
+   <polygon points="0,0 0,64 320,64 320,0"/>
+  </object>
+  <object id="243" name="Wall" x="5568" y="3520">
+   <polygon points="0,0 -64,0 -64,480 0,480"/>
+  </object>
+  <object id="244" name="Wall" x="5568" y="4000">
+   <polygon points="0,0 0,64 736,64 736,0"/>
+  </object>
+  <object id="245" name="Wall" x="6304" y="4000">
+   <polygon points="0,0 45.25,45.25 205.25,-114.75 160,-160"/>
+  </object>
+  <object id="246" name="Wall" x="6464" y="3840">
+   <polygon points="0,0 64,0 64,-672 0,-672"/>
+  </object>
+  <object id="247" name="Wall" x="6464" y="3168">
+   <polygon points="0,0 0,-64 -1216,-64 -1216,0"/>
+  </object>
+  <object id="248" name="Wall" x="5248" y="3168">
+   <polygon points="0,0 64,0 64,-224 0,-224"/>
+  </object>
+  <object id="249" name="Wall" x="5248" y="2944">
+   <polygon points="0,0 0,64 416,64 416,0"/>
+  </object>
+  <object id="250" name="Wall" x="5664" y="2944">
+   <polygon points="0,0 46.79,43.67 494.79,-436.33 448,-480"/>
+  </object>
+  <object id="251" name="Wall" x="6112" y="2464">
+   <polygon points="0,0 64,0 64,-416 0,-416"/>
+  </object>
+  <object id="252" name="Wall" x="6112" y="2048">
+   <polygon points="0,0 0,64 352,64 352,0"/>
+  </object>
+  <object id="253" name="Wall" x="6464" y="2048">
+   <polygon points="0,0 -64,0 -64,32 0,32"/>
+  </object>
+  <object id="254" name="Wall" x="6464" y="2080">
+   <polygon points="0,0 -45.25,45.25 146.75,237.25 192,192"/>
+  </object>
+  <object id="255" name="Wall" x="6656" y="2272">
+   <polygon points="0,0 0,64 96,64 96,0"/>
+  </object>
+  <object id="256" name="Wall" x="6752" y="2272">
+   <polygon points="0,0 -64,0 -64,192 0,192"/>
+  </object>
+  <object id="257" name="Wall" x="6752" y="2464">
+   <polygon points="0,0 0,-64 -160,-64 -160,0"/>
+  </object>
+  <object id="258" name="Wall" x="6592" y="2464">
+   <polygon points="0,0 64,0 64,-64 0,-64"/>
+  </object>
+  <object id="259" name="Wall" x="6592" y="2400">
+   <polygon points="0,0 0,-64 -352,-64 -352,0"/>
+  </object>
+  <object id="260" name="Wall" x="6240" y="2400">
+   <polygon points="0,0 -64,0 -64,64 0,64"/>
+  </object>
+  <object id="261" name="Wall" x="6240" y="2464">
+   <polygon points="0,0 -45.25,-45.25 -333.25,242.75 -288,288"/>
+  </object>
+  <object id="262" name="Wall" x="5952" y="2752">
+   <polygon points="0,0 -64,0 -64,288 0,288"/>
+  </object>
+  <object id="263" name="Wall" x="5952" y="3040">
+   <polygon points="0,0 0,64 640,64 640,0"/>
+  </object>
+  <object id="264" name="Wall" x="6592" y="3040">
+   <polygon points="0,0 64,0 64,-192 0,-192"/>
+  </object>
+  <object id="265" name="Wall" x="6592" y="2848">
+   <polygon points="0,0 0,64 608,64 608,0"/>
+  </object>
+  <object id="266" name="Wall" x="7200" y="2848">
+   <polygon points="0,0 -64,0 -64,192 0,192"/>
+  </object>
+  <object id="267" name="Wall" x="7200" y="3040">
+   <polygon points="0,0 0,-64 -448,-64 -448,0"/>
+  </object>
+  <object id="268" name="Wall" x="6752" y="3040">
+   <polygon points="0,0 -64,0 -64,832 0,832"/>
+  </object>
+  <object id="269" name="Wall" x="6752" y="3872">
+   <polygon points="0,0 0,-64 -96,-64 -96,0"/>
+  </object>
+  <object id="270" name="Wall" x="6656" y="3872">
+   <polygon points="0,0 -45.25,-45.25 -77.25,-13.25 -32,32"/>
+  </object>
+  <object id="271" name="Wall" x="6624" y="3904">
+   <polygon points="0,0 -39.98,-49.98 -199.98,78.02 -160,128"/>
+  </object>
+  <object id="272" name="Wall" x="6464" y="4032">
+   <polygon points="0,0 -64,0 -64,64 0,64"/>
+  </object>
+  <object id="273" name="Wall" x="6464" y="4096">
+   <polygon points="0,0 0,-64 -1056,-64 -1056,0"/>
+  </object>
+  <object id="274" name="Wall" x="5408" y="4096">
+   <polygon points="0,0 64,0 64,-480 0,-480"/>
+  </object>
+  <object id="275" name="Wall" x="3456" y="2144">
+   <polygon points="0,0 0,-64 -224,-64 -224,0"/>
+  </object>
+  <object id="276" name="Wall" x="3232" y="2144">
+   <polygon points="0,0 -64,0 -64,832 0,832"/>
+  </object>
+  <object id="277" name="Wall" x="3232" y="2976">
+   <polygon points="0,0 -53.25,35.5 74.75,227.5 128,192"/>
+  </object>
+  <object id="278" name="Wall" x="3360" y="3168">
+   <polygon points="0,0 0,64 960,64 960,0"/>
+  </object>
+  <object id="279" name="Wall" x="4320" y="3168">
+   <polygon points="0,0 64,0 64,-256 0,-256"/>
+  </object>
+  <object id="280" name="Wall" x="4320" y="2912">
+   <polygon points="0,0 28.62,-57.24 -35.38,-89.24 -64,-32"/>
+  </object>
+  <object id="281" name="Wall" x="4256" y="2880">
+   <polygon points="0,0 45.25,-45.25 -210.75,-301.25 -256,-256"/>
+  </object>
+  <object id="282" name="Wall" x="4000" y="2624">
+   <polygon points="0,0 64,0 64,-480 0,-480"/>
+  </object>
+  <object id="283" name="Wall" x="4000" y="2144">
+   <polygon points="0,0 0,-64 -256,-64 -256,0"/>
+  </object>
+  <object id="284" name="Wall" x="3744" y="2144">
+   <polygon points="0,0 64,0 64,-96 0,-96"/>
+  </object>
+  <object id="285" name="Wall" x="3744" y="2048">
+   <polygon points="0,0 0,64 352,64 352,0"/>
+  </object>
+  <object id="286" name="Wall" x="4096" y="2048">
+   <polygon points="0,0 -64,0 -64,416 0,416"/>
+  </object>
+  <object id="287" name="Wall" x="4096" y="2464">
+   <polygon points="0,0 -46.79,43.67 401.21,523.67 448,480"/>
+  </object>
+  <object id="288" name="Wall" x="4544" y="2944">
+   <polygon points="0,0 0,64 384,64 384,0"/>
+  </object>
+  <object id="289" name="Wall" x="4928" y="2944">
+   <polygon points="0,0 -64,0 -64,672 0,672"/>
+  </object>
+  <object id="290" name="Wall" x="4928" y="3616">
+   <polygon points="0,0 0,-64 -352,-64 -352,0"/>
+  </object>
+  <object id="291" name="Wall" x="4576" y="3616">
+   <polygon points="0,0 -45.25,-45.25 -269.25,178.75 -224,224"/>
+  </object>
+  <object id="292" name="Wall" x="4352" y="3840">
+   <polygon points="0,0 -28.62,-57.24 -92.62,-25.24 -64,32"/>
+  </object>
+  <object id="293" name="Wall" x="4288" y="3872">
+   <polygon points="0,0 -64,0 -64,640 0,640"/>
+  </object>
+  <object id="294" name="Wall" x="4288" y="4512">
+   <polygon points="0,0 0,-64 -640,-64 -640,0"/>
+  </object>
+  <object id="295" name="Wall" x="3648" y="4512">
+   <polygon points="0,0 64,0 64,-160 0,-160"/>
+  </object>
+  <object id="296" name="Wall" x="3648" y="4352">
+   <polygon points="0,0 0,64 256,64 256,0"/>
+  </object>
+  <object id="297" name="Wall" x="3904" y="4352">
+   <polygon points="0,0 40.97,49.17 232.97,-110.83 192,-160"/>
+  </object>
+  <object id="298" name="Wall" x="4096" y="4192">
+   <polygon points="0,0 64,0 64,-384 0,-384"/>
+  </object>
+  <object id="299" name="Wall" x="4096" y="3808">
+   <polygon points="0,0 41.65,48.59 265.65,-143.41 224,-192"/>
+  </object>
+  <object id="300" name="Wall" x="4320" y="3616">
+   <polygon points="0,0 64,0 64,-256 0,-256"/>
+  </object>
+  <object id="301" name="Wall" x="4320" y="3360">
+   <polygon points="0,0 0,-64 -928,-64 -928,0"/>
+  </object>
+  <object id="302" name="Wall" x="3392" y="3360">
+   <polygon points="0,0 -64,0 -64,1152 0,1152"/>
+  </object>
+  <object id="303" name="Wall" x="3392" y="4512">
+   <polygon points="0,0 0,-64 -192,-64 -192,0"/>
+  </object>
+  <object id="304" name="Wall" x="3200" y="4512">
+   <polygon points="0,0 64,0 64,-544 0,-544"/>
+  </object>
+  <object id="305" name="Wall" x="3200" y="3968">
+   <polygon points="0,0 0,-64 -608,-64 -608,0"/>
+  </object>
+  <object id="306" name="Wall" x="2592" y="3968">
+   <polygon points="0,0 64,0 64,-288 0,-288"/>
+  </object>
+  <object id="307" name="Wall" x="2592" y="3680">
+   <polygon points="0,0 0,-64 -256,-64 -256,0"/>
+  </object>
+  <object id="308" name="Wall" x="2336" y="3680">
+   <polygon points="0,0 64,0 64,-480 0,-480"/>
+  </object>
+  <object id="309" name="Wall" x="2336" y="3200">
+   <polygon points="0,0 0,64 288,64 288,0"/>
+  </object>
+  <object id="310" name="Wall" x="2624" y="3200">
+   <polygon points="0,0 -64,0 -64,224 0,224"/>
+  </object>
+  <object id="311" name="Wall" x="2624" y="3424">
+   <polygon points="0,0 0,64 480,64 480,0"/>
+  </object>
+  <object id="312" name="Wall" x="3104" y="3424">
+   <polygon points="0,0 64,0 64,-832 0,-832"/>
+  </object>
+  <object id="313" name="Wall" x="3104" y="2592">
+   <polygon points="0,0 45.25,-45.25 -82.75,-173.25 -128,-128"/>
+  </object>
+  <object id="314" name="Wall" x="2976" y="2464">
+   <polygon points="0,0 0,-64 -192,-64 -192,0"/>
+  </object>
+  <object id="315" name="Wall" x="2784" y="2464">
+   <polygon points="0,0 -49.98,-39.98 -177.98,120.02 -128,160"/>
+  </object>
+  <object id="316" name="Wall" x="2656" y="2624">
+   <polygon points="0,0 0,-64 -32,-64 -32,0"/>
+  </object>
+  <object id="317" name="Wall" x="2624" y="2624">
+   <polygon points="0,0 -64,0 -64,224 0,224"/>
+  </object>
+  <object id="318" name="Wall" x="2624" y="2848">
+   <polygon points="0,0 0,-64 -288,-64 -288,0"/>
+  </object>
+  <object id="319" name="Wall" x="2336" y="2848">
+   <polygon points="0,0 64,0 64,-448 0,-448"/>
+  </object>
+  <object id="320" name="Wall" x="2336" y="2400">
+   <polygon points="0,0 0,64 256,64 256,0"/>
+  </object>
+  <object id="321" name="Wall" x="2592" y="2400">
+   <polygon points="0,0 64,0 64,-352 0,-352"/>
+  </object>
+  <object id="322" name="Wall" x="2592" y="2048">
+   <polygon points="0,0 0,64 864,64 864,0"/>
+  </object>
+  <object id="323" name="Wall" x="3456" y="2048">
+   <polygon points="0,0 -64,0 -64,96 0,96"/>
+  </object>
+  <object id="760" name="Wall Face" x="1343" y="2305">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 -318,191 -318,319 0,128 193,128 193,0"/>
+  </object>
+  <object id="761" name="Wall Face" x="1793" y="1729">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 159,-160 799,-160 799,-288 159,-288 0,-128 -64,-97 -64,31"/>
+  </object>
+  <object id="762" name="Wall Face" x="1536" y="2593">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 288,128 288,0"/>
+  </object>
+  <object id="763" name="Wall Face" x="1824" y="2849">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 225,128 225,0"/>
+  </object>
+  <object id="764" name="Wall Face" x="1729" y="3681">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 320,128 320,0"/>
+  </object>
+  <object id="765" name="Wall Face" x="2336" y="3681">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 256,128 256,0"/>
+  </object>
+  <object id="766" name="Wall Face" x="2625" y="2625">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 32,128 159,-32 352,-32 479,95 479,-33 352,-160 159,-160 34,-2 32,0"/>
+  </object>
+  <object id="767" name="Wall Face" x="2336" y="2849">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 289,128 289,0"/>
+  </object>
+  <object id="768" name="Wall Face" x="2592" y="3969">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 608,128 608,0"/>
+  </object>
+  <object id="769" name="Wall Face" x="3200" y="4513">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 193,128 193,0"/>
+  </object>
+  <object id="770" name="Wall Face" x="2592" y="1665">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 1505,128 1505,0"/>
+  </object>
+  <object id="771" name="Wall Face" x="3233" y="2145">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 224,128 224,0"/>
+  </object>
+  <object id="772" name="Wall Face" x="3744" y="2145">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 256,128 256,0"/>
+  </object>
+  <object id="773" name="Wall Face" x="3393" y="3361">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 927,128 927,0"/>
+  </object>
+  <object id="774" name="Wall Face" x="4256" y="2881">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 -256,-256 -256,-128 0,128 64,159 64,31"/>
+  </object>
+  <object id="775" name="Wall Face" x="3648" y="4513">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 641,128 641,0"/>
+  </object>
+  <object id="776" name="Wall Face" x="4448" y="897">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 -351,351 -351,479 0,128 161,128 161,0"/>
+  </object>
+  <object id="777" name="Wall Face" x="4289" y="256">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 1,128 159,-31 672,-31 831,128 831,0 672,-159 159,-159"/>
+  </object>
+  <object id="778" name="Wall Face" x="4289" y="4000">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 64,-31 287,-255 640,-255 640,-383 287,-383 64,-159 0,-128"/>
+  </object>
+  <object id="779" name="Wall Face" x="4800" y="897">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 801,128 1241,601 1248,608 1312,639 1312,511 1248,480 801,0"/>
+  </object>
+  <object id="780" name="Wall Face" x="5248" y="3617">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 160,128 160,0"/>
+  </object>
+  <object id="781" name="Wall Face" x="6464" y="3297">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,-128 -1216,-128 -1216,0"/>
+  </object>
+  <object id="782" name="Wall Face" x="5473" y="4577">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 512,128 512,0"/>
+  </object>
+  <object id="783" name="Wall Face" x="5408" y="4097">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 1057,128 1057,63 1216,-63 1248,-96 1345,-96 1345,-224 1248,-224 1216,-191 1057,-65 1057,0"/>
+  </object>
+  <object id="784" name="Wall Face" x="5954" y="2751">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 -1,129 287,-158 287,-222 638,-222 638,-158 799,-158 799,-286 638,-286 638,-350 287,-350 287,-286"/>
+  </object>
+  <object id="785" name="Wall Face" x="6112" y="1665">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 353,128 353,0"/>
+  </object>
+  <object id="786" name="Wall Face" x="6272" y="4577">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 128,128 128,0"/>
+  </object>
+  <object id="787" name="Wall Face" x="6465" y="1313">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 448,128 831,511 831,383 448,0"/>
+  </object>
+  <object id="788" name="Wall Face" x="6753" y="3041">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 448,128 448,0"/>
+  </object>
+  <object id="789" name="Wall Face" x="7072" y="3873">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 224,128 224,0"/>
+  </object>
+  <object id="790" name="Wall Face" x="7072" y="2465">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 416,128 416,0"/>
+  </object>
+  <object id="791" name="Wall Face" x="8001" y="2465">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 320,128 607,383 607,255 320,0"/>
+  </object>
+  <object id="792" name="Wall Face" x="7488" y="2721">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 0,128 513,128 513,0"/>
+  </object>
+  <object id="793" name="Cafeteria Meeting Table" x="5184" y="1920">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 -6.54,49.69 -25.72,96 -56.24,135.76 -96,166.28 -142.31,185.46 -192,192 -241.69,185.46 -288,166.28 -327.76,135.76 -358.28,96 -377.46,49.69 -384,0 -377.46,-49.69 -358.28,-96 -327.76,-135.76 -288,-166.28 -241.69,-185.46 -192,-192 -142.31,-185.46 -96,-166.28 -56.24,-135.76 -25.72,-96 -6.54,-49.69"/>
+  </object>
+  <object id="794" name="Cafeteria Diner Table NW" x="4316" y="1409.58">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 4.23,-32.1 16.61,-62 36.32,-87.68 62,-107.39 91.91,-119.78 124,-124 156.09,-119.78 186,-107.39 211.68,-87.68 231.39,-62 243.77,-32.1 248,0 248,4 243.77,36.09 231.39,66 211.68,91.68 186,111.38 156.09,123.77 124,128 91.91,123.77 62,111.38 36.32,91.68 16.61,66 4.23,36.09 0,4"/>
+  </object>
+  <object id="795" name="Cafeteria Diner Table NW Stool 1" x="4526.45" y="1526.3">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.3,-9.84 5.09,-19 11.13,-26.87 19,-32.91 28.17,-36.71 38,-38 47.84,-36.71 57,-32.91 64.87,-26.87 70.91,-19 74.71,-9.84 76,0 76,9.15 74.71,18.99 70.91,28.15 64.87,36.02 57,42.06 47.84,45.86 38,47.15 28.17,45.86 19,42.06 11.13,36.02 5.09,28.15 1.3,18.99 0,9.15"/>
+  </object>
+  <object id="796" name="Cafeteria Diner Table NW Stool 4" x="4526.45" y="1277.39">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.3,-9.83 5.09,-19 11.13,-26.87 19,-32.9 28.17,-36.7 38,-38 47.84,-36.7 57,-32.9 64.87,-26.87 70.91,-19 74.71,-9.83 76,0 76,9.16 74.71,18.99 70.91,28.16 64.87,36.03 57,42.07 47.84,45.86 38,47.16 28.17,45.86 19,42.07 11.13,36.03 5.09,28.16 1.3,18.99 0,9.16"/>
+  </object>
+  <object id="797" name="Cafeteria Diner Table NE" x="5436" y="1399.58">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 4.23,-32.1 16.61,-62 36.32,-87.68 62,-107.39 91.91,-119.78 124,-124 156.09,-119.78 186,-107.39 211.68,-87.68 231.39,-62 243.77,-32.1 248,0 248,4 243.77,36.09 231.39,66 211.68,91.68 186,111.38 156.09,123.77 124,128 91.91,123.77 62,111.38 36.32,91.68 16.61,66 4.23,36.09 0,4"/>
+  </object>
+  <object id="798" name="Cafeteria Diner Table NE Stool 1" x="5646.45" y="1516.3">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.3,-9.84 5.09,-19 11.13,-26.87 19,-32.91 28.17,-36.71 38,-38 47.84,-36.71 57,-32.91 64.87,-26.87 70.91,-19 74.71,-9.84 76,0 76,9.15 74.71,18.99 70.91,28.15 64.87,36.02 57,42.06 47.84,45.86 38,47.15 28.17,45.86 19,42.06 11.13,36.02 5.09,28.15 1.3,18.99 0,9.15"/>
+  </object>
+  <object id="799" name="Cafeteria Diner Table NE Stool 2" x="5397.55" y="1516.3">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.29,-9.84 5.09,-19 11.13,-26.87 19,-32.91 28.16,-36.71 38,-38 47.83,-36.71 57,-32.91 64.87,-26.87 70.91,-19 74.7,-9.84 76,0 76,9.15 74.7,18.99 70.91,28.15 64.87,36.02 57,42.06 47.83,45.86 38,47.15 28.16,45.86 19,42.06 11.13,36.02 5.09,28.15 1.29,18.99 0,9.15"/>
+  </object>
+  <object id="800" name="Cafeteria Diner Table NE Stool 3" x="5397.55" y="1267.39">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.29,-9.83 5.09,-19 11.13,-26.87 19,-32.9 28.16,-36.7 38,-38 47.83,-36.7 57,-32.9 64.87,-26.87 70.91,-19 74.7,-9.83 76,0 76,9.16 74.7,18.99 70.91,28.16 64.87,36.03 57,42.07 47.83,45.86 38,47.16 28.16,45.86 19,42.07 11.13,36.03 5.09,28.16 1.29,18.99 0,9.16"/>
+  </object>
+  <object id="801" name="Cafeteria Diner Table SW" x="4289" y="2428.58">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 4.23,-32.1 16.61,-62 36.32,-87.68 62,-107.39 91.91,-119.78 124,-124 156.09,-119.78 186,-107.39 211.68,-87.68 231.39,-62 243.77,-32.1 248,0 248,4 243.77,36.09 231.39,66 211.68,91.68 186,111.38 156.09,123.77 124,128 91.91,123.77 62,111.38 36.32,91.68 16.61,66 4.23,36.09 0,4"/>
+  </object>
+  <object id="802" name="Cafeteria Diner Table SW Stool 4" x="4499.45" y="2296.39">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.3,-9.83 5.09,-19 11.13,-26.87 19,-32.9 28.17,-36.7 38,-38 47.84,-36.7 57,-32.9 64.87,-26.87 70.91,-19 74.71,-9.83 76,0 76,9.16 74.71,18.99 70.91,28.16 64.87,36.03 57,42.07 47.84,45.86 38,47.16 28.17,45.86 19,42.07 11.13,36.03 5.09,28.16 1.3,18.99 0,9.16"/>
+  </object>
+  <object id="803" name="Cafeteria Diner Table SE" x="5480" y="2460.58">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 4.23,-32.1 16.61,-62 36.32,-87.68 62,-107.39 91.91,-119.78 124,-124 156.09,-119.78 186,-107.39 211.68,-87.68 231.39,-62 243.77,-32.1 248,0 248,4 243.77,36.09 231.39,66 211.68,91.68 186,111.38 156.09,123.77 124,128 91.91,123.77 62,111.38 36.32,91.68 16.61,66 4.23,36.09 0,4"/>
+  </object>
+  <object id="804" name="Cafeteria Diner Table SE Stool 2" x="5441.55" y="2577.3">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.29,-9.84 5.09,-19 11.13,-26.87 19,-32.91 28.16,-36.71 38,-38 47.83,-36.71 57,-32.91 64.87,-26.87 70.91,-19 74.7,-9.84 76,0 76,9.15 74.7,18.99 70.91,28.15 64.87,36.02 57,42.06 47.83,45.86 38,47.15 28.16,45.86 19,42.06 11.13,36.02 5.09,28.15 1.29,18.99 0,9.15"/>
+  </object>
+  <object id="805" name="Cafeteria Diner Table SE Stool 3" x="5441.55" y="2328.39">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.29,-9.83 5.09,-19 11.13,-26.87 19,-32.9 28.16,-36.7 38,-38 47.83,-36.7 57,-32.9 64.87,-26.87 70.91,-19 74.7,-9.83 76,0 76,9.16 74.7,18.99 70.91,28.16 64.87,36.03 57,42.07 47.83,45.86 38,47.16 28.16,45.86 19,42.07 11.13,36.03 5.09,28.16 1.29,18.99 0,9.16"/>
+  </object>
+  <object id="806" name="Cafeteria Diner Table SE Stool 4" x="5690.45" y="2328.39">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.3,-9.83 5.09,-19 11.13,-26.87 19,-32.9 28.17,-36.7 38,-38 47.84,-36.7 57,-32.9 64.87,-26.87 70.91,-19 74.71,-9.83 76,0 76,9.16 74.71,18.99 70.91,28.16 64.87,36.03 57,42.07 47.84,45.86 38,47.16 28.17,45.86 19,42.07 11.13,36.03 5.09,28.16 1.3,18.99 0,9.16"/>
+  </object>
+  <object id="807" name="Weapons Turret Platform" x="6750" y="1749.39">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 5.11,-38.82 20.1,-75 43.93,-106.06 75,-129.9 111.18,-144.89 150,-150 188.82,-144.89 225,-129.9 256.07,-106.06 279.9,-75 294.89,-38.82 300,0 300,22.61 294.89,61.43 279.9,97.61 256.07,128.68 225,152.51 188.82,167.5 150,172.61 111.18,167.5 75,152.51 43.93,128.68 20.1,97.61 5.11,61.43 0,22.61"/>
+  </object>
+  <object id="808" name="Weapons Gunner Console" x="6840" y="1520.2346">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 120,0 120,121.77 0,121.77"/>
+  </object>
+  <object id="809" name="O2 O2 Tank A" x="6018" y="2822.11">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 1.77,-13.46 6.97,-26 15.23,-36.77 26,-45.03 38.54,-50.23 52,-52 65.46,-50.23 78,-45.03 88.77,-36.77 97.03,-26 102.23,-13.46 104,0 104,101.89 102.23,115.35 97.03,127.89 88.77,138.66 78,146.92 65.46,152.12 52,153.89 38.54,152.12 26,146.92 15.23,138.66 6.97,127.89 1.77,115.35 0,101.89"/>
+  </object>
+  <object id="810" name="O2 O2 Tank B" x="6133" y="2822.11">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 1.77,-13.46 6.97,-26 15.23,-36.77 26,-45.03 38.54,-50.23 52,-52 65.46,-50.23 78,-45.03 88.77,-36.77 97.03,-26 102.23,-13.46 104,0 104,101.89 102.23,115.35 97.03,127.89 88.77,138.66 78,146.92 65.46,152.12 52,153.89 38.54,152.12 26,146.92 15.23,138.66 6.97,127.89 1.77,115.35 0,101.89"/>
+  </object>
+  <object id="811" name="O2 Filter Planter" x="6290" y="2847.6667">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 260,0 260,124.33 0,124.33"/>
+  </object>
+  <object id="812" name="Navigation Pilot Seat A" x="8280" y="2891.15">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.36,-10.35 5.36,-20 11.72,-28.28 20,-34.64 29.65,-38.64 40,-40 50.35,-38.64 60,-34.64 68.28,-28.28 74.64,-20 78.64,-10.35 80,0 80,18.85 78.64,29.2 74.64,38.85 68.28,47.13 60,53.49 50.35,57.49 40,58.85 29.65,57.49 20,53.49 11.72,47.13 5.36,38.85 1.36,29.2 0,18.85"/>
+  </object>
+  <object id="813" name="Navigation Pilot Seat B" x="8280" y="2991.15">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.36,-10.35 5.36,-20 11.72,-28.28 20,-34.64 29.65,-38.64 40,-40 50.35,-38.64 60,-34.64 68.28,-28.28 74.64,-20 78.64,-10.35 80,0 80,18.85 78.64,29.2 74.64,38.85 68.28,47.13 60,53.49 50.35,57.49 40,58.85 29.65,57.49 20,53.49 11.72,47.13 5.36,38.85 1.36,29.2 0,18.85"/>
+  </object>
+  <object id="814" name="Shields Shield Emitter" x="6990" y="4266.9">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 4.09,-31.05 16.08,-60 35.15,-84.85 60,-103.92 88.94,-115.91 120,-120 151.06,-115.91 180,-103.92 204.85,-84.85 223.92,-60 235.91,-31.05 240,0 240,5.1 235.91,36.16 223.92,65.1 204.85,89.95 180,109.02 151.06,121.01 120,125.1 88.94,121.01 60,109.02 35.15,89.95 16.08,65.1 4.09,36.16 0,5.1"/>
+  </object>
+  <object id="815" name="Shields Shield Panel" x="6520" y="4521.4658">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 60,0 60,150.53 0,150.53"/>
+  </object>
+  <object id="816" name="Communications Radio Desk" x="5520" y="4569.3399">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 360,0 360,252.66 0,252.66"/>
+  </object>
+  <object id="817" name="Communications Comms Console" x="5600" y="4632">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 120,0 120,190 0,190"/>
+  </object>
+  <object id="818" name="Communications Satellite Rack" x="6200" y="4813.362">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 120,0 120,228.64 0,228.64"/>
+  </object>
+  <object id="819" name="Storage Crate Stack" x="4620" y="4111.674">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 400,0 400,400.33 0,400.33"/>
+  </object>
+  <object id="820" name="Storage Barrels" x="5180" y="4597.2509">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 150,0 150,144.75 0,144.75"/>
+  </object>
+  <object id="821" name="Storage Fuel Cans" x="4660" y="4594.8574">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 110,0 110,87.14 0,87.14"/>
+  </object>
+  <object id="822" name="Admin Map Table" x="5780" y="3404.0233">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 380,0 380,287.98 0,287.98"/>
+  </object>
+  <object id="823" name="Admin Card Reader" x="6230" y="3593.6554">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 50,0 50,68.34 0,68.34"/>
+  </object>
+  <object id="824" name="Electrical Transformer Bank" x="3930" y="3729.6784">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 130,0 130,372.32 0,372.32"/>
+  </object>
+  <object id="825" name="Electrical Generator" x="3700" y="4068.9245">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 210,0 210,143.08 0,143.08"/>
+  </object>
+  <object id="826" name="Electrical Distributor" x="3690" y="3729.18">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 2.39,-18.12 9.38,-35 20.5,-49.5 35,-60.62 51.88,-67.62 70,-70 88.12,-67.62 105,-60.62 119.5,-49.5 130.62,-35 137.61,-18.12 140,0 140,4 137.61,22.11 130.62,39 119.5,53.49 105,64.62 88.12,71.61 70,74 51.88,71.61 35,64.62 20.5,53.49 9.38,39 2.39,22.11 0,4"/>
+  </object>
+  <object id="827" name="Electrical Light Breakers" x="3420" y="3835.1497">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 60,0 60,146.85 0,146.85"/>
+  </object>
+  <object id="828" name="UpperEngine Engine Block" x="1800" y="1664.0397">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 260,0 260,387.96 0,387.96"/>
+  </object>
+  <object id="829" name="UpperEngine Output Aligner" x="2120" y="1734.0257">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 90,0 90,87.97 0,87.97"/>
+  </object>
+  <object id="830" name="LowerEngine Engine Block" x="1760" y="3787.9687">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 270,0 270,484.03 0,484.03"/>
+  </object>
+  <object id="831" name="LowerEngine Output Aligner" x="2080" y="4394.0257">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 90,0 90,87.97 0,87.97"/>
+  </object>
+  <object id="832" name="Reactor Reactor Core" x="1090" y="2918.51">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 5.45,-41.42 21.44,-80 46.86,-113.14 80,-138.57 118.59,-154.55 160,-160 201.41,-154.55 240,-138.57 273.14,-113.14 298.56,-80 314.55,-41.42 320,0 320,4 314.55,45.41 298.56,84 273.14,117.13 240,142.56 201.41,158.54 160,164 118.59,158.54 80,142.56 46.86,117.13 21.44,84 5.45,45.41 0,4"/>
+  </object>
+  <object id="833" name="Reactor Start Panel" x="1260" y="3066.3121">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 80,0 80,58.69 0,58.69"/>
+  </object>
+  <object id="834" name="Reactor Hand Scanner A" x="1080" y="3410.7065">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 60,0 60,71.29 0,71.29"/>
+  </object>
+  <object id="835" name="Reactor Hand Scanner B" x="1440" y="3380.7065">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 60,0 60,71.29 0,71.29"/>
+  </object>
+  <object id="836" name="MedBay Bed A" x="3260" y="2392.4282">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 180,0 180,129.57 0,129.57"/>
+  </object>
+  <object id="837" name="MedBay Bed B" x="3260" y="2612.4282">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 180,0 180,129.57 0,129.57"/>
+  </object>
+  <object id="838" name="MedBay Sample Station" x="3770" y="2399.213">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 200,0 200,112.79 0,112.79"/>
+  </object>
+  <object id="839" name="Security Monitor Desk" x="2740" y="2625.439">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 210,0 210,126.56 0,126.56"/>
+  </object>
+  <object id="840" name="Security Desk Chair" x="2805" y="2801.15">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 1.36,-10.35 5.36,-20 11.72,-28.28 20,-34.64 29.65,-38.64 40,-40 50.35,-38.64 60,-34.64 68.28,-28.28 74.64,-20 78.64,-10.35 80,0 80,18.85 78.64,29.2 74.64,38.85 68.28,47.13 60,53.49 50.35,57.49 40,58.85 29.65,57.49 20,53.49 11.72,47.13 5.36,38.85 1.36,29.2 0,18.85"/>
+  </object>
+  <object id="841" name="Lobby Lockers West" x="4320" y="348.1898">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 80,0 80,373.81 0,373.81"/>
+  </object>
+  <object id="842" name="Lobby Lockers East" x="5020" y="348.1898">
+   <properties>
+    <property name="blocksVision" type="bool" value="true"/>
+   </properties>
+   <polygon points="0,0 80,0 80,373.81 0,373.81"/>
+  </object>
+  <object id="843" name="Lobby Bench West" x="4440" y="500.3288">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 160,0 160,91.67 0,91.67"/>
+  </object>
+  <object id="844" name="Lobby Bench East" x="4800" y="500.3288">
+   <properties>
+    <property name="blocksVision" type="bool" value="false"/>
+   </properties>
+   <polygon points="0,0 160,0 160,91.67 0,91.67"/>
   </object>
  </objectgroup>
- <objectgroup id="4" name="Object Layer 2" visible="0">
-  <object id="40" name="Door" type="Door" x="4997.33" y="1030.67">
-   <polygon points="0,0 -1.33333,-73.3333 85.3333,-70.6667 84,-12 80,-4"/>
+ <objectgroup id="4" name="Objects" visible="0">
+  <object id="40" name="Door" type="Door" x="4677.33" y="1030.67">
+   <polygon points="0,0 -1.3333,-73.3333 85.3333,-70.6667 84,-12 80,-4"/>
   </object>
-  <object id="41" name="UnlockManifolds" type="TaskStation" x="1221.33" y="2529.33">
-   <polygon points="0,0 -93.3333,61.3333 -104,-97.3333 -1.33333,-125.333 2.66667,-13.3333"/>
+  <object id="41" name="UnlockManifolds" type="TaskStation" x="1325.17" y="2510.44">
+   <polygon points="-2,168 -282.491,180.228 -269.852,-212.438 -33.1692,-207.801"/>
   </object>
   <object id="42" name="FixWiring1" type="TaskStation" x="2454.67" y="2950.67">
    <polygon points="65,74 -77.3333,62.6667 -98.3333,-60.3333 21.6667,-71.6667"/>
@@ -292,157 +1282,211 @@
    <polygon points="33.3333,81.3333 -94.6667,86.6667 -97.3333,-68 21.3333,-69.3333"/>
   </object>
   <object id="44" name="FixWiring3" type="TaskStation" x="4951" y="3767.67">
-   <polygon points="0,0 -128,-3.95833 -125.49,-126.667 -7.52941,-118.75"/>
+   <polygon points="0,0 -128,-3.9583 -125.49,-126.667 -7.5294,-118.75"/>
   </object>
   <object id="45" name="FixWiring4" type="TaskStation" x="5509" y="3282">
    <polygon points="22.6667,53.3333 -104.333,56.3333 -101,-62.3333 40.3333,-70"/>
   </object>
   <object id="46" name="FixWiring5" type="TaskStation" x="7921" y="2938">
-   <polygon points="0,0 -158,-4.78049 -150.818,-196 -2.39394,-191.22"/>
+   <polygon points="0,0 -158,-4.7805 -150.818,-196 -2.3939,-191.22"/>
   </object>
-  <object id="47" name="FixWiring6" type="TaskStation" x="4372.67" y="1209.11">
+  <object id="47" name="FixWiring6" type="TaskStation" x="4567.67" y="1426.11">
    <polygon points="0,0 -159.93,72.8873 -176.333,-49.5634 -12.3023,-134.113"/>
   </object>
-  <object id="48" name="SpawnSeat1" type="SpawnSeat" x="4876" y="654.667">
+  <object id="48" name="SpawnSeat1" type="SpawnSeat" x="4639" y="574.667">
    <polygon points="0,0 110.667,-36 98.6667,-78.6667 -13.3333,-41.3333"/>
   </object>
-  <object id="49" name="Cafeteria" type="ShipRoom" x="4478.79" y="1043.39">
-   <polygon points="-27.2727,-136.364 1115.15,-151.515 1648.48,384.848 1636.36,1390.91 1172.73,1857.58 81.8182,1860.61 -369.697,1427.27 -384.848,200"/>
+  <object id="49" name="Cafeteria" type="ShipRoom" x="4096" y="1248">
+   <polygon points="0,0 0,1216 448,1696 1568,1696 2016,1216 2016,160 1952,128 1504,-352 352,-352"/>
   </object>
-  <object id="50" name="CafeToUpperEngineHallway" type="ShipRoom" x="4100" y="1839.39">
-   <polygon points="-9.09091,-145.455 -1545.45,-157.576 -1557.58,181.818 -627.273,200 -627.059,386.884 -422.26,369.411 -414.857,194.63 3.0303,187.879"/>
+  <object id="50" name="CafeToUpperEngineHallway" type="ShipRoom" x="2560" y="2048">
+   <polygon points="0,0 896,0 896,128 1184,128 1184,0 1568,0 1568,-384 0,-384"/>
   </object>
-  <object id="51" name="UpperToLowerEngineHallway" type="ShipRoom" x="2073.7" y="2423.89">
-   <polygon points="0,0 -10.0639,1342.46 238.179,1357.93 234.824,-18.5593"/>
+  <object id="51" name="UpperToLowerEngineHallway" type="ShipRoom" x="2048" y="2848">
+   <polygon points="0,0 -256,0 -256,352 0,352 0,864 288,864 288,352 608,352 608,0 288,0 288,-448 0,-448"/>
   </object>
-  <object id="52" name="Security" type="ShipRoom" x="2307.12" y="2988.88">
-   <polygon points="-1.33333,-141.333 288.121,-167.636 306.061,-233.333 303.03,-378.788 469.697,-536.364 651.515,-518.182 769.697,-393.939 784.848,448.485 296.97,445.455 293.939,224.242 -3.0303,215.152"/>
+  <object id="52" name="Security" type="ShipRoom" x="2624" y="3424">
+   <polygon points="0,0 480,0 480,-832 352,-960 160,-960 32,-800 0,-800"/>
   </object>
-  <object id="53" name="Reactor" type="ShipRoom" x="2054.55" y="3206.06">
-   <polygon points="0,0 -281.818,-12.1212 -272.727,236.364 -560.606,227.273 -557.576,524.242 -754.545,533.333 -1093.94,330.303 -1103.03,-748.485 -772.727,-954.545 -557.576,-942.424 -548.485,-657.576 -263.636,-642.424 -271.03,-369.091 -9.69697,-380.606"/>
+  <object id="53" name="Reactor" type="ShipRoom" x="1024" y="2496">
+   <polygon points="0,0 0,1056 320,1248 512,1248 512,960 800,960 800,96 512,96 512,-192 320,-192"/>
   </object>
-  <object id="54" name="LowerEngineToStorageHallway" type="ShipRoom" x="2560.61" y="4145.45">
-   <polygon points="0,-172.727 627.273,-169.697 618.182,354.545 834.784,338.899 835.031,443.525 1075.7,449.384 1069.81,335.08 1721.21,345.455 1730.3,693.939 378.788,687.879 369.697,190.909 -12.1212,181.818"/>
+  <object id="54" name="LowerEngineToStorageHallway" type="ShipRoom" x="2560" y="4352">
+   <polygon points="0,0 352,0 352,512 1760,512 1760,160 1088,160 1088,0 832,0 832,160 640,160 640,-384 0,-384"/>
   </object>
-  <object id="56" name="Storage" type="ShipRoom" x="4311.03" y="4649.45">
-   <polygon points="0,0 -15.1515,-778.788 266.667,-1063.64 663.636,-1063.64 657.576,-927.273 927.273,-912.121 924.242,-1075.76 1103.03,-1069.7 1106.06,636.364 369.697,633.333 -21.2121,257.576"/>
+  <object id="56" name="Storage" type="ShipRoom" x="4288" y="4896">
+   <polygon points="0,0 384,384 1120,384 1120,-1280 288,-1280 64,-1056 0,-1024"/>
   </object>
-  <object id="57" name="Electrical" type="ShipRoom" x="3630.27" y="4647.09">
-   <polygon points="-6.06061,-45.4545 3.0303,-300 266.667,-296.97 457.576,-472.727 445.455,-845.455 678.788,-1069.7 678.788,-1309.09 -245.455,-1296.97 -260.606,-918.182 -255.879,-872.727 -267.03,-696.97 -251.515,-675.758 -224.242,-54.5455"/>
+  <object id="57" name="Electrical" type="ShipRoom" x="3392" y="4352">
+   <polygon points="0,0 512,0 704,-160 704,-544 928,-736 928,-992 0,-992"/>
   </object>
-  <object id="59" name="StorageToShieldsHallway" type="ShipRoom" x="5436.36" y="4243.42">
-   <polygon points="-18.1818,-178.788 1021.21,-172.727 1045.45,187.879 835.876,193.211 827.23,333.289 648.395,327.488 612.058,189.019 -15.1515,172.727"/>
+  <object id="59" name="StorageToShieldsHallway" type="ShipRoom" x="5376" y="4448">
+   <polygon points="0,0 608,0 608,160 896,160 896,0 1120,0 1120,-352 0,-352"/>
   </object>
-  <object id="61" name="CafeteriaToStorageHallway" type="ShipRoom" x="4990.91" y="2960.61">
-   <polygon points="0,0 -12.1212,763.636 227.273,760.606 221.212,521.212 433.333,527.273 427.273,345.455 434.907,178.783 229.091,176.515 215.152,-48.4848 -21.2121,-39.3939"/>
+  <object id="61" name="CafeteriaToStorageHallway" type="ShipRoom" x="4928" y="3648">
+   <polygon points="0,0 320,0 320,-128 672,-128 672,-480 320,-480 320,-736 0,-736"/>
   </object>
-  <object id="62" name="Admin" type="ShipRoom" x="5427.24" y="3305.03">
-   <polygon points="0,0 0,-187.879 1078.79,-160.606 1084.85,530.303 909.091,678.788 130.303,663.636 142.424,221.212 -9.09091,215.152"/>
+  <object id="62" name="Admin" type="ShipRoom" x="5568" y="4000">
+   <polygon points="0,0 736,0 896,-160 896,-832 0,-832"/>
   </object>
-  <object id="64" name="Communications" type="ShipRoom" x="6012.12" y="4481.82">
-   <polygon points="0,0 -18.1818,78.7879 -524.242,69.697 -533.333,596.97 -339.394,787.879 215.152,793.939 412.121,606.061 412.121,63.6364 284.848,69.697 -3.0303,69.697"/>
+  <object id="64" name="Communications" type="ShipRoom" x="5472" y="5120">
+   <polygon points="0,0 192,160 736,160 928,0 928,-544 0,-544"/>
   </object>
-  <object id="66" name="Shields" type="ShipRoom" x="6457.58" y="4215.15">
-   <polygon points="0,0 36.3636,-196.97 218.182,-381.818 333.333,-378.788 336.364,-278.788 615.152,-278.788 612.121,-381.818 903.03,-363.636 893.939,184.848 500,581.818 54.5455,587.879 12.1212,203.03"/>
+  <object id="66" name="Shields" type="ShipRoom" x="6464" y="4832">
+   <polygon points="0,0 448,0 832,-384 832,-960 192,-960 160,-928 0,-800"/>
   </object>
-  <object id="68" name="ShieldsToWeaponsHallway" type="ShipRoom" x="7077.73" y="3942.33">
-   <polygon points="0,0 6.06061,-560.606 427.273,-548.485 442.424,-827.273 875.758,-848.485 878.788,-1027.27 881.818,-1221.21 460.606,-1212.12 457.576,-1472.73 15.1515,-1466.67 18.1818,-1642.42 -290.909,-1636.36 -266.667,-1487.88 -403.03,-1478.79 -400,-1093.94 157.576,-1075.76 142.424,-918.182 -300,-906.061 -287.879,-12.1212"/>
+  <object id="68" name="ShieldsToWeaponsHallway" type="ShipRoom" x="6752" y="2464">
+   <polygon points="0,0 -160,0 -160,384 448,384 448,576 0,576 0,1408 320,1408 320,928 736,928 736,608 1248,608 1248,256 736,256 736,0 320,0 320,-224 0,-224"/>
   </object>
-  <object id="69" name="O2" type="ShipRoom" x="6649.08" y="2390.91">
-   <polygon points="0,0 -401.076,-6.06061 -413.808,90.9091 -706.657,363.636 -703.474,648.485 22.282,651.515"/>
+  <object id="69" name="O2" type="ShipRoom" x="5952" y="3040">
+   <polygon points="0,0 640,0 640,-640 288,-640 288,-576 256,-544 0,-288"/>
   </object>
-  <object id="70" name="Navigation" type="ShipRoom" x="7961.61" y="2723.12">
-   <polygon points="0,0 48.4848,0 57.5758,-254.545 406.061,-242.424 721.212,3.0303 733.333,366.667 409.091,630.303 54.5455,615.152 57.5758,369.697 -15.1515,372.727"/>
+  <object id="70" name="Navigation" type="ShipRoom" x="8000" y="3328">
+   <polygon points="0,0 352,0 480,-128 576,-192 608,-224 608,-608 320,-864 0,-864"/>
   </object>
-  <object id="71" name="CafeteriaToWeaponsHallway" type="ShipRoom" x="6127.27" y="2054.55">
-   <polygon points="0,0 348.485,-12.1212 348.485,-400 0,-406.061"/>
+  <object id="71" name="CafeteriaToWeaponsHallway" type="ShipRoom" x="6080" y="2048">
+   <polygon points="0,0 416,0 416,-384 0,-384"/>
   </object>
-  <object id="72" name="Weapons" type="ShipRoom" x="6503.03" y="1309.09">
-   <polygon points="0,0 442.424,0 848.485,384.848 851.515,957.576 181.818,963.636 -27.2727,751.515"/>
+  <object id="72" name="Weapons" type="ShipRoom" x="6464" y="2080">
+   <polygon points="0,0 192,192 832,192 832,-384 800,-416 448,-768 0,-768"/>
   </object>
-  <object id="73" name="LowerEngine" type="ShipRoom" x="2345.45" y="3654.55">
-   <polygon points="0,0 230.303,12.1212 224.242,972.727 -418.182,984.848 -660.606,796.97 -669.697,-6.06061 -287.879,-3.0303 -296.97,112.121 -39.3939,103.03"/>
+  <object id="73" name="LowerEngine" type="ShipRoom" x="1728" y="4480">
+   <polygon points="0,0 32,32 224,160 864,160 864,-800 0,-800"/>
   </object>
-  <object id="74" name="UpperEngine" type="ShipRoom" x="1707.15" y="2405.82">
-   <polygon points="-26.6667,5.33333 860.485,1.45455 860.606,-978.788 190.909,-969.697 -27.2727,-803.03"/>
+  <object id="74" name="UpperEngine" type="ShipRoom" x="1728" y="2400">
+   <polygon points="0,0 864,0 864,-960 224,-960 64,-800 0,-768"/>
   </object>
-  <object id="75" name="Lobby" type="ShipRoom" x="4836.36" y="521.212">
-   <polygon points="0,0 124.242,-72.7273 387.879,-51.5152 421.212,-15.1515 418.182,339.394 -15.1515,348.485"/>
+  <object id="75" name="Lobby" type="ShipRoom" x="5120" y="832">
+   <polygon points="0,0 0,-576 -160,-736 -672,-736 -832,-576 -832,0 -512,0 -512,384 -320,384 -320,0"/>
   </object>
-  <object id="76" name="MedBay" type="ShipRoom" x="3427.27" y="2148.48">
-   <polygon points="0,0 -221.212,12.1212 -221.212,824.242 -66.6667,1018.18 887.879,1024.24 881.818,754.545 557.576,454.545 554.545,0 278.788,-6.06061 260.606,103.03 15.1515,78.7879"/>
+  <object id="76" name="MedBay" type="ShipRoom" x="3232" y="2976">
+   <polygon points="0,0 128,192 1088,192 1088,-64 1024,-96 768,-352 768,-832 0,-832"/>
   </object>
-  <object id="82" name="MeetingSeat1" type="MeetingSeat" x="5197.33" y="1789.33">
+  <object id="82" name="MeetingSeat1" type="MeetingSeat" x="5085" y="1635">
    <point/>
   </object>
-  <object id="90" name="MeetingSeat2" type="MeetingSeat" x="5306.67" y="1866.67">
+  <object id="90" name="MeetingSeat2" type="MeetingSeat" x="5235" y="1744">
    <point/>
   </object>
-  <object id="91" name="MeetingSeat3" type="MeetingSeat" x="5329.33" y="2037.33">
+  <object id="91" name="MeetingSeat3" type="MeetingSeat" x="5292" y="1920">
    <point/>
   </object>
-  <object id="92" name="MeetingSeat4" type="MeetingSeat" x="5270.67" y="2108">
+  <object id="92" name="MeetingSeat4" type="MeetingSeat" x="5235" y="2096">
    <point/>
   </object>
-  <object id="93" name="MeetingSeat5" type="MeetingSeat" x="5188" y="2153.33">
+  <object id="93" name="MeetingSeat5" type="MeetingSeat" x="5085" y="2205">
    <point/>
   </object>
-  <object id="94" name="MeetingSeat6" type="MeetingSeat" x="4957.33" y="2156">
+  <object id="94" name="MeetingSeat6" type="MeetingSeat" x="4899" y="2205">
    <point/>
   </object>
-  <object id="95" name="MeetingSeat7" type="MeetingSeat" x="4864" y="2100">
+  <object id="95" name="MeetingSeat7" type="MeetingSeat" x="4749" y="2096">
    <point/>
   </object>
-  <object id="96" name="MeetingSeat8" type="MeetingSeat" x="4816" y="2024">
+  <object id="96" name="MeetingSeat8" type="MeetingSeat" x="4692" y="1920">
    <point/>
   </object>
-  <object id="97" name="MeetingSeat9" type="MeetingSeat" x="4826.67" y="1857.33">
+  <object id="97" name="MeetingSeat9" type="MeetingSeat" x="4749" y="1744">
    <point/>
   </object>
-  <object id="98" name="MeetingSeat10" type="MeetingSeat" x="4929.33" y="1781.33">
+  <object id="98" name="MeetingSeat10" type="MeetingSeat" x="4899" y="1635">
    <point/>
   </object>
   <object id="99" name="EmergencyButton" type="ShipRoom" x="4768" y="1834.67">
-   <polygon points="0,0 213.333,-126.667 402.667,-129.333 590.667,-1.33333 608,190.667 508,344 242.667,381.333 16,265.333"/>
+   <polygon points="0,0 213.333,-126.667 402.667,-129.333 590.667,-1.3333 608,190.667 508,344 242.667,381.333 16,265.333"/>
   </object>
   <object id="105" name="Fuel" type="TaskStation" x="4741.33" y="4658.67">
    <polygon points="28,45.3333 -84,41.3333 -100,-108 37.3333,-120"/>
   </object>
-  <object id="106" name="Leaves" type="TaskStation" x="5325.33" y="5052">
+  <object id="106" name="Leaves" type="TaskStation" x="5250.33" y="5052">
    <polygon points="0,0 81.3333,21.3333 85.3333,80 41.3333,122.667"/>
   </object>
   <object id="107" name="SabotageLights" type="TaskStation" x="3553.4" y="4062.33">
-   <polygon points="0,0 -164.737,-20.2636 -164.737,-247.667 9.59633,-238.661 -3.19878,-20.2636"/>
+   <polygon points="0,0 -164.737,-20.2636 -164.737,-247.667 9.5963,-238.661 -3.1988,-20.2636"/>
   </object>
   <object id="108" name="FuelEngine" type="TaskStation" x="1931.51" y="2244.32">
-   <polygon points="48,6.66667 -49.8862,10.3467 -90.1789,-63.8044 -27.2846,-133.351 67.1545,-118.987"/>
+   <polygon points="48,6.6667 -49.8862,10.3467 -90.1789,-63.8044 -27.2846,-133.351 67.1545,-118.987"/>
   </object>
   <object id="109" name="FuelLowerEngine" type="TaskStation" x="1942.67" y="4410.67">
-   <polygon points="5.33333,42.6667 -90.6667,30.6667 -78.6667,-53.3333 -54.6667,-94.6667 -14.6667,-113.333 49.3333,-69.3333"/>
+   <polygon points="5.3333,42.6667 -90.6667,30.6667 -78.6667,-53.3333 -54.6667,-94.6667 -14.6667,-113.333 49.3333,-69.3333"/>
   </object>
   <object id="111" name="StartReactor" type="TaskStation" x="1272" y="3041.33">
-   <polygon points="1.33333,-26.6667 -52,50.6667 -33.3333,142.667 84,145.333 132,36"/>
+   <polygon points="1.3333,-26.6667 -52,50.6667 -33.3333,142.667 84,145.333 132,36"/>
   </object>
   <object id="112" name="DownloadData1" type="TaskStation" x="3406.67" y="3365.33">
-   <polygon points="0,0 120,4 128,170.667 -1.33333,170.667"/>
+   <polygon points="0,0 120,4 128,170.667 -1.3333,170.667"/>
   </object>
-  <object id="113" name="DownloadData6" type="TaskStation" x="5809.33" y="1109.33">
+  <object id="113" name="DownloadData6" type="TaskStation" x="5849.33" y="1516.33">
    <polygon points="0,0 146.667,118.667 57.3333,301.333 -113.333,152"/>
   </object>
   <object id="114" name="DownloadData3" type="TaskStation" x="5614.67" y="3173.33">
    <polygon points="0,0 154.667,4 140,185.333 -8,177.333"/>
   </object>
   <object id="115" name="SwipeCard" type="TaskStation" x="6196" y="3522.67">
-   <polygon points="0,0 113.333,20 110.667,282.667 -6.66667,265.333"/>
+   <polygon points="0,0 113.333,20 110.667,282.667 -6.6667,265.333"/>
   </object>
   <object id="116" name="DownloadData2" type="TaskStation" x="5877.33" y="4557.33">
-   <polygon points="0,0 116,9.33333 153.333,70.6667 157.333,177.333 -24,229.333"/>
+   <polygon points="0,0 116,9.3333 153.333,70.6667 157.333,177.333 -24,229.333"/>
   </object>
   <object id="117" name="DownloadData4" type="TaskStation" x="8228" y="2490.67">
-   <polygon points="0,0 141.333,9.33333 129.333,170.667 -41.3333,204"/>
+   <polygon points="0,0 141.333,9.3333 129.333,170.667 -41.3333,204"/>
   </object>
   <object id="118" name="DownloadData5" type="TaskStation" x="6853.33" y="1509.33">
-   <polygon points="0,0 -138.667,-13.3333 -128,-169.333 -5.33333,-166.667"/>
+   <polygon points="0,0 -138.667,-13.3333 -128,-169.333 -5.3333,-166.667"/>
+  </object>
+  <object id="742" name="PrimeShields" type="TaskStation" x="6490" y="4710">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="743" name="AcceptPowerShields" type="TaskStation" x="7140" y="4011">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="744" name="ClearAsteroids" type="TaskStation" x="6707" y="1535">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="745" name="AcceptPowerWeapons" type="TaskStation" x="7090" y="1722">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="746" name="ChartCourse" type="TaskStation" x="8420" y="2726">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="747" name="StabilizeSteering" type="TaskStation" x="8420" y="3090">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="748" name="CleanO2Filter" type="TaskStation" x="6360" y="2718">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="749" name="EmptyChute" type="TaskStation" x="6240" y="2513">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="750" name="SubmitScan" type="TaskStation" x="3920" y="2870">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="751" name="InspectSample" type="TaskStation" x="3810" y="2550">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="752" name="AcceptPowerSecurity" type="TaskStation" x="2980" y="2700">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="753" name="CalibrateDistributor" type="TaskStation" x="3700" y="3840">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="754" name="DivertPower" type="TaskStation" x="3900" y="3470">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="755" name="AlignUpper" type="TaskStation" x="2105" y="1843">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="756" name="AlignLower" type="TaskStation" x="2065" y="4503">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="757" name="EmptyGarbage" type="TaskStation" x="5188" y="1009">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="758" name="O2KeypadO2" type="TaskStation" x="6410" y="2522">
+   <polygon points="0,0 120,0 120,120 0,120"/>
+  </object>
+  <object id="759" name="O2KeypadAdmin" type="TaskStation" x="6240" y="3290">
+   <polygon points="0,0 120,0 120,120 0,120"/>
   </object>
  </objectgroup>
 </map>

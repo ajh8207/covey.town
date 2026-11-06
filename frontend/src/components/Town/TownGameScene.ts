@@ -4,6 +4,7 @@ import ImpostorArcade from './interactables/ImpostorArcade/ImpostorArcade';
 import PlayerController, { MOVEMENT_SPEED } from '../../classes/PlayerController';
 import TownController from '../../classes/TownController';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
+import { isImpostorArea } from '../../types/TypeUtils';
 import { Callback } from '../VideoCall/VideoFrontend/types';
 import { devForceMoveEnabled } from './DevForceMove';
 import { devHeartbeatEnabled, liveTownLocation } from './DevHeartbeat';
@@ -287,11 +288,24 @@ export default class TownGameScene extends Phaser.Scene {
         this.coveyTownController.emitMovement(this._lastLocation);
       }
 
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      // A player who went into the Graveyard Shift arcade (its lobby or a match) is not in the
+      // town any more: hide their sprite and name here. They do not move in the town meanwhile,
+      // so when they leave the game they show up again exactly where they went in.
+      const inShip = new Set(
+        this.coveyTownController.gameAreas
+          .filter(area => isImpostorArea(area.toInteractableAreaModel()))
+          .flatMap(area => area.players.map(player => player.id)),
+      );
+
       //Update the location for the labels of all of the other players
       for (const player of this._players) {
         if (player.gameObjects?.label && player.gameObjects?.sprite.body) {
           player.gameObjects.label.setX(player.gameObjects.sprite.body.x);
           player.gameObjects.label.setY(player.gameObjects.sprite.body.y - 20);
+          const shown = !inShip.has(player.id);
+          player.gameObjects.sprite.setVisible(shown);
+          player.gameObjects.label.setVisible(shown);
         }
       }
     }
