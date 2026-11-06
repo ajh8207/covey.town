@@ -120,16 +120,31 @@ describe('MeetingModal', () => {
     expect(screen.getByTestId('vote-btn-p3')).toBeDisabled();
   });
 
-  it('casts a vote for a living player', () => {
+  it('asks for confirmation before casting a vote for a living player', () => {
     renderModal();
     fireEvent.click(screen.getByTestId('vote-btn-p2'));
+    expect(castVoteSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('vote-confirm-prompt')).toHaveTextContent('Vote for Alice?');
+    fireEvent.click(screen.getByTestId('vote-confirm-btn'));
     expect(castVoteSpy).toHaveBeenCalledWith('p2');
   });
 
-  it('casts a skip vote', () => {
+  it('asks for confirmation before casting a skip vote', () => {
     renderModal();
     fireEvent.click(screen.getByTestId('vote-skip-btn'));
+    expect(castVoteSpy).not.toHaveBeenCalled();
+    expect(screen.getByTestId('vote-confirm-prompt')).toHaveTextContent('Skip voting?');
+    fireEvent.click(screen.getByTestId('vote-confirm-btn'));
     expect(castVoteSpy).toHaveBeenCalledWith('SKIP');
+  });
+
+  it('cancels a pending vote without casting it', () => {
+    renderModal();
+    fireEvent.click(screen.getByTestId('vote-btn-p2'));
+    fireEvent.click(screen.getByTestId('vote-cancel-btn'));
+    expect(castVoteSpy).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('vote-confirm-prompt')).not.toBeInTheDocument();
+    expect(screen.getByTestId('vote-skip-btn')).toBeEnabled();
   });
 
   it('disables voting once we have voted', () => {

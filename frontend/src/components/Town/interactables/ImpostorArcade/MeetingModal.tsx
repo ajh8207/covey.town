@@ -2,6 +2,7 @@ import {
   Badge,
   Button,
   Heading,
+  HStack,
   Modal,
   ModalBody,
   ModalContent,
@@ -31,7 +32,8 @@ export interface MeetingModalProps {
  * Responsibilities:
  * - Counts down the seconds left in the current phase.
  * - Displays a grid of the match's players, marking who is dead and who has already voted.
- * - During VOTING, lets a living player who has not voted yet vote for a living player or skip.
+ * - During VOTING, lets a living player who has not voted yet pick a living player or skip, then
+ *   confirm or cancel that choice before the vote is cast.
  */
 export default function MeetingModal({ controller }: MeetingModalProps): JSX.Element {
   const townController = useTownController();
@@ -41,6 +43,7 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
   const [aliveIDs, setAliveIDs] = useState<ReadonlyArray<PlayerID>>(controller.alivePlayerIDs);
   const [votedIDs, setVotedIDs] = useState<PlayerID[]>(controller.hasVoted.map(p => p.id));
   const [secondsLeft, setSecondsLeft] = useState<number>(controller.meetingTimerSec ?? 0);
+  const [pendingTarget, setPendingTarget] = useState<PlayerID | 'SKIP' | undefined>(undefined);
 
   const isOpen = phase === 'DISCUSSION' || phase === 'VOTING';
 
@@ -64,6 +67,7 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
       return undefined;
     }
     setSecondsLeft(controller.meetingTimerSec ?? 0);
+    setPendingTarget(undefined);
     const timer = setInterval(() => setSecondsLeft(prev => Math.max(0, prev - 1)), 1000);
     return () => clearInterval(timer);
   }, [controller, isOpen, phase]);
@@ -82,7 +86,12 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
   const ourID = townController.ourPlayer.id;
   const canVote = phase === 'VOTING' && aliveIDs.includes(ourID) && !votedIDs.includes(ourID);
 
-  const vote = async (target: PlayerID | 'SKIP') => {
+  const confirmVote = async () => {
+    if (pendingTarget === undefined) {
+      return;
+    }
+    const target = pendingTarget;
+    setPendingTarget(undefined);
     try {
       await controller.castVote(target);
     } catch (e) {
@@ -126,10 +135,10 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
                   py={3}
                   justifyContent='space-between'
                   colorScheme='gray'
-                  variant='outline'
+                  variant={pendingTarget === player.id ? 'solid' : 'outline'}
                   color='white'
                   isDisabled={!canVote || isDead}
-                  onClick={() => vote(player.id)}
+                  onClick={() => setPendingTarget(player.id)}
                   data-testid={`vote-btn-${player.id}`}>
                   <Text as={isDead ? 's' : 'span'}>{player.userName}</Text>
                   {isDead ? (
@@ -144,13 +153,33 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
         </ModalBody>
 
         <ModalFooter justifyContent='center'>
-          <Button
-            colorScheme='blue'
-            isDisabled={!canVote}
-            onClick={() => vote('SKIP')}
-            data-testid='vote-skip-btn'>
-            Skip Vote
-          </Button>
+          {canVote && pendingTarget !== undefined ? (
+            <HStack spacing={3}>
+              <Text data-testid='vote-confirm-prompt'>
+                {pendingTarget === 'SKIP'
+                  ? 'Skip voting?'
+                  : `Vote for ${players.find(p => p.id === pendingTarget)?.userName}?`}
+              </Text>
+              <Button colorScheme='green' onClick={confirmVote} data-testid='vote-confirm-btn'>
+                Confirm
+              </Button>
+              <Button
+                variant='outline'
+                color='white'
+                onClick={() => setPendingTarget(undefined)}
+                data-testid='vote-cancel-btn'>
+                Cancel
+              </Button>
+            </HStack>
+          ) : (
+            <Button
+              colorScheme='blue'
+              isDisabled={!canVote}
+              onClick={() => setPendingTarget('SKIP')}
+              data-testid='vote-skip-btn'>
+              Skip Vote
+            </Button>
+          )}
         </ModalFooter>
       </ModalContent>
     </Modal>
