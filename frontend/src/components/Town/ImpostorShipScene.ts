@@ -53,6 +53,12 @@ const BASE_VIEW_HEIGHT = 600;
 /** Most pixels the sharp ship view may use, as a multiple of the base 600 px view height. */
 const MAX_RENDER_SCALE = 2;
 
+/** Width of the lobby card, in view units before the camera zoom. */
+const LOBBY_HUD_WIDTH = 700;
+
+/** Height of the lobby card, in view units before the camera zoom. */
+const LOBBY_HUD_HEIGHT = 460;
+
 const HIGHLIGHT_PATH = '/assets/ui/highlights';
 
 const HIGHLIGHT_MANIFEST_KEY = 'station-highlights';
@@ -589,6 +595,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
    */
   update(): void {
     this._reportFinishedTasks();
+    this._placeLobbyHUD();
     if (this._isPausedForDialog || this._openTask() || this._townController.paused) {
       const body = this._player.body as MatterJS.BodyType;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
@@ -1117,19 +1124,34 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
   }
 
+  /**
+   * Centres the lobby card in the view. Objects that ignore scrolling are scaled by the camera zoom
+   * around the view's centre, so a card centred before the zoom stays centred after it. update()
+   * calls this every frame because the view's width follows the window.
+   * AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+   */
+  private _placeLobbyHUD(): void {
+    const camera = this.cameras.main;
+    this._lobbyHUD?.setPosition(
+      Math.round((camera.width - LOBBY_HUD_WIDTH) / 2),
+      Math.round((camera.height - LOBBY_HUD_HEIGHT) / 2),
+    );
+  }
+
   private _createLobbyHUD(): void {
     if (this._sessionController?.status === 'IN_PROGRESS') {
       return;
     }
 
-    const hud = this.add.container(40, 40).setDepth(900).setScrollFactor(0);
+    const hud = this.add.container(0, 0).setDepth(900).setScrollFactor(0);
     this._lobbyHUD = hud;
+    this._placeLobbyHUD();
 
     const bg = this.add.graphics();
     bg.fillStyle(0x0f172a, 0.88);
-    bg.fillRoundedRect(0, 0, 700, 460, 16);
+    bg.fillRoundedRect(0, 0, LOBBY_HUD_WIDTH, LOBBY_HUD_HEIGHT, 16);
     bg.lineStyle(3, 0x3b82f6, 0.9);
-    bg.strokeRoundedRect(0, 0, 700, 460, 16);
+    bg.strokeRoundedRect(0, 0, LOBBY_HUD_WIDTH, LOBBY_HUD_HEIGHT, 16);
     hud.add(bg);
 
     const title = this.add
