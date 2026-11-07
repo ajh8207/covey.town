@@ -102,6 +102,7 @@ describe('ImpostorSessionController', () => {
     hasVoted,
     votes,
     ejectedPlayer,
+    meetingTimerSec,
     winner,
     gameInstanceID,
     observers,
@@ -121,6 +122,7 @@ describe('ImpostorSessionController', () => {
     hasVoted?: PlayerID[];
     votes?: ImpostorVote[];
     ejectedPlayer?: PlayerID | 'SKIP' | 'TIE';
+    meetingTimerSec?: number;
     winner?: ImpostorTeam;
     gameInstanceID?: string;
     observers?: string[];
@@ -156,6 +158,7 @@ describe('ImpostorSessionController', () => {
                 hasVoted,
                 votes,
                 ejectedPlayer,
+                meetingTimerSec,
                 winner,
               },
             },
@@ -245,6 +248,7 @@ describe('ImpostorSessionController', () => {
         hasVoted: [ourPlayer.id],
         votes: [{ voter: ourPlayer.id, target: 'SKIP' }],
         ejectedPlayer: otherPlayers[0].id,
+        meetingTimerSec: 30,
         winner: 'Crewmates',
       });
 
@@ -260,6 +264,7 @@ describe('ImpostorSessionController', () => {
       expect(controller.totalTasks).toBe(10);
       expect(controller.isMeetingActive).toBe(true);
       expect(controller.meetingPhase).toBe('VOTING');
+      expect(controller.meetingTimerSec).toBe(30);
       expect(controller.meetingCaller?.id).toBe(ourPlayer.id);
       expect(controller.hasVoted.map((p: PlayerController) => p.id)).toEqual([ourPlayer.id]);
       expect(controller.votes).toEqual([{ voter: ourPlayer.id, target: 'SKIP' }]);
