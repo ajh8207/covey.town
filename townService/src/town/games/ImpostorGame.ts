@@ -20,6 +20,7 @@ import {
 } from '../../types/CoveyTownSocket';
 import { assignRoles, RoleAssignment } from '../impostor/RoleAssigner';
 import {
+  ALLOWED_HOST_SETTING_KEYS,
   createSessionSettings,
   defaultSessionSettings,
   SessionSettings,
@@ -84,10 +85,23 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     if (player.id !== this.host) {
       throw new InvalidParametersError(ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE);
     }
+    for (const key of Object.keys(newSettings)) {
+      if (!ALLOWED_HOST_SETTING_KEYS.includes(key as typeof ALLOWED_HOST_SETTING_KEYS[number])) {
+        throw new InvalidParametersError(`Invalid settings: unrecognized setting '${key}'`);
+      }
+    }
+    const sanitizedOverrides: Partial<SessionSettings> = {};
+    for (const key of ALLOWED_HOST_SETTING_KEYS) {
+      if (key in newSettings) {
+        (sanitizedOverrides as Record<string, unknown>)[key] = (
+          newSettings as Record<string, unknown>
+        )[key];
+      }
+    }
     try {
       const merged = createSessionSettings({
         ...this.state.settings,
-        ...newSettings,
+        ...sanitizedOverrides,
       });
       this.state = {
         ...this.state,
@@ -256,6 +270,15 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     }
     if (this._players.length < MIN_IMPOSTOR_PLAYERS) {
       throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
+    }
+    if (
+      this.settings.impostorCount !== undefined &&
+      this.settings.impostorCount * 2 >= this._players.length
+    ) {
+      throw new InvalidParametersError(
+        `Cannot start game: impostorCount (${this.settings.impostorCount}) must be strictly ` +
+          `less than half the player count (${this._players.length})`,
+      );
     }
 
     const assignment = assignRoles(

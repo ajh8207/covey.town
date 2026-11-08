@@ -5,6 +5,7 @@ import {
   GAME_ID_MISSMATCH_MESSAGE,
   GAME_NOT_IN_PROGRESS_MESSAGE,
   INVALID_COMMAND_MESSAGE,
+  NO_GAME_IN_LOBBY_MESSAGE,
 } from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
 import {
@@ -421,7 +422,7 @@ describe('ImpostorArcadeArea', () => {
       expect(interactableUpdateSpy).toHaveBeenCalled();
     });
 
-    it('Throws GAME_NOT_IN_PROGRESS_MESSAGE if no active game exists', () => {
+    it('Throws NO_GAME_IN_LOBBY_MESSAGE if no active game exists', () => {
       expect(() =>
         gameArea.handleCommand(
           {
@@ -431,7 +432,7 @@ describe('ImpostorArcadeArea', () => {
           },
           player1,
         ),
-      ).toThrowError(GAME_NOT_IN_PROGRESS_MESSAGE);
+      ).toThrowError(NO_GAME_IN_LOBBY_MESSAGE);
     });
 
     it('Throws GAME_ID_MISSMATCH_MESSAGE if game ID does not match', () => {

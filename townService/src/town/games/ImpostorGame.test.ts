@@ -396,6 +396,40 @@ describe('ImpostorGame', () => {
       expect(() => game.updateSettings(players[0], { tasksPerCrewmate: 0 })).toThrow(
         'Invalid settings: tasksPerCrewmate must be at least 1',
       );
+      expect(() => game.updateSettings(players[0], { tasksPerCrewmate: 0.5 })).toThrow(
+        'must be an integer',
+      );
+      expect(() => game.updateSettings(players[0], { tasksPerCrewmate: 15 })).toThrow(
+        'tasksPerCrewmate cannot exceed 10',
+      );
+      expect(() => game.updateSettings(players[0], { killCooldownSec: 100 })).toThrow(
+        'between 5 and 60 seconds',
+      );
+      expect(() =>
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-ignore
+        game.updateSettings(players[0], { maxPlayers: 100 }),
+      ).toThrow("unrecognized setting 'maxPlayers'");
+      expect(() =>
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-ignore
+        game.updateSettings(players[0], { rogueKey: 'bad' }),
+      ).toThrow("unrecognized setting 'rogueKey'");
+    });
+
+    it('prevents starting game when impostorCount >= half player count', () => {
+      for (let i = 0; i < 4; i++) {
+        game.join(players[i]);
+      }
+      game.updateSettings(players[0], { impostorCount: 2 });
+      expect(() => game.startGame(players[0])).toThrow(
+        'impostorCount (2) must be strictly less than half the player count (4)',
+      );
+
+      // Adding 5th player allows 2 impostors
+      game.join(players[4]);
+      expect(() => game.startGame(players[0])).not.toThrow();
+      expect(game.state.status).toBe('IN_PROGRESS');
     });
 
     it('dynamically computes totalTasks based on tasksPerCrewmate when match starts', () => {

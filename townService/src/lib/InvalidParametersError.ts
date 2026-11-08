@@ -11,6 +11,7 @@ export const ONLY_HOST_CAN_START_MESSAGE = 'Only the host can start the game';
 export const ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE = 'Only the host can modify settings';
 export const SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS =
   'Cannot update settings while game is in progress';
+export const NO_GAME_IN_LOBBY_MESSAGE = 'No game in lobby';
 
 export const BOARD_POSITION_NOT_EMPTY_MESSAGE = 'Board position is not empty';
 export const MOVE_NOT_YOUR_TURN_MESSAGE = 'Not your turn';

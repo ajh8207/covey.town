@@ -63,6 +63,49 @@ describe('SessionSettings', () => {
         'cooldowns, durations, and counts cannot be negative',
       );
     });
+
+    it('throws if any setting is not a valid number, NaN, or non-integer', () => {
+      expect(() => createSessionSettings({ tasksPerCrewmate: NaN })).toThrow(
+        'must be a valid number',
+      );
+      expect(() =>
+        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+        // @ts-ignore
+        createSessionSettings({ killCooldownSec: 'abc' }),
+      ).toThrow('must be a valid number');
+      expect(() => createSessionSettings({ tasksPerCrewmate: 0.5 })).toThrow('must be an integer');
+      expect(() => createSessionSettings({ killCooldownSec: 15.5 })).toThrow('must be an integer');
+    });
+
+    it('throws if any setting exceeds upper or lower bounds', () => {
+      expect(() => createSessionSettings({ tasksPerCrewmate: 11 })).toThrow(
+        'tasksPerCrewmate cannot exceed 10',
+      );
+      expect(() => createSessionSettings({ killCooldownSec: 61 })).toThrow(
+        'killCooldownSec must be between 5 and 60 seconds',
+      );
+      expect(() => createSessionSettings({ killCooldownSec: 4 })).toThrow(
+        'killCooldownSec must be between 5 and 60 seconds',
+      );
+      expect(() => createSessionSettings({ sabotageCooldownSec: 65 })).toThrow(
+        'sabotageCooldownSec must be between 5 and 60 seconds',
+      );
+      expect(() => createSessionSettings({ emergencyMeetingsPerPlayer: 6 })).toThrow(
+        'emergencyMeetingsPerPlayer cannot exceed 5',
+      );
+      expect(() => createSessionSettings({ discussionDurationSec: 125 })).toThrow(
+        'discussionDurationSec cannot exceed 120 seconds',
+      );
+      expect(() => createSessionSettings({ votingDurationSec: 125 })).toThrow(
+        'votingDurationSec must be between 10 and 120 seconds',
+      );
+      expect(() => createSessionSettings({ votingDurationSec: 5 })).toThrow(
+        'votingDurationSec must be between 10 and 120 seconds',
+      );
+      expect(() => createSessionSettings({ resultsDurationSec: 35 })).toThrow(
+        'resultsDurationSec must be between 5 and 30 seconds',
+      );
+    });
   });
 
   describe('impostorCountForPlayerCount', () => {
