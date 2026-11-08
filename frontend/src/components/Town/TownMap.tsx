@@ -12,6 +12,7 @@ import useChatContext from '../VideoCall/VideoFrontend/hooks/useChatContext/useC
 import ChatWindow from '../VideoCall/VideoFrontend/components/ChatWindow/ChatWindow';
 import clsx from 'clsx';
 import { createStyles, makeStyles, Theme } from '@material-ui/core';
+import { isFullscreenKey, syncFullscreenLayout, toggleGameFullscreen } from './gameFullscreen';
 
 const useStyles = makeStyles((theme: Theme) =>
   createStyles({
@@ -94,8 +95,13 @@ export default function TownMap(): JSX.Element {
       const renderScale = (game.registry.get('renderScale') as number | undefined) ?? 1;
       const height = Math.round(VIEW_HEIGHT * renderScale);
       const width = Math.round((height * container.clientWidth) / container.clientHeight);
+      // Phaser measures its parent only when the window resizes, so measure it here too: the
+      // container also changes size on its own (full screen with F hides the side panel).
+      const parentChanged = game.scale.getParentBounds();
       if (width !== game.scale.gameSize.width || height !== game.scale.gameSize.height) {
         game.scale.setGameSize(width, height);
+      } else if (parentChanged) {
+        game.scale.refresh();
       }
     };
     game.events.on('fitView', fitViewToContainer);
@@ -122,10 +128,23 @@ export default function TownMap(): JSX.Element {
       }
     };
     window.addEventListener('wheel', preventZoom, { passive: false });
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. F shows
+    // only the game, full screen; F again (or Esc) brings back the normal layout.
+    const fullscreenKey = (e: KeyboardEvent) => {
+      if (isFullscreenKey(e)) {
+        toggleGameFullscreen(document);
+      }
+    };
+    const fullscreenLayout = () =>
+      syncFullscreenLayout(document, document.getElementById('app-container'));
+    window.addEventListener('keydown', fullscreenKey);
+    document.addEventListener('fullscreenchange', fullscreenLayout);
     coveyTownController.addListener('pause', pauseListener);
     coveyTownController.addListener('unPause', unPauseListener);
     return () => {
       window.removeEventListener('wheel', preventZoom);
+      window.removeEventListener('keydown', fullscreenKey);
+      document.removeEventListener('fullscreenchange', fullscreenLayout);
       coveyTownController.removeListener('pause', pauseListener);
       coveyTownController.removeListener('unPause', unPauseListener);
       resizeObserver?.disconnect();

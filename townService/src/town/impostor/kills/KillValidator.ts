@@ -27,9 +27,9 @@ export const KILL_OUT_OF_RANGE = 'Target is out of range';
  * Where the number comes from, using the real scale of the ship:
  * - A player sprite is 30 x 43 px drawn at scale 3, so about 90 px wide. 192 px is about two
  *   character widths from center to center: clearly "right next to you", not across a room.
- * - Players walk 240 px/s on the ship, so the range is about 0.8 s of walking.
+ * - Players walk 400 px/s on the ship, so the range is about 0.5 s of walking.
  * - The server judges with estimated positions, which are designed to be at most 250 ms ahead of
- *   the last report, that is up to 60 px off per player at 240 px/s. The range has to leave room
+ *   the last report, that is up to 100 px off per player at 400 px/s. The range has to leave room
  *   for that.
  *
  * This is a default, not a setting: `SessionSettings` has no kill distance yet (the design doc

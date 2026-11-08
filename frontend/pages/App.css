@@ -44,6 +44,11 @@
   height: 100vh;
 }
 
+/* AI assistance: written with Claude Code, prompted by Kush. Full screen (F): only the game. */
+#app-container.game-fullscreen #social-container {
+  display: none;
+}
+
 #social-container li {
   list-style-type: none;
 }

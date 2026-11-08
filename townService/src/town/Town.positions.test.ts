@@ -112,7 +112,7 @@ describe('Town position estimates (3.B1 heartbeat)', () => {
         200 - (TOWN_MOVEMENT_SPEED_PX_PER_S * 100) / 1000,
       );
     });
-    it('Records and estimates the ship location shape the ship scene sends (240 px/s)', () => {
+    it('Records and estimates the ship location shape the ship scene sends (400 px/s)', () => {
       // What Arthur's ship scene sends through emitMovement: ship coordinates, rotation, moving
       town.setPlayersInMatch([idOf(alice)]);
       alice.moveTo(5000, 4000, 'left', true);
@@ -121,20 +121,21 @@ describe('Town position estimates (3.B1 heartbeat)', () => {
         atMs: START_MS,
       });
       clock.advance(100);
-      expect(SHIP_MOVEMENT_SPEED_PX_PER_S).toBe(240);
-      expect(town.estimatedLocationOf(idOf(alice))).toMatchObject({ x: 4976, y: 4000 });
-      alice.moveTo(4976, 4000, 'left', true);
+      expect(SHIP_MOVEMENT_SPEED_PX_PER_S).toBe(400);
+      expect(town.estimatedLocationOf(idOf(alice))).toMatchObject({ x: 4960, y: 4000 });
+      alice.moveTo(4960, 4000, 'left', true);
       clock.advance(400);
-      expect(town.estimatedLocationOf(idOf(alice))).toMatchObject({ x: 4916, y: 4000 });
-      alice.moveTo(4916, 4000, 'left', false);
+      // At most 250 ms ahead: 100 px at 400 px/s
+      expect(town.estimatedLocationOf(idOf(alice))).toMatchObject({ x: 4860, y: 4000 });
+      alice.moveTo(4860, 4000, 'left', false);
       clock.advance(400);
-      expect(town.estimatedLocationOf(idOf(alice))).toMatchObject({ x: 4916, moving: false });
+      expect(town.estimatedLocationOf(idOf(alice))).toMatchObject({ x: 4860, moving: false });
     });
     it('Uses the speed for where the player is when estimating, not when recording', () => {
       alice.moveTo(100, 200, 'right', true);
       town.setPlayersInMatch([idOf(alice)]);
       clock.advance(100);
-      expect(town.estimatedLocationOf(idOf(alice))?.x).toBeCloseTo(124);
+      expect(town.estimatedLocationOf(idOf(alice))?.x).toBeCloseTo(140);
       town.setPlayersInMatch([]);
       expect(town.estimatedLocationOf(idOf(alice))?.x).toBeCloseTo(117.5);
     });

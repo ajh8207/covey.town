@@ -1,0 +1,351 @@
+{
+ "frames": {
+  "death_00": {
+   "frame": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_01": {
+   "frame": {
+    "x": 436,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_02": {
+   "frame": {
+    "x": 872,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_03": {
+   "frame": {
+    "x": 1308,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_04": {
+   "frame": {
+    "x": 0,
+    "y": 344,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_05": {
+   "frame": {
+    "x": 436,
+    "y": 344,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_06": {
+   "frame": {
+    "x": 872,
+    "y": 344,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_07": {
+   "frame": {
+    "x": 1308,
+    "y": 344,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_08": {
+   "frame": {
+    "x": 0,
+    "y": 688,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_09": {
+   "frame": {
+    "x": 436,
+    "y": 688,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_10": {
+   "frame": {
+    "x": 872,
+    "y": 688,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_11": {
+   "frame": {
+    "x": 1308,
+    "y": 688,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_12": {
+   "frame": {
+    "x": 0,
+    "y": 1032,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  },
+  "death_13": {
+   "frame": {
+    "x": 436,
+    "y": 1032,
+    "w": 436,
+    "h": 344
+   },
+   "rotated": false,
+   "trimmed": false,
+   "spriteSourceSize": {
+    "x": 0,
+    "y": 0,
+    "w": 436,
+    "h": 344
+   },
+   "sourceSize": {
+    "w": 436,
+    "h": 344
+   },
+   "anchor": {
+    "x": 0.4656,
+    "y": 0.9135
+   }
+  }
+ },
+ "meta": {
+  "image": "death_victim.png",
+  "size": {
+   "w": 1744,
+   "h": 1376
+  },
+  "scale": "1",
+  "fps": 15,
+  "frames": 14,
+  "figureHeightPx": 286.6
+ }
+}

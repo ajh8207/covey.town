@@ -34,13 +34,51 @@ import ImpostorSessionController, {
 } from '../../classes/interactable/ImpostorSessionController';
 import { isImpostorArea } from '../../types/TypeUtils';
 import TownGameScene from './TownGameScene';
+import CrewFigure, { preloadCrewFigure } from '../../classes/impostor/crew/CrewFigure';
+import { killGapMapPx, preloadCrewKills } from '../../classes/impostor/crew/CrewKill';
+import KillPopup, {
+  freeSharpKill,
+  preloadKillFloors,
+  prepareKillPopup,
+} from '../../classes/impostor/crew/KillPopup';
+import { RoomOutline, floorRoomOutlines, killRoom } from '../../classes/impostor/crew/KillRoom';
+import CrewDeath, { preloadCrewDeath } from '../../classes/impostor/crew/CrewDeath';
+import {
+  CREW_COLOURS,
+  CrewTuning,
+  KillName,
+  TuningStep,
+  crewColour,
+  defaultTuning,
+  pickKill,
+  tune,
+} from '../../classes/impostor/crew/CrewLook';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * How fast the player walks in the ship, in map pixels per second, the same on every screen
+ * (Kush's choice, Nov 7). The server's SHIP_MOVEMENT_SPEED_PX_PER_S in
+ * townService/src/town/impostor/movement/MovementSpeeds.ts must stay equal to it.
+ */
+export const SHIP_MOVEMENT_SPEED_PX_PER_S = defaultTuning.speedPxPerS;
+
+/** Physics steps per second. Fixed, so movement does not depend on the screen's refresh rate. */
+const PHYSICS_STEPS_PER_S = 60;
+
+/** One physics step, in milliseconds. */
+const PHYSICS_STEP_MS = 1000 / PHYSICS_STEPS_PER_S;
+
+/** Most physics steps run in one frame, so a long stall does not freeze the game catching up. */
+const MAX_STEPS_PER_FRAME = 5;
+
 /**
  * How fast the player walks in the ship, as a Matter velocity (pixels per physics step). Named so
  * the server-side speed check (DS-6) can be given the same limit.
  */
-export const SHIP_MOVEMENT_SPEED = 4;
+export const SHIP_MOVEMENT_SPEED = SHIP_MOVEMENT_SPEED_PX_PER_S / PHYSICS_STEPS_PER_S;
+
+/** How far below the physics body's centre the feet are: the bottom of the 72 x 78 collider. */
+const FEET_BELOW_BODY = 39;
 
 const HUD_FONT =
   'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -128,6 +166,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
         matter: {
           gravity: { x: 0, y: 0 },
           debug: false,
+          // update() steps the physics itself, at a fixed 60 steps a second (_stepPhysics).
+          autoUpdate: false,
         },
       },
     });
@@ -220,6 +260,33 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _toastNotice?: Phaser.GameObjects.Container;
 
+  /** The player drawn as the crew figure, over the invisible physics sprite. */
+  private _crew?: CrewFigure;
+
+  /** Walk animation, size and speed; dev keys can change them live. */
+  private _tuning: CrewTuning = { ...defaultTuning };
+
+  /** The direction the player is pressing (or auto-walking). */
+  private _walkIntent = { x: 0, y: 0 };
+
+  /** Time not yet simulated by the fixed-step physics, in milliseconds. */
+  private _physicsBacklogMs = 0;
+
+  /** The victim's kill pop-up while it plays (dev test for now). */
+  private _killPopup?: KillPopup;
+
+  /** The outlines of the rooms with a floor, to pick the kill pop-up's background. */
+  private _killRooms: RoomOutline[] = [];
+
+  /** The kill this player sees if killed: chosen on boarding and loaded in the background. */
+  private _victimKill: KillName = pickKill(Math.random());
+
+  /** Death drops and the bodies they leave. */
+  private _deaths: CrewDeath[] = [];
+
+  /** True once this player has been killed (dev test): they stay down as a body. */
+  private _selfDead = false;
+
   private _meetingSeats: { name: string; x: number; y: number }[] = [];
 
   private _lobbyStatusText?: Phaser.GameObjects.Text;
@@ -291,6 +358,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
         });
       },
     );
+    preloadCrewFigure(this);
+    preloadCrewKills(this);
+    preloadCrewDeath(this);
+    preloadKillFloors(this);
     this.load.image('hud-use', '/assets/ui/hud/btn_use.png');
     this.load.image('hud-use-disabled', '/assets/ui/hud/btn_use_disabled.png');
   }
@@ -378,6 +449,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
         : station;
     });
     this._createKeyHint();
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. The rooms
+    // the kill pop-up can show the floor of; the pop-up is made ready now, so dying is smooth.
+    this._killRooms = floorRoomOutlines(map.objects.flatMap(layer => layer.objects));
+    this._victimKill = pickKill(Math.random());
+    prepareKillPopup(this, this._victimKill);
+    this.events.once('shutdown', () => freeSharpKill(this, this._victimKill));
 
     // The emergency button is a polygon on the meeting table; use the middle of its points.
     const emergencyObject = map.objects
@@ -410,6 +487,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._player.setFixedRotation();
     this._player.setFriction(0, 0, 0);
     this._player.setBounce(0);
+    // No air drag, so a step moves exactly the set speed (Matter's default drag is 1%).
+    this._player.setFrictionAir(0);
 
     const playerBody = this._player.body as MatterJS.BodyType;
     this.matter.body.setInertia(playerBody, Infinity);
@@ -425,6 +504,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._spawnX = spawnObject.x;
     this._spawnY = spawnObject.y;
     this.resetPlayerToSpawn();
+    this._createCrew();
 
     const meetingObjects = map.objects
       .flatMap(layer => layer.objects)
@@ -646,17 +726,63 @@ export default class ImpostorShipScene extends Phaser.Scene {
     });
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Runs once per screen frame: reads the keys and sets the player's velocity, then moves the
+   * physics on by the real time that passed, in fixed 60 Hz steps. Before, Matter stepped once per
+   * frame, so a 165 Hz screen walked almost three times as fast as a 60 Hz one.
+   *
+   * @param _time the game time in milliseconds (unused)
+   * @param delta milliseconds since the last frame
+   */
+  update(_time: number, delta: number): void {
+    this._updateInput();
+    this._stepPhysics(delta);
+  }
+
+  /**
+   * Steps the physics in fixed steps for the time that passed. A fast screen has frames with no
+   * step; a slow one runs several steps in a frame.
+   *
+   * @param delta milliseconds since the last frame
+   */
+  private _stepPhysics(delta: number): void {
+    this._physicsBacklogMs += delta;
+    let steps = 0;
+    while (this._physicsBacklogMs >= PHYSICS_STEP_MS && steps < MAX_STEPS_PER_FRAME) {
+      this.matter.world.step(PHYSICS_STEP_MS);
+      this._physicsBacklogMs -= PHYSICS_STEP_MS;
+      steps += 1;
+    }
+    if (steps === MAX_STEPS_PER_FRAME) {
+      // Too far behind (a stall or a hidden tab): drop the rest rather than lurch forward.
+      this._physicsBacklogMs = 0;
+    }
+  }
+
+  /** The player's walking velocity per physics step (the tuning can change it live). */
+  private get _stepSpeed(): number {
+    return this._tuning.speedPxPerS / PHYSICS_STEPS_PER_S;
+  }
+
   /**
    * Updates the player's position based on keyboard input (WASD)
    * and applies velocity to the player's Matter.js body.
-   * This method is called on every game tick.
    */
-  update(): void {
+  private _updateInput(): void {
     this._reportFinishedTasks();
     this._placeLobbyHUD();
     if (this._isPausedForDialog || this._openTask() || this._townController.paused) {
       const body = this._player.body as MatterJS.BodyType;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
+      return;
+    }
+
+    // While the victim's pop-up plays, and once they are down, the player stays put.
+    if (this._killPopup || this._selfDead) {
+      const body = this._player.body as MatterJS.BodyType;
+      this.matter.body.setVelocity(body, { x: 0, y: 0 });
+      this._showWalk(0, 0);
       return;
     }
 
@@ -715,26 +841,182 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
 
     this.matter.body.setVelocity(body, {
-      x: dx * SHIP_MOVEMENT_SPEED,
-      y: dy * SHIP_MOVEMENT_SPEED,
+      x: dx * this._stepSpeed,
+      y: dy * this._stepSpeed,
     });
     this._showWalk(dx, dy);
   }
 
-  /** Plays the walk animation for a direction, or stands still when there is none. */
+  /** Records the direction walked; the crew figure faces it and plays its walk while it is set. */
   private _showWalk(dx: number, dy: number): void {
-    if (dx < 0) {
-      this._player.anims.play('misa-left-walk', true);
-    } else if (dx > 0) {
-      this._player.anims.play('misa-right-walk', true);
-    } else if (dy < 0) {
-      this._player.anims.play('misa-back-walk', true);
-    } else if (dy > 0) {
-      this._player.anims.play('misa-front-walk', true);
-    } else {
-      this._player.anims.stop();
-      this._player.setTexture('atlas', 'misa-front');
+    this._walkIntent = { x: dx, y: dy };
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Draws the player as the crew figure: the physics sprite stays (collider, origin and movement
+   * unchanged) but is hidden, and the figure follows its feet after every frame.
+   */
+  private _createCrew(): void {
+    this._player.setVisible(false);
+    this._crew = new CrewFigure(this, crewColour(this._townController.ourPlayer.id));
+    const draw = () => this._updateCrew();
+    this.events.on('postupdate', draw);
+    const devKeys = this._devCrewKeys();
+    this.events.once('shutdown', () => {
+      this.events.off('postupdate', draw);
+      devKeys.forEach(([event, handler]) => this.input.keyboard?.off(event, handler));
+      this._crew?.destroy();
+      this._crew = undefined;
+      this._clearKillTests();
+    });
+  }
+
+  /** A colour other than this player's, for the stand-in in the dev kill tests. */
+  private _otherColour(): number {
+    const mine = crewColour(this._townController.ourPlayer.id);
+    const others = CREW_COLOURS.filter(colour => colour !== mine);
+    return others[Math.floor(Math.random() * others.length)];
+  }
+
+  /**
+   * Dev test, this player as the Impostor: a stand-in crewmate beside them drops dead at once
+   * (helmet snaps off, body falls) and the killer can run straight away. The real trigger will be
+   * the server's kill flow.
+   */
+  private _playTestKill(): void {
+    if (!this._crew || this._selfDead || this._killPopup) {
+      return;
     }
+    const gap = killGapMapPx(this, 'zap', this._tuning.figureHeightMapPx);
+    const facingLeft = this._crew.facingLeft;
+    const feet = { x: this._player.x, y: this._player.y + FEET_BELOW_BODY };
+    this._deaths.push(
+      new CrewDeath(
+        this,
+        { x: feet.x + (facingLeft ? -gap : gap), y: feet.y },
+        !facingLeft,
+        this._otherColour(),
+        this._tuning.figureHeightMapPx,
+      ),
+    );
+  }
+
+  /**
+   * Dev test, this player as the victim: a random kill animation pops up over everything (the
+   * victim's own screen only), then their body drops where they stand.
+   */
+  private _playTestVictim(): void {
+    if (!this._crew || this._selfDead || this._killPopup) {
+      return;
+    }
+    const feet = { x: this._player.x, y: this._player.y + FEET_BELOW_BODY };
+    this._killPopup = new KillPopup(this, {
+      kill: this._victimKill,
+      room: killRoom(feet, this._killRooms),
+      killerColour: this._otherColour(),
+      victimColour: crewColour(this._townController.ourPlayer.id),
+    });
+  }
+
+  /** Ends the victim pop-up: fade it out and drop this player's body where they stand. */
+  private _finishKillPopup(): void {
+    const popup = this._killPopup;
+    if (!popup || !this._crew) {
+      return;
+    }
+    this._killPopup = undefined;
+    popup.fadeOut();
+    this._selfDead = true;
+    this._crew.setVisible(false);
+    this._deaths.push(
+      new CrewDeath(
+        this,
+        { x: this._player.x, y: this._player.y + FEET_BELOW_BODY },
+        this._crew.facingLeft,
+        crewColour(this._townController.ourPlayer.id),
+        this._tuning.figureHeightMapPx,
+      ),
+    );
+  }
+
+  /** Clears every test body and pop-up, and stands this player back up. */
+  private _clearKillTests(): void {
+    this._killPopup?.destroy();
+    this._killPopup = undefined;
+    // Dev tests: the next "be killed" test shows another kill, loaded in the background now.
+    const next = pickKill(Math.random());
+    if (next !== this._victimKill) {
+      freeSharpKill(this, this._victimKill);
+      this._victimKill = next;
+      prepareKillPopup(this, next);
+    }
+    this._deaths.forEach(death => death.destroy());
+    this._deaths = [];
+    this._selfDead = false;
+    this._crew?.setVisible(true);
+  }
+
+  /** Poses the crew figure after this frame's physics step. */
+  private _updateCrew(): void {
+    const dtMs = this.game.loop.delta;
+    if (this._killPopup) {
+      this._killPopup.update(dtMs);
+      if (this._killPopup.ended) {
+        this._finishKillPopup();
+      }
+    }
+    this._deaths.forEach(death => death.update(dtMs));
+    const intent = this._walkIntent;
+    const walking = intent.x !== 0 || intent.y !== 0;
+    this._crew?.update(
+      this._player.x,
+      this._player.y + FEET_BELOW_BODY,
+      this.game.loop.delta,
+      intent.x,
+      walking && !this._openTask() && !this._isPausedForDialog,
+      this._tuning,
+    );
+  }
+
+  /**
+   * Dev mode only (NEXT_PUBLIC_DEV_SHIP_CREW=true): keys to tune the figure live. [ and ] slow
+   * down or speed up the walk animation, - and = shrink or grow the figure, comma and period lower
+   * or raise the walking speed (this browser only), H hides the lobby card.
+   *
+   * @returns the key listeners, to remove on shutdown
+   */
+  private _devCrewKeys(): Array<[string, () => void]> {
+    if (process.env.NEXT_PUBLIC_DEV_SHIP_CREW !== 'true') {
+      return [];
+    }
+    const step = (s: TuningStep) => () => {
+      this._tuning = tune(this._tuning, s);
+      const t = this._tuning;
+      this._showToastNotice(
+        `Walk cycle ${t.walkCycleS.toFixed(2)} s | height ${Math.round(
+          t.figureHeightMapPx,
+        )} px | ` + `speed ${t.speedPxPerS} px/s`,
+      );
+    };
+    const keys: Array<[string, () => void]> = [
+      ['keydown-OPEN_BRACKET', step('walkSlower')],
+      ['keydown-CLOSED_BRACKET', step('walkFaster')],
+      ['keydown-MINUS', step('smaller')],
+      ['keydown-PLUS', step('bigger')],
+      ['keydown-COMMA', step('speedDown')],
+      ['keydown-PERIOD', step('speedUp')],
+      // The lobby card is re-shown every frame, so fade it instead of hiding it.
+      ['keydown-H', () => this._lobbyHUD?.setAlpha(this._lobbyHUD.alpha > 0 ? 0 : 1)],
+      ['keydown-K', () => this._playTestKill()],
+      ['keydown-V', () => this._playTestVictim()],
+      ['keydown-R', () => this._clearKillTests()],
+    ];
+    keys.forEach(([event, handler]) => this.input.keyboard?.on(event, handler));
+    this._showToastNotice(
+      'Crew test: K kill, V be killed, R reset, [ ] walk, - = size, , . speed, H lobby card',
+    );
+    return keys;
   }
 
   /**
@@ -748,7 +1030,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const dx = walk.x - this._player.x;
     const dy = walk.y - this._player.y;
     const distance = Math.hypot(dx, dy);
-    const arrived = distance <= SHIP_MOVEMENT_SPEED;
+    // A slow frame can run two physics steps, so arrive within two steps' reach.
+    const arrived = distance <= 2 * this._stepSpeed;
     if (arrived || this.time.now > walk.giveUpAt) {
       this._autoWalk = undefined;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
@@ -763,8 +1046,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const stepX = dx / distance;
     const stepY = dy / distance;
     this.matter.body.setVelocity(body, {
-      x: stepX * SHIP_MOVEMENT_SPEED,
-      y: stepY * SHIP_MOVEMENT_SPEED,
+      x: stepX * this._stepSpeed,
+      y: stepY * this._stepSpeed,
     });
     if (Math.abs(stepX) > Math.abs(stepY)) {
       this._showWalk(stepX, 0);

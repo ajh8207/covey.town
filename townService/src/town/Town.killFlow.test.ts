@@ -280,9 +280,9 @@ describe('KillFlow with the real Town as its host (3.B2)', () => {
       });
     });
     it('Judges the range with the Town estimate: a victim walking away is still found', () => {
-      // The victim walks right at 240 px/s for 250 ms, so the estimate is 60 px ahead of the report
+      // The victim walks right at 400 px/s for 150 ms, so the estimate is 60 px ahead of the report
       victim.moveTo(victimSpot.x, victimSpot.y, 'right', true);
-      clock.advance(250);
+      clock.advance(150);
       clearSentEvents();
       const result = flow.kill(idOf(killer), idOf(victim));
       expect(result.body.location.x).toBeCloseTo(victimSpot.x + 60, 5);
