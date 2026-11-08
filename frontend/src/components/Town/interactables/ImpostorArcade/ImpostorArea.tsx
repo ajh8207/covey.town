@@ -199,6 +199,16 @@ export default function ImpostorArea({
           </Button>
         )}
 
+        {status !== 'IN_PROGRESS' && (
+          <Button
+            colorScheme='purple'
+            variant='outline'
+            size='sm'
+            onClick={() => controller.emit('openSettings')}>
+            ⚙️ Match Settings {isHost ? '(Configure)' : '(View)'}
+          </Button>
+        )}
+
         {status === 'IN_PROGRESS' ? (
           <Button colorScheme='teal' onClick={() => townController.launchShipScene()}>
             Enter Ship Scene

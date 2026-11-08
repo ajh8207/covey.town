@@ -1,25 +1,13 @@
+import { ImpostorGameSettings } from '../../types/CoveyTownSocket';
+
 /**
  * Configuration settings for an Impostor game session.
  */
-export interface SessionSettings {
+export interface SessionSettings extends ImpostorGameSettings {
   /** Minimum number of players required to start a game (default: 4) */
   minPlayers: number;
   /** Maximum number of players permitted in a game (default: 10) */
   maxPlayers: number;
-  /** Cooldown in seconds before an Impostor can perform a kill (default: 20) */
-  killCooldownSec: number;
-  /** Cooldown in seconds before an Impostor can trigger a sabotage (default: 30) */
-  sabotageCooldownSec: number;
-  /** Duration in seconds of emergency meeting open discussion (default: 15) */
-  discussionDurationSec: number;
-  /** Duration in seconds of emergency meeting voting phase (default: 30) */
-  votingDurationSec: number;
-  /** Duration in seconds of emergency meeting results reveal phase (default: 5) */
-  resultsDurationSec: number;
-  /** Maximum number of emergency meetings each player may call (default: 1) */
-  emergencyMeetingsPerPlayer: number;
-  /** Number of tasks assigned to each crewmate (default: 4) */
-  tasksPerCrewmate: number;
 }
 
 /**
@@ -92,6 +80,15 @@ export function createSessionSettings(overrides?: Partial<SessionSettings>): Ses
         `maxPlayers (${merged.maxPlayers})`,
     );
   }
+  if (merged.impostorCount !== undefined) {
+    if (
+      !Number.isInteger(merged.impostorCount) ||
+      merged.impostorCount < 1 ||
+      merged.impostorCount > 2
+    ) {
+      throw new Error('Invalid settings: impostorCount must be 1 or 2');
+    }
+  }
   if (
     merged.killCooldownSec < 0 ||
     merged.sabotageCooldownSec < 0 ||
@@ -102,6 +99,9 @@ export function createSessionSettings(overrides?: Partial<SessionSettings>): Ses
     merged.tasksPerCrewmate < 0
   ) {
     throw new Error('Invalid settings: cooldowns, durations, and counts cannot be negative');
+  }
+  if (merged.tasksPerCrewmate === 0) {
+    throw new Error('Invalid settings: tasksPerCrewmate must be at least 1');
   }
 
   return merged;

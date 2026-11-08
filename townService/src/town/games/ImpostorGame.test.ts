@@ -4,10 +4,13 @@ import {
   GAME_NOT_IN_PROGRESS_MESSAGE,
   GAME_NOT_STARTABLE_MESSAGE,
   ONLY_HOST_CAN_START_MESSAGE,
+  ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE,
   PLAYER_ALREADY_IN_GAME_MESSAGE,
   PLAYER_NOT_IN_GAME_MESSAGE,
+  SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS,
 } from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
+import { defaultSessionSettings } from '../impostor/SessionSettings';
 import ImpostorGame, {
   MAX_IMPOSTOR_PLAYERS,
   MIN_IMPOSTOR_PLAYERS,
@@ -339,6 +342,103 @@ describe('ImpostorGame', () => {
       expect(customGame.host).toBe(players[0].id);
       customGame.setHost(players[1].id);
       expect(customGame.host).toBe(players[1].id);
+    });
+  });
+
+  describe('Settings and Dynamic Task Allocation', () => {
+    it('defaults to defaultSessionSettings upon initialization', () => {
+      expect(game.settings).toEqual(defaultSessionSettings);
+      expect(game.state.settings).toEqual(defaultSessionSettings);
+    });
+
+    it('allows the host to update settings in the lobby', () => {
+      game.join(players[0]);
+      expect(game.host).toBe(players[0].id);
+      game.updateSettings(players[0], {
+        tasksPerCrewmate: 6,
+        killCooldownSec: 15,
+        impostorCount: 2,
+      });
+      expect(game.settings.tasksPerCrewmate).toBe(6);
+      expect(game.settings.killCooldownSec).toBe(15);
+      expect(game.settings.impostorCount).toBe(2);
+      expect(game.state.settings?.tasksPerCrewmate).toBe(6);
+    });
+
+    it('prevents non-host from updating settings', () => {
+      game.join(players[0]);
+      game.join(players[1]);
+      expect(game.host).toBe(players[0].id);
+      expect(() =>
+        game.updateSettings(players[1], { tasksPerCrewmate: 6 }),
+      ).toThrow(ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE);
+    });
+
+    it('prevents updating settings when game is in progress or over', () => {
+      for (let i = 0; i < 4; i++) {
+        game.join(players[i]);
+      }
+      game.startGame(players[0]);
+      expect(game.state.status).toBe('IN_PROGRESS');
+      expect(() =>
+        game.updateSettings(players[0], { tasksPerCrewmate: 6 }),
+      ).toThrow(SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS);
+    });
+
+    it('validates settings when updating', () => {
+      game.join(players[0]);
+      expect(() =>
+        game.updateSettings(players[0], { killCooldownSec: -5 }),
+      ).toThrow('Invalid settings: cooldowns, durations, and counts cannot be negative');
+      expect(() =>
+        game.updateSettings(players[0], { impostorCount: 3 }),
+      ).toThrow('Invalid settings: impostorCount must be 1 or 2');
+      expect(() =>
+        game.updateSettings(players[0], { tasksPerCrewmate: 0 }),
+      ).toThrow('Invalid settings: tasksPerCrewmate must be at least 1');
+    });
+
+    it('dynamically computes totalTasks based on tasksPerCrewmate when match starts', () => {
+      for (let i = 0; i < 4; i++) {
+        game.join(players[i]);
+      }
+      game.updateSettings(players[0], { tasksPerCrewmate: 7 });
+      game.startGame(players[0]);
+      // 4 players -> 1 impostor, 3 crewmates -> 3 * 7 = 21 tasks
+      expect(game.state.totalTasks).toBe(21);
+    });
+
+    it('respects impostorCount override from settings on startGame', () => {
+      for (let i = 0; i < 6; i++) {
+        game.join(players[i]);
+      }
+      // Normally 6 players has 1 impostor; override with 2 impostors
+      game.updateSettings(players[0], { impostorCount: 2 });
+      game.startGame(players[0]);
+      // 6 players, 2 impostors -> 4 crewmates -> 4 * 4 = 16 tasks
+      expect(game.state.totalTasks).toBe(16);
+      const impostors = Object.keys(game.assignedRoles || {}).filter(
+        id => game.assignedRoles?.[id] === 'Impostor',
+      );
+      expect(impostors).toHaveLength(2);
+    });
+
+    it('decreases totalTasks by settings.tasksPerCrewmate when crewmate leaves', () => {
+      for (let i = 0; i < 4; i++) {
+        game.join(players[i]);
+      }
+      game.updateSettings(players[0], { tasksPerCrewmate: 6 });
+      game.startGame(players[0]);
+      expect(game.state.totalTasks).toBe(18); // 3 crewmates * 6 tasks = 18
+      const crewmateId = Object.keys(game.assignedRoles || {}).find(
+        id => game.assignedRoles?.[id] === 'Crewmate',
+      );
+      expect(crewmateId).toBeDefined();
+      const crewmatePlayer = players.find(p => p.id === crewmateId);
+      if (crewmatePlayer) {
+        game.leave(crewmatePlayer);
+        expect(game.state.totalTasks).toBe(12); // 18 - 6 = 12
+      }
     });
   });
 });

@@ -29,7 +29,9 @@ import {
   stationInReach,
   usableStations,
 } from '../../classes/impostor/highlights/StationReach';
-import ImpostorSessionController from '../../classes/interactable/ImpostorSessionController';
+import ImpostorSessionController, {
+  DEFAULT_IMPOSTOR_SETTINGS,
+} from '../../classes/interactable/ImpostorSessionController';
 import { isImpostorArea } from '../../types/TypeUtils';
 import TownGameScene from './TownGameScene';
 
@@ -54,10 +56,10 @@ const BASE_VIEW_HEIGHT = 600;
 const MAX_RENDER_SCALE = 2;
 
 /** Width of the lobby card, in view units before the camera zoom. */
-const LOBBY_HUD_WIDTH = 700;
+const LOBBY_HUD_WIDTH = 900;
 
 /** Height of the lobby card, in view units before the camera zoom. */
-const LOBBY_HUD_HEIGHT = 460;
+const LOBBY_HUD_HEIGHT = 550;
 
 const HIGHLIGHT_PATH = '/assets/ui/highlights';
 
@@ -217,6 +219,20 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _gameUpdatedListener?: () => void;
 
   private _toastNotice?: Phaser.GameObjects.Container;
+
+  private _meetingSeats: { name: string; x: number; y: number }[] = [];
+
+  private _lobbyStatusText?: Phaser.GameObjects.Text;
+
+  private _lobbyRosterText?: Phaser.GameObjects.Text;
+
+  private _lobbySettingsSummaryText?: Phaser.GameObjects.Text;
+
+  private _lobbySettingsBtnContainer?: Phaser.GameObjects.Container;
+
+  private _lobbyStartBtnContainer?: Phaser.GameObjects.Container;
+
+  private _isSettingsModalOpen = false;
 
   /**
    * Initializes the scene with the existing town controller.
@@ -409,6 +425,18 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._spawnX = spawnObject.x;
     this._spawnY = spawnObject.y;
     this.resetPlayerToSpawn();
+
+    const meetingObjects = map.objects
+      .flatMap(layer => layer.objects)
+      .filter(object => object.type === 'MeetingSeat' || object.name.startsWith('MeetingSeat'))
+      .sort((a, b) => {
+        const numA = parseInt(a.name.replace('MeetingSeat', ''), 10) || 0;
+        const numB = parseInt(b.name.replace('MeetingSeat', ''), 10) || 0;
+        return numA - numB;
+      });
+    this._meetingSeats = meetingObjects
+      .filter(s => s.x !== undefined && s.y !== undefined)
+      .map(s => ({ name: s.name, x: s.x as number, y: s.y as number }));
     // WASD controls.
     const keyboard = this.input.keyboard;
     if (!keyboard) {
@@ -516,17 +544,41 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const onExitShip = () => {
       this._leaveShip();
     };
+    const onForceMove = (payload: { location: { x?: number; y?: number }; seq: number }) => {
+      if (this._player && payload.location.x !== undefined && payload.location.y !== undefined) {
+        this._player.setPosition(payload.location.x, payload.location.y);
+        const body = this._player.body as MatterJS.BodyType;
+        if (body) {
+          this.matter.body.setVelocity(body, { x: 0, y: 0 });
+        }
+      }
+      this._townController?.ackForceMove(payload.seq);
+    };
+    const onOpenSettings = () => {
+      this._isSettingsModalOpen = true;
+    };
+    const onCloseSettings = () => {
+      this._isSettingsModalOpen = false;
+    };
     this._sessionController?.addListener('gameUpdated', this._gameUpdatedListener);
     this._sessionController?.addListener('playersChange', this._gameUpdatedListener);
+    this._sessionController?.addListener('settingsChange', this._gameUpdatedListener);
+    this._sessionController?.addListener('openSettings', onOpenSettings);
+    this._sessionController?.addListener('closeSettings', onCloseSettings);
     this._townController?.addListener('interactableAreasChanged', this._gameUpdatedListener);
     this._townController?.addListener('exitImpostorShip', onExitShip);
+    this._townController?.addListener('forceMove', onForceMove);
 
     this.events.once('shutdown', () => {
+      this._sessionController?.removeListener('openSettings', onOpenSettings);
+      this._sessionController?.removeListener('closeSettings', onCloseSettings);
+      this._townController?.removeListener('forceMove', onForceMove);
       this._townController?.removeListener('exitImpostorShip', onExitShip);
       if (this._gameUpdatedListener) {
         if (this._sessionController) {
           this._sessionController.removeListener('gameUpdated', this._gameUpdatedListener);
           this._sessionController.removeListener('playersChange', this._gameUpdatedListener);
+          this._sessionController.removeListener('settingsChange', this._gameUpdatedListener);
         }
         this._townController?.removeListener('interactableAreasChanged', this._gameUpdatedListener);
         this._gameUpdatedListener = undefined;
@@ -543,6 +595,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on('keydown-ESC', async () => {
+      if (this._isSettingsModalOpen || this._townController.paused) {
+        return;
+      }
       if (this._leaveConfirmDialog) {
         this._closeLeaveConfirmDialog();
         return;
@@ -563,6 +618,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on('keydown-ENTER', async () => {
+      if (
+        this._isPausedForDialog ||
+        this._townController.paused ||
+        this._isSettingsModalOpen
+      ) {
+        return;
+      }
       if (this._leaveConfirmDialog) {
         this._closeLeaveConfirmDialog();
         await this._leaveShip();
@@ -1125,6 +1187,27 @@ export default class ImpostorShipScene extends Phaser.Scene {
   }
 
   /**
+   * Spawns the player sprite at one of the 10 meeting seats in the cafeteria
+   * corresponding to their index in the players list, and zeroes out velocity.
+   */
+  public spawnPlayerAtCafeteriaSeat(): void {
+    if (!this._player || this._meetingSeats.length === 0) {
+      return;
+    }
+    const ourId = this._townController?.ourPlayer?.id;
+    const playerIndex = this._sessionController?.players.findIndex(p => p.id === ourId) ?? 0;
+    const seatIndex = (playerIndex >= 0 ? playerIndex : 0) % this._meetingSeats.length;
+    const seat = this._meetingSeats[seatIndex];
+    if (seat) {
+      this._player.setPosition(seat.x, seat.y);
+      const body = this._player.body as MatterJS.BodyType;
+      if (body) {
+        this.matter.body.setVelocity(body, { x: 0, y: 0 });
+      }
+    }
+  }
+
+  /**
    * Centres the lobby card in the view. Objects that ignore scrolling are scaled by the camera zoom
    * around the view's centre, so a card centred before the zoom stays centred after it. update()
    * calls this every frame because the view's width follows the window.
@@ -1155,7 +1238,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     hud.add(bg);
 
     const title = this.add
-      .text(350, 40, 'GRAVEYARD SHIFT LOBBY', {
+      .text(450, 40, 'GRAVEYARD SHIFT LOBBY', {
         fontFamily: HUD_FONT,
         fontSize: '34px',
         fontStyle: 'bold',
@@ -1166,32 +1249,73 @@ export default class ImpostorShipScene extends Phaser.Scene {
     hud.add(title);
 
     const statusText = this.add
-      .text(350, 90, '', {
+      .text(450, 85, '', {
         fontFamily: HUD_FONT,
-        fontSize: '24px',
+        fontSize: '22px',
         fontStyle: 'bold',
         color: '#facc15',
         resolution: this._textResolution,
       })
       .setOrigin(0.5);
     hud.add(statusText);
+    this._lobbyStatusText = statusText;
 
-    const rosterText = this.add.text(40, 130, '', {
+    const divider = this.add.graphics();
+    divider.lineStyle(2, 0x334155, 0.8);
+    divider.lineBetween(40, 115, LOBBY_HUD_WIDTH - 40, 115);
+    divider.lineBetween(450, 125, 450, 390);
+    hud.add(divider);
+
+    const rosterHeader = this.add.text(50, 130, 'PLAYERS IN LOBBY:', {
       fontFamily: HUD_FONT,
-      fontSize: '24px',
+      fontSize: '20px',
+      fontStyle: 'bold',
+      color: '#94a3b8',
+      resolution: this._textResolution,
+    });
+    hud.add(rosterHeader);
+
+    const rosterText = this.add.text(50, 165, '', {
+      fontFamily: HUD_FONT,
+      fontSize: '22px',
       color: '#e2e8f0',
       lineSpacing: 10,
       resolution: this._textResolution,
     });
     hud.add(rosterText);
+    this._lobbyRosterText = rosterText;
 
-    const startBtnContainer = this.add.container(350, 350).setScrollFactor(0);
+    const settingsHeader = this.add.text(480, 130, 'MATCH SETTINGS:', {
+      fontFamily: HUD_FONT,
+      fontSize: '20px',
+      fontStyle: 'bold',
+      color: '#60a5fa',
+      resolution: this._textResolution,
+    });
+    hud.add(settingsHeader);
+
+    const settingsSummaryText = this.add.text(480, 165, '', {
+      fontFamily: HUD_FONT,
+      fontSize: '19px',
+      color: '#93c5fd',
+      lineSpacing: 8,
+      resolution: this._textResolution,
+    });
+    hud.add(settingsSummaryText);
+    this._lobbySettingsSummaryText = settingsSummaryText;
+
+    const settingsBtnContainer = this.add.container(665, 360).setScrollFactor(0);
+    hud.add(settingsBtnContainer);
+    this._lobbySettingsBtnContainer = settingsBtnContainer;
+
+    const startBtnContainer = this.add.container(450, 445).setScrollFactor(0);
     hud.add(startBtnContainer);
+    this._lobbyStartBtnContainer = startBtnContainer;
 
     const leavePrompt = this.add
-      .text(350, 420, 'Press [ESC] to Leave Lobby', {
+      .text(450, 515, 'Press [ESC] to Leave Lobby', {
         fontFamily: HUD_FONT,
-        fontSize: '22px',
+        fontSize: '20px',
         color: '#94a3b8',
         fontStyle: 'italic',
         resolution: this._textResolution,
@@ -1223,6 +1347,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       // Tasks done for practice in the lobby start over, so every task can count in the match.
       if (this._lastGameStatus !== 'IN_PROGRESS') {
         this._resetTasks();
+        this.spawnPlayerAtCafeteriaSeat();
       }
       this._lastGameStatus = 'IN_PROGRESS';
       return;
@@ -1262,17 +1387,17 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const isHost = controller?.isHost ?? false;
     const canStart = controller?.canStart ?? false;
 
-    const statusText = this._lobbyHUD.getAt(2) as Phaser.GameObjects.Text;
+    const statusText = this._lobbyStatusText;
     const canStartStatus = canStart ? 'Ready to Start' : 'Waiting for Players';
-    statusText.setText(`${players.length} / ${maxPlayers} Players (${canStartStatus})`);
-    statusText.setColor(canStart ? '#4ade80' : '#facc15');
+    statusText?.setText(`${players.length} / ${maxPlayers} Players (${canStartStatus})`);
+    statusText?.setColor(canStart ? '#4ade80' : '#facc15');
 
-    const rosterText = this._lobbyHUD.getAt(3) as Phaser.GameObjects.Text;
+    const rosterText = this._lobbyRosterText;
     const ourPlayerId = this._townController?.ourPlayer?.id;
     const hostId = controller?.host?.id;
 
     if (players.length === 0) {
-      rosterText.setText('Waiting for players to join...');
+      rosterText?.setText('Waiting for players to join...');
     } else {
       const names = players.slice(0, 5).map(p => {
         let tag = p.userName;
@@ -1283,15 +1408,70 @@ export default class ImpostorShipScene extends Phaser.Scene {
       if (players.length > 5) {
         names.push(`...and ${players.length - 5} more`);
       }
-      rosterText.setText(names.join('\n'));
+      rosterText?.setText(names.join('\n'));
     }
 
-    const startBtnContainer = this._lobbyHUD.getAt(4) as Phaser.GameObjects.Container;
+    const settings = controller?.settings ?? DEFAULT_IMPOSTOR_SETTINGS;
+    if (this._lobbySettingsSummaryText) {
+      const impostorLabel =
+        settings.impostorCount !== undefined ? `${settings.impostorCount}` : 'Auto (1-2)';
+      const lines = [
+        `• Tasks / Crew: ${settings.tasksPerCrewmate}`,
+        `• Impostors: ${impostorLabel}`,
+        `• Kill Cooldown: ${settings.killCooldownSec}s`,
+        `• Sabotage Cooldown: ${settings.sabotageCooldownSec}s`,
+        `• Meetings / Player: ${settings.emergencyMeetingsPerPlayer}`,
+        `• Voting Duration: ${settings.votingDurationSec}s`,
+      ];
+      this._lobbySettingsSummaryText.setText(lines.join('\n'));
+    }
+
+    if (this._lobbySettingsBtnContainer) {
+      this._lobbySettingsBtnContainer.removeAll(true);
+      const sBtnW = 260;
+      const sBtnH = 44;
+      const sBtn = this.add
+        .rectangle(0, 0, sBtnW, sBtnH, isHost ? 0x2563eb : 0x334155)
+        .setScrollFactor(0)
+        .setInteractive({ useHandCursor: true });
+
+      const sBtnText = this.add
+        .text(0, 0, isHost ? '⚙️ CONFIGURE SETTINGS' : '⚙️ VIEW SETTINGS', {
+          fontFamily: HUD_FONT,
+          fontSize: '17px',
+          fontStyle: 'bold',
+          color: '#ffffff',
+          resolution: this._textResolution,
+        })
+        .setOrigin(0.5);
+
+      sBtn.on('pointerdown', () => {
+        if (
+          this._isPausedForDialog ||
+          this._townController?.paused ||
+          this._isSettingsModalOpen
+        ) {
+          return;
+        }
+        this._sessionController?.emit('openSettings');
+      });
+      sBtn.on('pointerover', () => {
+        sBtn.setFillStyle(isHost ? 0x3b82f6 : 0x475569);
+      });
+      sBtn.on('pointerout', () => {
+        sBtn.setFillStyle(isHost ? 0x2563eb : 0x334155);
+      });
+
+      this._lobbySettingsBtnContainer.add([sBtn, sBtnText]);
+    }
+
+    const startBtnContainer = this._lobbyStartBtnContainer;
+    if (!startBtnContainer) return;
     startBtnContainer.removeAll(true);
 
     if (isHost) {
-      const btnW = 340;
-      const btnH = 65;
+      const btnW = 360;
+      const btnH = 62;
 
       if (canStart) {
         const startBtn = this.add
@@ -1319,6 +1499,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
           .setOrigin(0.5);
 
         startBtn.on('pointerdown', async () => {
+          if (
+            this._isPausedForDialog ||
+            this._townController?.paused ||
+            this._isSettingsModalOpen
+          ) {
+            return;
+          }
           try {
             await this._sessionController?.startGame();
           } catch (err) {
@@ -1351,6 +1538,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
           .setOrigin(0.5);
 
         waitingBtn.on('pointerdown', () => {
+          if (
+            this._isPausedForDialog ||
+            this._townController?.paused ||
+            this._isSettingsModalOpen
+          ) {
+            return;
+          }
           this._showToastNotice(
             `Need at least ${minPlayers} players to start ` +
               `(${players.length}/${minPlayers} joined)`,

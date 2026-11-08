@@ -270,6 +270,30 @@ export interface ImpostorGameState extends GameState {
   playerNames?: Readonly<Record<PlayerID, string>>;
   /** Whether the match is in the post-game concluding decision phase */
   isConcluding?: boolean;
+  /** Configurable settings for the session (cooldowns, task counts, timers, etc.) */
+  settings?: ImpostorGameSettings;
+}
+
+/**
+ * Configurable settings for an Impostor game session.
+ */
+export interface ImpostorGameSettings {
+  /** Optional override for number of impostors (1 or 2) */
+  impostorCount?: number;
+  /** Cooldown in seconds before an Impostor can perform a kill (default: 20) */
+  killCooldownSec: number;
+  /** Cooldown in seconds before an Impostor can trigger a sabotage (default: 30) */
+  sabotageCooldownSec: number;
+  /** Duration in seconds of emergency meeting open discussion (default: 15) */
+  discussionDurationSec: number;
+  /** Duration in seconds of emergency meeting voting phase (default: 30) */
+  votingDurationSec: number;
+  /** Duration in seconds of emergency meeting results reveal phase (default: 5) */
+  resultsDurationSec: number;
+  /** Maximum number of emergency meetings each player may call (default: 1) */
+  emergencyMeetingsPerPlayer: number;
+  /** Number of tasks assigned to each crewmate (default: 4) */
+  tasksPerCrewmate: number;
 }
 
 /**
@@ -422,7 +446,8 @@ export type InteractableCommand =
   | GameMoveCommand<ConnectFourMove>
   | ImpostorCommand
   | StartGameCommand
-  | LeaveGameCommand;
+  | LeaveGameCommand
+  | UpdateSettingsCommand;
 export interface ViewingAreaUpdateCommand  {
   type: 'ViewingAreaUpdate';
   update: ViewingArea;
@@ -451,6 +476,14 @@ export interface ImpostorCommand {
   gameID: GameInstanceID;
   move: ImpostorMove;
 }
+/**
+ * Command to update configurable game settings in the lobby before a match starts
+ */
+export interface UpdateSettingsCommand {
+  type: 'UpdateSettings';
+  gameID: GameInstanceID;
+  settings: Partial<ImpostorGameSettings>;
+}
 export type InteractableCommandReturnType<CommandType extends InteractableCommand> = 
   CommandType extends JoinGameCommand ? { gameID: string}:
   CommandType extends ViewingAreaUpdateCommand ? undefined :
@@ -458,6 +491,7 @@ export type InteractableCommandReturnType<CommandType extends InteractableComman
   CommandType extends ImpostorCommand ? undefined :
   CommandType extends LeaveGameCommand ? undefined :
   CommandType extends StartGameCommand ? undefined :
+  CommandType extends UpdateSettingsCommand ? undefined :
   never;
 
 export type InteractableCommandResponse<MessageType> = {

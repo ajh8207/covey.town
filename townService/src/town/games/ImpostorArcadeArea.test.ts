@@ -9,6 +9,7 @@ import {
 import Player from '../../lib/Player';
 import {
   GameMove,
+  ImpostorGameSettings,
   ImpostorGameState,
   ImpostorMove,
   ImpostorRole,
@@ -99,6 +100,24 @@ class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
     this.state = {
       ...this.state,
       isConcluding,
+    };
+  }
+
+  public updateSettings(player: Player, settings: Partial<ImpostorGameSettings>): void {
+    this.state = {
+      ...this.state,
+      settings: {
+        ...(this.state.settings ?? {
+          killCooldownSec: 20,
+          sabotageCooldownSec: 30,
+          discussionDurationSec: 15,
+          votingDurationSec: 30,
+          resultsDurationSec: 5,
+          emergencyMeetingsPerPlayer: 1,
+          tasksPerCrewmate: 4,
+        }),
+        ...settings,
+      },
     };
   }
 
@@ -376,6 +395,74 @@ describe('ImpostorArcadeArea', () => {
         move: { moveType: 'CallMeeting' },
       });
       expect(interactableUpdateSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('UpdateSettings command', () => {
+    it('Calls updateSettings on game and updates interactable state', () => {
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      const updateSettingsSpy = jest.spyOn(game, 'updateSettings');
+      interactableUpdateSpy.mockClear();
+
+      const result = gameArea.handleCommand(
+        {
+          type: 'UpdateSettings',
+          gameID,
+          settings: { tasksPerCrewmate: 6, killCooldownSec: 15 },
+        },
+        player1,
+      );
+      expect(result).toBeUndefined();
+      expect(updateSettingsSpy).toHaveBeenCalledWith(player1, {
+        tasksPerCrewmate: 6,
+        killCooldownSec: 15,
+      });
+      expect(game.state.settings?.tasksPerCrewmate).toBe(6);
+      expect(interactableUpdateSpy).toHaveBeenCalled();
+    });
+
+    it('Throws GAME_NOT_IN_PROGRESS_MESSAGE if no active game exists', () => {
+      expect(() =>
+        gameArea.handleCommand(
+          {
+            type: 'UpdateSettings',
+            gameID: nanoid(),
+            settings: { tasksPerCrewmate: 6 },
+          },
+          player1,
+        ),
+      ).toThrowError(GAME_NOT_IN_PROGRESS_MESSAGE);
+    });
+
+    it('Throws GAME_ID_MISSMATCH_MESSAGE if game ID does not match', () => {
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      expect(() =>
+        gameArea.handleCommand(
+          {
+            type: 'UpdateSettings',
+            gameID: nanoid(),
+            settings: { tasksPerCrewmate: 6 },
+          },
+          player1,
+        ),
+      ).toThrowError(GAME_ID_MISSMATCH_MESSAGE);
+    });
+
+    it('Forwards errors thrown by game.updateSettings', () => {
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      jest.spyOn(game, 'updateSettings').mockImplementation(() => {
+        throw new Error('Only the host can modify settings');
+      });
+      expect(() =>
+        gameArea.handleCommand(
+          {
+            type: 'UpdateSettings',
+            gameID,
+            settings: { tasksPerCrewmate: 6 },
+          },
+          player2,
+        ),
+      ).toThrowError('Only the host can modify settings');
     });
   });
 
