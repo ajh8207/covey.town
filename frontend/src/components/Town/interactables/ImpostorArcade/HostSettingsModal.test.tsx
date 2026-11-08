@@ -116,6 +116,29 @@ describe('HostSettingsModal', () => {
     });
   });
 
+  it('Sends impostorCount null when selecting Auto after custom count', async () => {
+    controller.mockIsHost = true;
+    controller.mockSettings = {
+      ...defaultImpostorSettings,
+      impostorCount: 2,
+    };
+    renderModal(true);
+
+    const impostorSelect = screen.getByLabelText(/Impostors Count/i);
+    fireEvent.change(impostorSelect, { target: { value: 'auto' } });
+
+    const saveButton = screen.getByText('Save Settings');
+    fireEvent.click(saveButton);
+
+    await waitFor(() => {
+      expect(controller.updateSettingsSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          impostorCount: null,
+        }),
+      );
+    });
+  });
+
   it('Resets settings to defaults when Reset Defaults is clicked', () => {
     controller.mockIsHost = true;
     controller.mockSettings = {

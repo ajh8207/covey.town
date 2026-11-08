@@ -90,6 +90,13 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
         throw new InvalidParametersError(`Invalid settings: unrecognized setting '${key}'`);
       }
     }
+    const target = { ...this.state.settings };
+    if (
+      'impostorCount' in newSettings &&
+      (newSettings.impostorCount === null || newSettings.impostorCount === undefined)
+    ) {
+      delete target.impostorCount;
+    }
     const sanitizedOverrides: Partial<SessionSettings> = {};
     for (const key of ALLOWED_HOST_SETTING_KEYS) {
       if (key in newSettings) {
@@ -98,9 +105,12 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
         )[key];
       }
     }
+    if (sanitizedOverrides.impostorCount === null) {
+      delete sanitizedOverrides.impostorCount;
+    }
     try {
       const merged = createSessionSettings({
-        ...this.state.settings,
+        ...target,
         ...sanitizedOverrides,
       });
       this.state = {
@@ -271,12 +281,13 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     if (this._players.length < MIN_IMPOSTOR_PLAYERS) {
       throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
     }
-    if (
-      this.settings.impostorCount !== undefined &&
-      this.settings.impostorCount * 2 >= this._players.length
-    ) {
+    const customImpostors =
+      this.settings.impostorCount !== null && this.settings.impostorCount !== undefined
+        ? this.settings.impostorCount
+        : undefined;
+    if (customImpostors !== undefined && customImpostors * 2 >= this._players.length) {
       throw new InvalidParametersError(
-        `Cannot start game: impostorCount (${this.settings.impostorCount}) must be strictly ` +
+        `Cannot start game: impostorCount (${customImpostors}) must be strictly ` +
           `less than half the player count (${this._players.length})`,
       );
     }
@@ -285,7 +296,7 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       this._players.map(p => p.id),
       {
         settings: this.settings,
-        impostorCount: this.settings.impostorCount,
+        impostorCount: customImpostors,
       },
     );
     this._roleAssignment = assignment;

@@ -115,7 +115,9 @@ export function createSessionSettings(overrides?: Partial<SessionSettings>): Ses
         `maxPlayers (${merged.maxPlayers})`,
     );
   }
-  if (merged.impostorCount !== undefined) {
+  if (merged.impostorCount === null || merged.impostorCount === undefined) {
+    merged.impostorCount = undefined;
+  } else {
     const val = merged.impostorCount;
     if (typeof val !== 'number' || Number.isNaN(val) || !Number.isFinite(val)) {
       throw new Error('Invalid settings: impostorCount must be a valid number');

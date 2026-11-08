@@ -278,8 +278,8 @@ export interface ImpostorGameState extends GameState {
  * Configurable settings for an Impostor game session.
  */
 export interface ImpostorGameSettings {
-  /** Optional override for number of impostors (1 or 2) */
-  impostorCount?: number;
+  /** Optional override for number of impostors (1 or 2, or null/undefined for auto) */
+  impostorCount?: number | null;
   /** Cooldown in seconds before an Impostor can perform a kill (default: 20) */
   killCooldownSec: number;
   /** Cooldown in seconds before an Impostor can trigger a sabotage (default: 30) */

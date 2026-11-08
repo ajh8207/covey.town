@@ -107,7 +107,7 @@ export default function HostSettingsModal({
     try {
       await controller.updateSettings({
         tasksPerCrewmate: Number(settings.tasksPerCrewmate),
-        impostorCount: settings.impostorCount ? Number(settings.impostorCount) : undefined,
+        impostorCount: settings.impostorCount ? Number(settings.impostorCount) : null,
         killCooldownSec: Number(settings.killCooldownSec),
         sabotageCooldownSec: Number(settings.sabotageCooldownSec),
         emergencyMeetingsPerPlayer: Number(settings.emergencyMeetingsPerPlayer),
@@ -305,12 +305,15 @@ export default function HostSettingsModal({
                 <Input
                   type='number'
                   min={0}
-                  max={60}
+                  max={120}
                   value={settings.discussionDurationSec}
                   onChange={e =>
                     setSettings(prev => ({
                       ...prev,
-                      discussionDurationSec: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      discussionDurationSec: Math.max(
+                        0,
+                        Math.min(120, parseInt(e.target.value, 10) || 0),
+                      ),
                     }))
                   }
                   bg='gray.800'
@@ -324,13 +327,16 @@ export default function HostSettingsModal({
                 </FormLabel>
                 <Input
                   type='number'
-                  min={2}
-                  max={15}
+                  min={5}
+                  max={30}
                   value={settings.resultsDurationSec}
                   onChange={e =>
                     setSettings(prev => ({
                       ...prev,
-                      resultsDurationSec: Math.max(1, parseInt(e.target.value, 10) || 1),
+                      resultsDurationSec: Math.max(
+                        5,
+                        Math.min(30, parseInt(e.target.value, 10) || 5),
+                      ),
                     }))
                   }
                   bg='gray.800'

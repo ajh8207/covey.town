@@ -432,6 +432,15 @@ describe('ImpostorGame', () => {
       expect(game.state.status).toBe('IN_PROGRESS');
     });
 
+    it('allows resetting impostorCount back to Auto after setting a custom value', () => {
+      game.join(players[0]);
+      game.updateSettings(players[0], { impostorCount: 2 });
+      expect(game.settings.impostorCount).toBe(2);
+
+      game.updateSettings(players[0], { impostorCount: null });
+      expect(game.settings.impostorCount).toBeUndefined();
+    });
+
     it('dynamically computes totalTasks based on tasksPerCrewmate when match starts', () => {
       for (let i = 0; i < 4; i++) {
         game.join(players[i]);
