@@ -30,7 +30,7 @@ import {
   usableStations,
 } from '../../classes/impostor/highlights/StationReach';
 import ImpostorSessionController, {
-  DEFAULT_IMPOSTOR_SETTINGS,
+  defaultImpostorSettings,
 } from '../../classes/interactable/ImpostorSessionController';
 import { isImpostorArea } from '../../types/TypeUtils';
 import TownGameScene from './TownGameScene';
@@ -618,11 +618,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     });
 
     this.input.keyboard?.on('keydown-ENTER', async () => {
-      if (
-        this._isPausedForDialog ||
-        this._townController.paused ||
-        this._isSettingsModalOpen
-      ) {
+      if (this._isPausedForDialog || this._townController.paused || this._isSettingsModalOpen) {
         return;
       }
       if (this._leaveConfirmDialog) {
@@ -1411,7 +1407,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       rosterText?.setText(names.join('\n'));
     }
 
-    const settings = controller?.settings ?? DEFAULT_IMPOSTOR_SETTINGS;
+    const settings = controller?.settings ?? defaultImpostorSettings;
     if (this._lobbySettingsSummaryText) {
       const impostorLabel =
         settings.impostorCount !== undefined ? `${settings.impostorCount}` : 'Auto (1-2)';
@@ -1446,11 +1442,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         .setOrigin(0.5);
 
       sBtn.on('pointerdown', () => {
-        if (
-          this._isPausedForDialog ||
-          this._townController?.paused ||
-          this._isSettingsModalOpen
-        ) {
+        if (this._isPausedForDialog || this._townController?.paused || this._isSettingsModalOpen) {
           return;
         }
         this._sessionController?.emit('openSettings');

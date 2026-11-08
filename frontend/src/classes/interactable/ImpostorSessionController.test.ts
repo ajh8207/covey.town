@@ -23,7 +23,7 @@ import {
   PLAYER_NOT_IN_GAME_ERROR,
 } from './GameAreaController';
 import ImpostorSessionController, {
-  DEFAULT_IMPOSTOR_SETTINGS,
+  defaultImpostorSettings,
   useImpostorPhase,
   useImpostorSettings,
   useMyRole,
@@ -306,12 +306,12 @@ describe('ImpostorSessionController', () => {
 
     it('Returns default settings when not provided on model', () => {
       const controller = impostorControllerWithProps({});
-      expect(controller.settings).toEqual(DEFAULT_IMPOSTOR_SETTINGS);
+      expect(controller.settings).toEqual(defaultImpostorSettings);
     });
 
     it('Returns custom settings from model when present', () => {
       const customSettings: ImpostorGameSettings = {
-        ...DEFAULT_IMPOSTOR_SETTINGS,
+        ...defaultImpostorSettings,
         tasksPerCrewmate: 6,
         killCooldownSec: 15,
       };
@@ -549,7 +549,7 @@ describe('ImpostorSessionController', () => {
       // Updated settings
       const nextModel = JSON.parse(JSON.stringify(sameModel));
       const updatedSettings: ImpostorGameSettings = {
-        ...DEFAULT_IMPOSTOR_SETTINGS,
+        ...defaultImpostorSettings,
         tasksPerCrewmate: 6,
       };
       nextModel.game.state.settings = updatedSettings;
@@ -612,9 +612,9 @@ describe('ImpostorSessionController', () => {
         const controller = impostorControllerWithProps({
           undefinedGame: true,
         });
-        await expect(
-          controller.updateSettings({ tasksPerCrewmate: 6 }),
-        ).rejects.toThrow(NO_GAME_IN_PROGRESS_ERROR);
+        await expect(controller.updateSettings({ tasksPerCrewmate: 6 })).rejects.toThrow(
+          NO_GAME_IN_PROGRESS_ERROR,
+        );
       });
 
       it('Sends UpdateSettings command with specified settings', async () => {
@@ -831,10 +831,10 @@ describe('ImpostorSessionController', () => {
       it('Returns initial settings and updates on settingsChange', () => {
         const controller = impostorControllerWithProps({});
         render(React.createElement(SettingsComponent, { controller }));
-        expect(settingsValue).toEqual(DEFAULT_IMPOSTOR_SETTINGS);
+        expect(settingsValue).toEqual(defaultImpostorSettings);
 
         const newSettings: ImpostorGameSettings = {
-          ...DEFAULT_IMPOSTOR_SETTINGS,
+          ...defaultImpostorSettings,
           tasksPerCrewmate: 8,
           killCooldownSec: 10,
         };

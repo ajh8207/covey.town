@@ -4,7 +4,7 @@ import { mock } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
 import React from 'react';
 import ImpostorSessionController, {
-  DEFAULT_IMPOSTOR_SETTINGS,
+  defaultImpostorSettings,
 } from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import TownController from '../../../../classes/TownController';
@@ -24,7 +24,7 @@ class MockHostSessionController extends ImpostorSessionController {
 
   public mockIsHost = true;
 
-  public mockSettings: ImpostorGameSettings = { ...DEFAULT_IMPOSTOR_SETTINGS };
+  public mockSettings: ImpostorGameSettings = { ...defaultImpostorSettings };
 
   public updateSettingsSpy = jest.fn().mockResolvedValue(undefined);
 
@@ -94,9 +94,7 @@ describe('HostSettingsModal', () => {
 
     expect(screen.getByText('READ-ONLY')).toBeInTheDocument();
     expect(screen.queryByText('Save Settings')).not.toBeInTheDocument();
-    expect(
-      screen.getByText(/Only the host can modify match settings/i),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Only the host can modify match settings/i)).toBeInTheDocument();
   });
 
   it('Saves modified settings and invokes controller.updateSettings', async () => {
@@ -121,7 +119,7 @@ describe('HostSettingsModal', () => {
   it('Resets settings to defaults when Reset Defaults is clicked', () => {
     controller.mockIsHost = true;
     controller.mockSettings = {
-      ...DEFAULT_IMPOSTOR_SETTINGS,
+      ...defaultImpostorSettings,
       tasksPerCrewmate: 8,
     };
     renderModal(true);

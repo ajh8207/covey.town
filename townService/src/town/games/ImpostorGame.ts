@@ -258,10 +258,13 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
     }
 
-    const assignment = assignRoles(this._players.map(p => p.id), {
-      settings: this.settings,
-      impostorCount: this.settings.impostorCount,
-    });
+    const assignment = assignRoles(
+      this._players.map(p => p.id),
+      {
+        settings: this.settings,
+        impostorCount: this.settings.impostorCount,
+      },
+    );
     this._roleAssignment = assignment;
     const finalRoles: Record<PlayerID, ImpostorRole> = {};
     const playerNames: Record<PlayerID, string> = {};

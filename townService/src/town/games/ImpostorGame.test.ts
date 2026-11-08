@@ -369,9 +369,9 @@ describe('ImpostorGame', () => {
       game.join(players[0]);
       game.join(players[1]);
       expect(game.host).toBe(players[0].id);
-      expect(() =>
-        game.updateSettings(players[1], { tasksPerCrewmate: 6 }),
-      ).toThrow(ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE);
+      expect(() => game.updateSettings(players[1], { tasksPerCrewmate: 6 })).toThrow(
+        ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE,
+      );
     });
 
     it('prevents updating settings when game is in progress or over', () => {
@@ -380,22 +380,22 @@ describe('ImpostorGame', () => {
       }
       game.startGame(players[0]);
       expect(game.state.status).toBe('IN_PROGRESS');
-      expect(() =>
-        game.updateSettings(players[0], { tasksPerCrewmate: 6 }),
-      ).toThrow(SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS);
+      expect(() => game.updateSettings(players[0], { tasksPerCrewmate: 6 })).toThrow(
+        SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS,
+      );
     });
 
     it('validates settings when updating', () => {
       game.join(players[0]);
-      expect(() =>
-        game.updateSettings(players[0], { killCooldownSec: -5 }),
-      ).toThrow('Invalid settings: cooldowns, durations, and counts cannot be negative');
-      expect(() =>
-        game.updateSettings(players[0], { impostorCount: 3 }),
-      ).toThrow('Invalid settings: impostorCount must be 1 or 2');
-      expect(() =>
-        game.updateSettings(players[0], { tasksPerCrewmate: 0 }),
-      ).toThrow('Invalid settings: tasksPerCrewmate must be at least 1');
+      expect(() => game.updateSettings(players[0], { killCooldownSec: -5 })).toThrow(
+        'Invalid settings: cooldowns, durations, and counts cannot be negative',
+      );
+      expect(() => game.updateSettings(players[0], { impostorCount: 3 })).toThrow(
+        'Invalid settings: impostorCount must be 1 or 2',
+      );
+      expect(() => game.updateSettings(players[0], { tasksPerCrewmate: 0 })).toThrow(
+        'Invalid settings: tasksPerCrewmate must be at least 1',
+      );
     });
 
     it('dynamically computes totalTasks based on tasksPerCrewmate when match starts', () => {

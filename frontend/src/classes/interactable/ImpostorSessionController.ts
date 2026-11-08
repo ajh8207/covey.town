@@ -24,7 +24,7 @@ import GameAreaController, {
   PLAYER_NOT_IN_GAME_ERROR,
 } from './GameAreaController';
 
-export const DEFAULT_IMPOSTOR_SETTINGS: Readonly<ImpostorGameSettings> = Object.freeze({
+export const defaultImpostorSettings: Readonly<ImpostorGameSettings> = Object.freeze({
   killCooldownSec: 20,
   sabotageCooldownSec: 30,
   discussionDurationSec: 15,
@@ -139,7 +139,7 @@ export default class ImpostorSessionController extends GameAreaController<
    * Configurable session settings (cooldowns, task counts, durations).
    */
   get settings(): ImpostorGameSettings {
-    return this._model.game?.state.settings ?? DEFAULT_IMPOSTOR_SETTINGS;
+    return this._model.game?.state.settings ?? defaultImpostorSettings;
   }
 
   /**
@@ -679,9 +679,7 @@ export function useMyRole(controller: ImpostorSessionController): ImpostorRole |
  * @param controller ImpostorSessionController to subscribe to
  * @returns Configurable ImpostorGameSettings for the active session
  */
-export function useImpostorSettings(
-  controller: ImpostorSessionController,
-): ImpostorGameSettings {
+export function useImpostorSettings(controller: ImpostorSessionController): ImpostorGameSettings {
   const [settings, setSettings] = useState<ImpostorGameSettings>(controller.settings);
   useEffect(() => {
     controller.addListener('settingsChange', setSettings);

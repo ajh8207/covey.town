@@ -21,7 +21,7 @@ import {
 } from '@chakra-ui/react';
 import React, { useCallback, useEffect, useState } from 'react';
 import ImpostorSessionController, {
-  DEFAULT_IMPOSTOR_SETTINGS,
+  defaultImpostorSettings,
 } from '../../../../classes/interactable/ImpostorSessionController';
 import useTownController from '../../../../hooks/useTownController';
 import { ImpostorGameSettings } from '../../../../types/CoveyTownSocket';
@@ -137,7 +137,7 @@ export default function HostSettingsModal({
   };
 
   const handleResetDefaults = () => {
-    setSettings({ ...DEFAULT_IMPOSTOR_SETTINGS });
+    setSettings({ ...defaultImpostorSettings });
   };
 
   return (
@@ -208,8 +208,7 @@ export default function HostSettingsModal({
                     }))
                   }
                   bg='gray.800'
-                  borderColor='gray.600'
-                >
+                  borderColor='gray.600'>
                   <option value='auto'>Auto (1 for 4-6, 2 for 7-10)</option>
                   <option value='1'>1 Impostor</option>
                   <option value='2'>2 Impostors</option>
@@ -350,8 +349,7 @@ export default function HostSettingsModal({
                   variant='outline'
                   colorScheme='gray'
                   size='sm'
-                  onClick={handleResetDefaults}
-                >
+                  onClick={handleResetDefaults}>
                   Reset Defaults
                 </Button>
                 <Button
@@ -359,8 +357,7 @@ export default function HostSettingsModal({
                   size='sm'
                   onClick={handleSave}
                   isLoading={isSaving}
-                  loadingText='Saving'
-                >
+                  loadingText='Saving'>
                   Save Settings
                 </Button>
               </>
