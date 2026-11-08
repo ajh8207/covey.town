@@ -3,8 +3,10 @@ import InvalidParametersError, {
   GAME_NOT_IN_PROGRESS_MESSAGE,
   GAME_NOT_STARTABLE_MESSAGE,
   ONLY_HOST_CAN_START_MESSAGE,
+  ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE,
   PLAYER_ALREADY_IN_GAME_MESSAGE,
   PLAYER_NOT_IN_GAME_MESSAGE,
+  SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS,
 } from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
 import {
@@ -17,11 +19,17 @@ import {
   PlayerID,
 } from '../../types/CoveyTownSocket';
 import { assignRoles, RoleAssignment } from '../impostor/RoleAssigner';
+import {
+  ALLOWED_HOST_SETTING_KEYS,
+  createSessionSettings,
+  defaultSessionSettings,
+  SessionSettings,
+} from '../impostor/SessionSettings';
 import Game from './Game';
 
-export const MIN_IMPOSTOR_PLAYERS = 4;
-export const MAX_IMPOSTOR_PLAYERS = 10;
-export const TASKS_PER_PLAYER = 4;
+export const MIN_IMPOSTOR_PLAYERS = defaultSessionSettings.minPlayers;
+export const MAX_IMPOSTOR_PLAYERS = defaultSessionSettings.maxPlayers;
+export const TASKS_PER_PLAYER = defaultSessionSettings.tasksPerCrewmate;
 
 /**
  * An ImpostorGame manages the state and lifecycle of a social deduction game.
@@ -41,6 +49,7 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       tasksCompleted: 0,
       totalTasks: 0,
       isMeetingActive: false,
+      settings: defaultSessionSettings,
     });
   }
 
@@ -50,6 +59,67 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
    */
   public get host(): PlayerID | undefined {
     return this._players[0]?.id;
+  }
+
+  /**
+   * The current session settings.
+   */
+  public get settings(): SessionSettings {
+    return (this.state.settings as SessionSettings) ?? defaultSessionSettings;
+  }
+
+  /**
+   * Updates configurable session settings. Only the host can update settings,
+   * and only while in the lobby before the match has started.
+   *
+   * @param player The player requesting the settings update
+   * @param newSettings Partial settings to merge and apply
+   * @throws InvalidParametersError if game is already in progress or over
+   * @throws InvalidParametersError if player is not the host
+   * @throws InvalidParametersError if any setting value is invalid
+   */
+  public updateSettings(player: Player, newSettings: Partial<SessionSettings>): void {
+    if (this.state.status === 'IN_PROGRESS' || this.state.status === 'OVER') {
+      throw new InvalidParametersError(SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS);
+    }
+    if (player.id !== this.host) {
+      throw new InvalidParametersError(ONLY_HOST_CAN_UPDATE_SETTINGS_MESSAGE);
+    }
+    for (const key of Object.keys(newSettings)) {
+      if (!ALLOWED_HOST_SETTING_KEYS.includes(key as typeof ALLOWED_HOST_SETTING_KEYS[number])) {
+        throw new InvalidParametersError(`Invalid settings: unrecognized setting '${key}'`);
+      }
+    }
+    const target = { ...this.state.settings };
+    if (
+      'impostorCount' in newSettings &&
+      (newSettings.impostorCount === null || newSettings.impostorCount === undefined)
+    ) {
+      delete target.impostorCount;
+    }
+    const sanitizedOverrides: Partial<SessionSettings> = {};
+    for (const key of ALLOWED_HOST_SETTING_KEYS) {
+      if (key in newSettings) {
+        (sanitizedOverrides as Record<string, unknown>)[key] = (
+          newSettings as Record<string, unknown>
+        )[key];
+      }
+    }
+    if (sanitizedOverrides.impostorCount === null) {
+      delete sanitizedOverrides.impostorCount;
+    }
+    try {
+      const merged = createSessionSettings({
+        ...target,
+        ...sanitizedOverrides,
+      });
+      this.state = {
+        ...this.state,
+        settings: merged,
+      };
+    } catch (e) {
+      throw new InvalidParametersError((e as Error).message);
+    }
   }
 
   /**
@@ -166,7 +236,7 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       const leavingPlayerRole = this._assignedRoles?.[player.id];
       let newTotalTasks = this.state.totalTasks;
       if (leavingPlayerRole === 'Crewmate') {
-        newTotalTasks = Math.max(0, this.state.totalTasks - TASKS_PER_PLAYER);
+        newTotalTasks = Math.max(0, this.state.totalTasks - this.settings.tasksPerCrewmate);
       }
       this.state = {
         ...this.state,
@@ -211,8 +281,24 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
     if (this._players.length < MIN_IMPOSTOR_PLAYERS) {
       throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
     }
+    const customImpostors =
+      this.settings.impostorCount !== null && this.settings.impostorCount !== undefined
+        ? this.settings.impostorCount
+        : undefined;
+    if (customImpostors !== undefined && customImpostors * 2 >= this._players.length) {
+      throw new InvalidParametersError(
+        `Cannot start game: impostorCount (${customImpostors}) must be strictly ` +
+          `less than half the player count (${this._players.length})`,
+      );
+    }
 
-    const assignment = assignRoles(this._players.map(p => p.id));
+    const assignment = assignRoles(
+      this._players.map(p => p.id),
+      {
+        settings: this.settings,
+        impostorCount: customImpostors,
+      },
+    );
     this._roleAssignment = assignment;
     const finalRoles: Record<PlayerID, ImpostorRole> = {};
     const playerNames: Record<PlayerID, string> = {};
@@ -235,7 +321,7 @@ export default class ImpostorGame extends Game<ImpostorGameState, ImpostorMove> 
       deadPlayers: [],
       bodies: [],
       tasksCompleted: 0,
-      totalTasks: crewmateCount * TASKS_PER_PLAYER,
+      totalTasks: crewmateCount * this.settings.tasksPerCrewmate,
       isMeetingActive: false,
       playerNames,
     };

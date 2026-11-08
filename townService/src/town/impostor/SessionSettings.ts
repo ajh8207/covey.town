@@ -1,25 +1,13 @@
+import { ImpostorGameSettings } from '../../types/CoveyTownSocket';
+
 /**
  * Configuration settings for an Impostor game session.
  */
-export interface SessionSettings {
+export interface SessionSettings extends ImpostorGameSettings {
   /** Minimum number of players required to start a game (default: 4) */
   minPlayers: number;
   /** Maximum number of players permitted in a game (default: 10) */
   maxPlayers: number;
-  /** Cooldown in seconds before an Impostor can perform a kill (default: 20) */
-  killCooldownSec: number;
-  /** Cooldown in seconds before an Impostor can trigger a sabotage (default: 30) */
-  sabotageCooldownSec: number;
-  /** Duration in seconds of emergency meeting open discussion (default: 15) */
-  discussionDurationSec: number;
-  /** Duration in seconds of emergency meeting voting phase (default: 30) */
-  votingDurationSec: number;
-  /** Duration in seconds of emergency meeting results reveal phase (default: 5) */
-  resultsDurationSec: number;
-  /** Maximum number of emergency meetings each player may call (default: 1) */
-  emergencyMeetingsPerPlayer: number;
-  /** Number of tasks assigned to each crewmate (default: 4) */
-  tasksPerCrewmate: number;
 }
 
 /**
@@ -71,17 +59,52 @@ export function impostorCountForPlayerCount(
 }
 
 /**
+ * Allowed settings keys that can be configured by a player.
+ */
+export const ALLOWED_HOST_SETTING_KEYS: ReadonlyArray<keyof ImpostorGameSettings> = [
+  'impostorCount',
+  'tasksPerCrewmate',
+  'killCooldownSec',
+  'sabotageCooldownSec',
+  'emergencyMeetingsPerPlayer',
+  'discussionDurationSec',
+  'votingDurationSec',
+  'resultsDurationSec',
+];
+
+/**
  * Creates a complete SessionSettings object by merging optional overrides with defaults.
  *
  * @param overrides Partial settings to override default values
  * @returns Complete SessionSettings object
- * @throws Error if minPlayers < 4, minPlayers > maxPlayers, or any duration/count is negative
+ * @throws Error if any value is not an integer, outside bounds, or negative
  */
 export function createSessionSettings(overrides?: Partial<SessionSettings>): SessionSettings {
   const merged = {
     ...defaultSessionSettings,
     ...overrides,
   };
+
+  const numericKeys: (keyof SessionSettings)[] = [
+    'minPlayers',
+    'maxPlayers',
+    'killCooldownSec',
+    'sabotageCooldownSec',
+    'discussionDurationSec',
+    'votingDurationSec',
+    'resultsDurationSec',
+    'emergencyMeetingsPerPlayer',
+    'tasksPerCrewmate',
+  ];
+  for (const key of numericKeys) {
+    const val = merged[key];
+    if (typeof val !== 'number' || Number.isNaN(val) || !Number.isFinite(val)) {
+      throw new Error(`Invalid settings: ${key} must be a valid number`);
+    }
+    if (!Number.isInteger(val)) {
+      throw new Error(`Invalid settings: ${key} must be an integer`);
+    }
+  }
 
   if (merged.minPlayers < 4) {
     throw new Error(`Invalid settings: minPlayers (${merged.minPlayers}) cannot be less than 4`);
@@ -91,6 +114,17 @@ export function createSessionSettings(overrides?: Partial<SessionSettings>): Ses
       `Invalid settings: minPlayers (${merged.minPlayers}) cannot be greater than ` +
         `maxPlayers (${merged.maxPlayers})`,
     );
+  }
+  if (merged.impostorCount === null || merged.impostorCount === undefined) {
+    merged.impostorCount = undefined;
+  } else {
+    const val = merged.impostorCount;
+    if (typeof val !== 'number' || Number.isNaN(val) || !Number.isFinite(val)) {
+      throw new Error('Invalid settings: impostorCount must be a valid number');
+    }
+    if (!Number.isInteger(val) || val < 1 || val > 2) {
+      throw new Error('Invalid settings: impostorCount must be 1 or 2');
+    }
   }
   if (
     merged.killCooldownSec < 0 ||
@@ -102,6 +136,30 @@ export function createSessionSettings(overrides?: Partial<SessionSettings>): Ses
     merged.tasksPerCrewmate < 0
   ) {
     throw new Error('Invalid settings: cooldowns, durations, and counts cannot be negative');
+  }
+  if (merged.tasksPerCrewmate === 0 || merged.tasksPerCrewmate < 1) {
+    throw new Error('Invalid settings: tasksPerCrewmate must be at least 1');
+  }
+  if (merged.tasksPerCrewmate > 10) {
+    throw new Error('Invalid settings: tasksPerCrewmate cannot exceed 10');
+  }
+  if (merged.killCooldownSec < 5 || merged.killCooldownSec > 60) {
+    throw new Error('Invalid settings: killCooldownSec must be between 5 and 60 seconds');
+  }
+  if (merged.sabotageCooldownSec < 5 || merged.sabotageCooldownSec > 60) {
+    throw new Error('Invalid settings: sabotageCooldownSec must be between 5 and 60 seconds');
+  }
+  if (merged.emergencyMeetingsPerPlayer > 5) {
+    throw new Error('Invalid settings: emergencyMeetingsPerPlayer cannot exceed 5');
+  }
+  if (merged.discussionDurationSec > 120) {
+    throw new Error('Invalid settings: discussionDurationSec cannot exceed 120 seconds');
+  }
+  if (merged.votingDurationSec < 10 || merged.votingDurationSec > 120) {
+    throw new Error('Invalid settings: votingDurationSec must be between 10 and 120 seconds');
+  }
+  if (merged.resultsDurationSec < 5 || merged.resultsDurationSec > 30) {
+    throw new Error('Invalid settings: resultsDurationSec must be between 5 and 30 seconds');
   }
 
   return merged;

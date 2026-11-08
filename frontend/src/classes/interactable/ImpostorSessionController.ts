@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import {
   GameArea,
   GameStatus,
+  ImpostorGameSettings,
   ImpostorGameState,
   ImpostorMeetingPhase,
   ImpostorPrivateState,
@@ -23,10 +24,23 @@ import GameAreaController, {
   PLAYER_NOT_IN_GAME_ERROR,
 } from './GameAreaController';
 
+export const defaultImpostorSettings: Readonly<ImpostorGameSettings> = Object.freeze({
+  killCooldownSec: 20,
+  sabotageCooldownSec: 30,
+  discussionDurationSec: 15,
+  votingDurationSec: 30,
+  resultsDurationSec: 5,
+  emergencyMeetingsPerPlayer: 1,
+  tasksPerCrewmate: 4,
+});
+
 /**
  * Event types emitted by ImpostorSessionController.
  */
 export type ImpostorEvents = GameEventTypes & {
+  settingsChange: (settings: ImpostorGameSettings) => void;
+  openSettings: () => void;
+  closeSettings: () => void;
   phaseChanged: (phase: ImpostorMeetingPhase | undefined) => void;
   roleChanged: (role: ImpostorRole | undefined) => void;
   alivePlayersChanged: (alive: PlayerController[]) => void;
@@ -119,6 +133,13 @@ export default class ImpostorSessionController extends GameAreaController<
    */
   get instanceID(): string | undefined {
     return this._instanceID ?? this._model.game?.id;
+  }
+
+  /**
+   * Configurable session settings (cooldowns, task counts, durations).
+   */
+  get settings(): ImpostorGameSettings {
+    return this._model.game?.state.settings ?? defaultImpostorSettings;
   }
 
   /**
@@ -446,8 +467,11 @@ export default class ImpostorSessionController extends GameAreaController<
     if (!_.isEqual(oldState?.hasVoted, newState.hasVoted)) {
       this.emit('hasVotedChanged', this.hasVoted);
     }
-    if (oldState?.ejectedPlayer !== newState.ejectedPlayer) {
+    if (!_.isEqual(oldState?.ejectedPlayer, newState.ejectedPlayer)) {
       this.emit('ejectedPlayerChanged', this.ejectedPlayer);
+    }
+    if (!_.isEqual(oldState?.settings, newState.settings)) {
+      this.emit('settingsChange', this.settings);
     }
     if (newState.status === 'WAITING_FOR_PLAYERS') {
       this._privateState = undefined;
@@ -477,6 +501,23 @@ export default class ImpostorSessionController extends GameAreaController<
     await this._townController.sendInteractableCommand(this.id, {
       gameID: instanceID,
       type: 'StartGame',
+    });
+  }
+
+  /**
+   * Updates session settings in the lobby before a match starts.
+   *
+   * @param settings Partial settings to update
+   */
+  public async updateSettings(settings: Partial<ImpostorGameSettings>): Promise<void> {
+    const instanceID = this._instanceID;
+    if (!instanceID) {
+      throw new Error(NO_GAME_IN_PROGRESS_ERROR);
+    }
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'UpdateSettings',
+      gameID: instanceID,
+      settings,
     });
   }
 
@@ -630,4 +671,21 @@ export function useMyRole(controller: ImpostorSessionController): ImpostorRole |
     };
   }, [controller]);
   return role;
+}
+
+/**
+ * React hook that returns the active session settings, re-rendering on changes.
+ *
+ * @param controller ImpostorSessionController to subscribe to
+ * @returns Configurable ImpostorGameSettings for the active session
+ */
+export function useImpostorSettings(controller: ImpostorSessionController): ImpostorGameSettings {
+  const [settings, setSettings] = useState<ImpostorGameSettings>(controller.settings);
+  useEffect(() => {
+    controller.addListener('settingsChange', setSettings);
+    return () => {
+      controller.removeListener('settingsChange', setSettings);
+    };
+  }, [controller]);
+  return settings;
 }

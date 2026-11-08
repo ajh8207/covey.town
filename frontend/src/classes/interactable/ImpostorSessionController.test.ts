@@ -6,6 +6,7 @@ import React from 'react';
 import {
   GameResult,
   GameStatus,
+  ImpostorGameSettings,
   ImpostorMeetingPhase,
   ImpostorPrivateState,
   ImpostorRole,
@@ -22,7 +23,9 @@ import {
   PLAYER_NOT_IN_GAME_ERROR,
 } from './GameAreaController';
 import ImpostorSessionController, {
+  defaultImpostorSettings,
   useImpostorPhase,
+  useImpostorSettings,
   useMyRole,
 } from './ImpostorSessionController';
 
@@ -106,6 +109,7 @@ describe('ImpostorSessionController', () => {
     winner,
     gameInstanceID,
     observers,
+    settings,
   }: {
     _id?: string;
     history?: GameResult[];
@@ -126,6 +130,7 @@ describe('ImpostorSessionController', () => {
     winner?: ImpostorTeam;
     gameInstanceID?: string;
     observers?: string[];
+    settings?: ImpostorGameSettings;
   }) {
     const id = _id || `INTERACTABLE-ID-${nanoid()}`;
     const instanceID = gameInstanceID || `GAME-INSTANCE-ID-${nanoid()}`;
@@ -160,6 +165,7 @@ describe('ImpostorSessionController', () => {
                 ejectedPlayer,
                 meetingTimerSec,
                 winner,
+                settings,
               },
             },
       },
@@ -296,6 +302,21 @@ describe('ImpostorSessionController', () => {
       expect(skipController.ejectedPlayer).toBe('SKIP');
       const tieController = impostorControllerWithProps({ ejectedPlayer: 'TIE' });
       expect(tieController.ejectedPlayer).toBe('TIE');
+    });
+
+    it('Returns default settings when not provided on model', () => {
+      const controller = impostorControllerWithProps({});
+      expect(controller.settings).toEqual(defaultImpostorSettings);
+    });
+
+    it('Returns custom settings from model when present', () => {
+      const customSettings: ImpostorGameSettings = {
+        ...defaultImpostorSettings,
+        tasksPerCrewmate: 6,
+        killCooldownSec: 15,
+      };
+      const controller = impostorControllerWithProps({ settings: customSettings });
+      expect(controller.settings).toEqual(customSettings);
     });
   });
 
@@ -515,6 +536,29 @@ describe('ImpostorSessionController', () => {
       expect(ejectedSpy).toHaveBeenCalledWith('SKIP');
     });
 
+    it('Emits settingsChange when session settings change', () => {
+      const controller = impostorControllerWithProps({});
+      const settingsSpy = jest.fn();
+      controller.addListener('settingsChange', settingsSpy);
+
+      // Same model: no event
+      const sameModel = Object.assign({}, controller.toInteractableAreaModel());
+      controller.updateFrom(sameModel, controller.occupants);
+      expect(settingsSpy).not.toHaveBeenCalled();
+
+      // Updated settings
+      const nextModel = JSON.parse(JSON.stringify(sameModel));
+      const updatedSettings: ImpostorGameSettings = {
+        ...defaultImpostorSettings,
+        tasksPerCrewmate: 6,
+      };
+      nextModel.game.state.settings = updatedSettings;
+      controller.updateFrom(nextModel, controller.occupants);
+
+      expect(settingsSpy).toHaveBeenCalledWith(updatedSettings);
+      expect(settingsSpy).toHaveBeenCalledTimes(1);
+    });
+
     it('Cleans up state when game becomes undefined', () => {
       const controller = impostorControllerWithProps({
         meetingPhase: 'VOTING',
@@ -559,6 +603,33 @@ describe('ImpostorSessionController', () => {
         expect(mockTownController.sendInteractableCommand).toHaveBeenCalledWith(controller.id, {
           type: 'StartGame',
           gameID: gameInstanceID,
+        });
+      });
+    });
+
+    describe('updateSettings', () => {
+      it('Throws NO_GAME_IN_PROGRESS_ERROR when there is no active game', async () => {
+        const controller = impostorControllerWithProps({
+          undefinedGame: true,
+        });
+        await expect(controller.updateSettings({ tasksPerCrewmate: 6 })).rejects.toThrow(
+          NO_GAME_IN_PROGRESS_ERROR,
+        );
+      });
+
+      it('Sends UpdateSettings command with specified settings', async () => {
+        const gameInstanceID = 'game-settings-id';
+        const controller = impostorControllerWithProps({
+          gameInstanceID,
+        });
+        mockTownController.sendInteractableCommand.mockResolvedValueOnce(undefined);
+
+        await controller.updateSettings({ tasksPerCrewmate: 6, killCooldownSec: 15 });
+
+        expect(mockTownController.sendInteractableCommand).toHaveBeenCalledWith(controller.id, {
+          type: 'UpdateSettings',
+          gameID: gameInstanceID,
+          settings: { tasksPerCrewmate: 6, killCooldownSec: 15 },
         });
       });
     });
@@ -745,6 +816,32 @@ describe('ImpostorSessionController', () => {
           controller.emit('roleChanged', 'Impostor');
         });
         expect(roleValue).toBe('Impostor');
+
+        cleanup();
+      });
+    });
+
+    describe('useImpostorSettings', () => {
+      let settingsValue: ImpostorGameSettings;
+      function SettingsComponent({ controller }: { controller: ImpostorSessionController }) {
+        settingsValue = useImpostorSettings(controller);
+        return null;
+      }
+
+      it('Returns initial settings and updates on settingsChange', () => {
+        const controller = impostorControllerWithProps({});
+        render(React.createElement(SettingsComponent, { controller }));
+        expect(settingsValue).toEqual(defaultImpostorSettings);
+
+        const newSettings: ImpostorGameSettings = {
+          ...defaultImpostorSettings,
+          tasksPerCrewmate: 8,
+          killCooldownSec: 10,
+        };
+        act(() => {
+          controller.emit('settingsChange', newSettings);
+        });
+        expect(settingsValue).toEqual(newSettings);
 
         cleanup();
       });

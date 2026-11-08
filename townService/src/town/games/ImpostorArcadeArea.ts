@@ -2,6 +2,7 @@ import InvalidParametersError, {
   GAME_ID_MISSMATCH_MESSAGE,
   GAME_NOT_IN_PROGRESS_MESSAGE,
   INVALID_COMMAND_MESSAGE,
+  NO_GAME_IN_LOBBY_MESSAGE,
   PLAYER_NOT_IN_GAME_MESSAGE,
 } from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
@@ -248,6 +249,18 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
         playerID: player.id,
         move: command.move,
       });
+      this._stateUpdated(game.toModel());
+      return undefined as InteractableCommandReturnType<CommandType>;
+    }
+    if (command.type === 'UpdateSettings') {
+      const game = this._game;
+      if (!game) {
+        throw new InvalidParametersError(NO_GAME_IN_LOBBY_MESSAGE);
+      }
+      if (this._game?.id !== command.gameID) {
+        throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
+      }
+      game.updateSettings(player, command.settings);
       this._stateUpdated(game.toModel());
       return undefined as InteractableCommandReturnType<CommandType>;
     }
