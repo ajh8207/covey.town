@@ -1,0 +1,306 @@
+[
+ {
+  "station": "AcceptPowerSecurity",
+  "file": "AcceptPowerSecurity.png",
+  "x": 2965,
+  "y": 2477,
+  "width": 150,
+  "height": 253
+ },
+ {
+  "station": "AcceptPowerShields",
+  "file": "AcceptPowerShields.png",
+  "x": 7125,
+  "y": 3855,
+  "width": 150,
+  "height": 186
+ },
+ {
+  "station": "AcceptPowerWeapons",
+  "file": "AcceptPowerWeapons.png",
+  "x": 7075,
+  "y": 1499,
+  "width": 150,
+  "height": 253
+ },
+ {
+  "station": "AlignLower",
+  "file": "AlignLower.png",
+  "x": 2038,
+  "y": 4354,
+  "width": 174,
+  "height": 179
+ },
+ {
+  "station": "AlignUpper",
+  "file": "AlignUpper.png",
+  "x": 2078,
+  "y": 1694,
+  "width": 174,
+  "height": 179
+ },
+ {
+  "station": "CalibrateDistributor",
+  "file": "CalibrateDistributor.png",
+  "x": 3642,
+  "y": 3619,
+  "width": 237,
+  "height": 251
+ },
+ {
+  "station": "ChartCourse",
+  "file": "ChartCourse.png",
+  "x": 8380,
+  "y": 2840,
+  "width": 200,
+  "height": 179
+ },
+ {
+  "station": "CleanO2Filter",
+  "file": "CleanO2Filter.png",
+  "x": 6244,
+  "y": 2808,
+  "width": 353,
+  "height": 232
+ },
+ {
+  "station": "ClearAsteroids",
+  "file": "ClearAsteroids.png",
+  "x": 6797,
+  "y": 1480,
+  "width": 206,
+  "height": 230
+ },
+ {
+  "station": "DivertPower",
+  "file": "DivertPower.png",
+  "x": 3865,
+  "y": 3343,
+  "width": 190,
+  "height": 157
+ },
+ {
+  "station": "DownloadData1",
+  "file": "DownloadData1.png",
+  "x": 3380,
+  "y": 3339,
+  "width": 176,
+  "height": 171
+ },
+ {
+  "station": "DownloadData2",
+  "file": "DownloadData2.png",
+  "x": 5837,
+  "y": 4555,
+  "width": 176,
+  "height": 171
+ },
+ {
+  "station": "DownloadData3",
+  "file": "DownloadData3.png",
+  "x": 5598,
+  "y": 3147,
+  "width": 176,
+  "height": 171
+ },
+ {
+  "station": "DownloadData4",
+  "file": "DownloadData4.png",
+  "x": 8062,
+  "y": 2443,
+  "width": 176,
+  "height": 171
+ },
+ {
+  "station": "DownloadData5",
+  "file": "DownloadData5.png",
+  "x": 6697,
+  "y": 1291,
+  "width": 176,
+  "height": 171
+ },
+ {
+  "station": "DownloadData6",
+  "file": "DownloadData6.png",
+  "x": 5839,
+  "y": 1175,
+  "width": 176,
+  "height": 272
+ },
+ {
+  "station": "EmptyChute",
+  "file": "EmptyChute.png",
+  "x": 6210,
+  "y": 2377,
+  "width": 180,
+  "height": 166
+ },
+ {
+  "station": "EmptyGarbage",
+  "file": "EmptyGarbage.png",
+  "x": 5158,
+  "y": 873,
+  "width": 180,
+  "height": 166
+ },
+ {
+  "station": "FixWiring1",
+  "file": "FixWiring1.png",
+  "x": 2343,
+  "y": 2831,
+  "width": 184,
+  "height": 160
+ },
+ {
+  "station": "FixWiring2",
+  "file": "FixWiring2.png",
+  "x": 3509,
+  "y": 3343,
+  "width": 184,
+  "height": 160
+ },
+ {
+  "station": "FixWiring3",
+  "file": "FixWiring3.png",
+  "x": 4777,
+  "y": 3599,
+  "width": 184,
+  "height": 160
+ },
+ {
+  "station": "FixWiring4",
+  "file": "FixWiring4.png",
+  "x": 5382,
+  "y": 3151,
+  "width": 184,
+  "height": 160
+ },
+ {
+  "station": "FixWiring5",
+  "file": "FixWiring5.png",
+  "x": 7751,
+  "y": 2703,
+  "width": 184,
+  "height": 160
+ },
+ {
+  "station": "FixWiring6",
+  "file": "FixWiring6.png",
+  "x": 4170,
+  "y": 1014,
+  "width": 184,
+  "height": 262
+ },
+ {
+  "station": "Fuel",
+  "file": "Fuel.png",
+  "x": 4618,
+  "y": 4555,
+  "width": 195,
+  "height": 195
+ },
+ {
+  "station": "FuelEngine",
+  "file": "FuelEngine.png",
+  "x": 1854,
+  "y": 2070,
+  "width": 132,
+  "height": 120
+ },
+ {
+  "station": "FuelLowerEngine",
+  "file": "FuelLowerEngine.png",
+  "x": 1846,
+  "y": 4300,
+  "width": 132,
+  "height": 120
+ },
+ {
+  "station": "InspectSample",
+  "file": "InspectSample.png",
+  "x": 3725,
+  "y": 2359,
+  "width": 290,
+  "height": 221
+ },
+ {
+  "station": "Leaves",
+  "file": "Leaves.png",
+  "x": 5204,
+  "y": 5010,
+  "width": 192,
+  "height": 190
+ },
+ {
+  "station": "O2KeypadAdmin",
+  "file": "O2KeypadAdmin.png",
+  "x": 6215,
+  "y": 3145,
+  "width": 170,
+  "height": 175
+ },
+ {
+  "station": "O2KeypadO2",
+  "file": "O2KeypadO2.png",
+  "x": 6385,
+  "y": 2377,
+  "width": 170,
+  "height": 175
+ },
+ {
+  "station": "PrimeShields",
+  "file": "PrimeShields.png",
+  "x": 6478,
+  "y": 4481,
+  "width": 143,
+  "height": 259
+ },
+ {
+  "station": "SabotageLights",
+  "file": "SabotageLights.png",
+  "x": 3378,
+  "y": 3795,
+  "width": 143,
+  "height": 255
+ },
+ {
+  "station": "StabilizeSteering",
+  "file": "StabilizeSteering.png",
+  "x": 8384,
+  "y": 2940,
+  "width": 192,
+  "height": 180
+ },
+ {
+  "station": "StartReactor",
+  "file": "StartReactor.png",
+  "x": 1218,
+  "y": 3026,
+  "width": 164,
+  "height": 164
+ },
+ {
+  "station": "SubmitScan",
+  "file": "SubmitScan.png",
+  "x": 3840,
+  "y": 2790,
+  "width": 280,
+  "height": 279
+ },
+ {
+  "station": "SwipeCard",
+  "file": "SwipeCard.png",
+  "x": 6189,
+  "y": 3554,
+  "width": 132,
+  "height": 176
+ },
+ {
+  "station": "UnlockManifolds",
+  "file": "UnlockManifolds.png",
+  "x": 1093,
+  "y": 2354,
+  "width": 170,
+  "height": 227
+ }
+]
