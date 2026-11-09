@@ -1143,8 +1143,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const middleY = camera.height / 2;
     const screenX = camera.width - margin - size / 2;
     const screenY = camera.height - margin - size / 2;
-    const live = this._sessionController?.status === 'IN_PROGRESS';
-    const texture = live ? 'hud-use' : 'hud-use-disabled';
+    const session = this._sessionController;
+    const ourId = this._townController.ourPlayer.id;
+    const isAlive = session?.alivePlayerIDs.includes(ourId) ?? true;
+    const meetingsLeft = session?.emergencyMeetingsRemaining ?? 1;
+    const isLive = session?.status === 'IN_PROGRESS';
+    const canCall = isLive && !session?.isMeetingActive && isAlive && meetingsLeft > 0;
+    const texture = canCall ? 'hud-use' : 'hud-use-disabled';
     if (this._emergencyButton.texture.key !== texture) {
       this._emergencyButton.setTexture(texture);
     }
@@ -1160,10 +1165,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
     if (this._isPausedForDialog || this._openTask() || !this._emergencyButtonShown) {
       return;
     }
+    const session = this._sessionController;
+    if ((session?.emergencyMeetingsRemaining ?? 1) <= 0) {
+      this._showToastNotice('Cannot call a meeting: No emergency meetings remaining');
+      return;
+    }
     try {
       await this._sessionController?.callMeeting();
     } catch (err) {
-      this._showToastNotice(`Cannot call a meeting: ${(err as Error).message}`);
+      const msg = err instanceof Error ? err.message : String(err);
+      this._showToastNotice(`Cannot call a meeting: ${msg}`);
     }
   }
 

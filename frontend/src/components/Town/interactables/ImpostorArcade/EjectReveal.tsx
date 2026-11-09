@@ -15,6 +15,7 @@ import ImpostorSessionController, {
 } from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import useTownController from '../../../../hooks/useTownController';
+import { GameStatus } from '../../../../types/CoveyTownSocket';
 
 export interface EjectRevealProps {
   controller: ImpostorSessionController;
@@ -30,16 +31,31 @@ export interface EjectRevealProps {
 export default function EjectReveal({ controller }: EjectRevealProps): JSX.Element {
   const townController = useTownController();
   const phase = useImpostorPhase(controller);
+  const [status, setStatus] = useState<GameStatus | undefined>(controller.status);
   const [ejected, setEjected] = useState<PlayerController | 'SKIP' | 'TIE' | undefined>(
     controller.ejectedPlayer,
   );
 
-  const isOpen = phase === 'RESULTS';
+  const isOpen = status !== 'OVER' && phase === 'RESULTS';
 
   useEffect(() => {
-    controller.addListener('ejectedPlayerChanged', setEjected);
+    const onEjected = (newEjected: PlayerController | 'SKIP' | 'TIE' | undefined) => {
+      setEjected(newEjected);
+    };
+    const onGameUpdated = () => {
+      setStatus(controller.status);
+      setEjected(controller.ejectedPlayer);
+    };
+    const onGameEnd = () => {
+      setStatus('OVER');
+    };
+    controller.addListener('ejectedPlayerChanged', onEjected);
+    controller.addListener('gameUpdated', onGameUpdated);
+    controller.addListener('gameEnd', onGameEnd);
     return () => {
-      controller.removeListener('ejectedPlayerChanged', setEjected);
+      controller.removeListener('ejectedPlayerChanged', onEjected);
+      controller.removeListener('gameUpdated', onGameUpdated);
+      controller.removeListener('gameEnd', onGameEnd);
     };
   }, [controller]);
 
