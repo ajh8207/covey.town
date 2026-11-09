@@ -309,6 +309,8 @@ export interface ImpostorPrivateState {
   impostorTeammates?: ReadonlyArray<PlayerID>;
   /** Task list assigned to this player */
   tasks: ReadonlyArray<ImpostorTask>;
+  /** Number of emergency meetings this player may still call */
+  emergencyMeetingsRemaining?: number;
   /** Epoch timestamp in milliseconds when the kill cooldown expires (impostor only) */
   killCooldownEndsAt?: number;
   /** Epoch timestamp in milliseconds when the sabotage cooldown expires (impostor only) */

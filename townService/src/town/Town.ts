@@ -885,6 +885,7 @@ export default class Town implements SessionHost {
       eachInteractable.setPlayerMovedNotifier(player => this._emitPlayerMoved(player));
       eachInteractable.setAreaChangedNotifier(area => this._emitAreaUpdate(area));
       if (eachInteractable instanceof ImpostorArcadeArea) {
+        eachInteractable.setSessionHost(this);
         eachInteractable.setPrivateStateSender((playerID, state) =>
           this.sendPrivateState(playerID, state),
         );

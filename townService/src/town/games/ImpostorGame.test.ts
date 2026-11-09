@@ -1,3 +1,5 @@
+import assert from 'assert';
+import { mock } from 'jest-mock-extended';
 import { createPlayerForTesting } from '../../TestUtils';
 import {
   GAME_FULL_MESSAGE,
@@ -10,8 +12,19 @@ import {
   SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS,
 } from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
+import { PlayerLocation } from '../../types/CoveyTownSocket';
+import FakeClock from '../impostor/FakeClock';
+import {
+  KILL_INVALID_TARGET,
+  KILL_NOT_ALLOWED,
+  KILL_ON_COOLDOWN,
+  KILL_OUT_OF_RANGE,
+  KILL_WRONG_PHASE,
+} from '../impostor/kills/KillValidator';
+import SessionHost from '../impostor/SessionHost';
 import { defaultSessionSettings } from '../impostor/SessionSettings';
 import ImpostorGame, {
+  DEFAULT_MEETING_SEATS,
   MAX_IMPOSTOR_PLAYERS,
   MIN_IMPOSTOR_PLAYERS,
   TASKS_PER_PLAYER,
@@ -482,6 +495,429 @@ describe('ImpostorGame', () => {
         game.leave(crewmatePlayer);
         expect(game.state.totalTasks).toBe(12); // 18 - 6 = 12
       }
+    });
+  });
+
+  describe('Task 4.A1 Session Orchestration & Game Lifecycle', () => {
+    let mockHost: SessionHost;
+    let fakeClock: FakeClock;
+    let orchGame: ImpostorGame;
+    let orchPlayers: Player[];
+    const locations = new Map<string, PlayerLocation>();
+
+    beforeEach(() => {
+      jest.useFakeTimers({ doNotFake: ['performance'] });
+      mockHost = mock<SessionHost>();
+      fakeClock = new FakeClock(1000000);
+      orchPlayers = Array.from({ length: 6 }, () => createPlayerForTesting());
+      locations.clear();
+
+      mockHost.estimatedLocationOf = jest.fn((id: string) => locations.get(id));
+      orchGame = new ImpostorGame(mockHost, fakeClock);
+      for (let i = 0; i < 4; i++) {
+        orchGame.join(orchPlayers[i]);
+      }
+    });
+
+    afterEach(() => {
+      orchGame.endGame();
+      jest.useRealTimers();
+    });
+
+    describe('Game Start Orchestration', () => {
+      it('Spawns players, configures host match state, and sends private state', () => {
+        orchGame.startGame(orchPlayers[0]);
+
+        expect(mockHost.setPlayersInMatch).toHaveBeenCalledWith(
+          orchPlayers.slice(0, 4).map(p => p.id),
+        );
+        expect(mockHost.setVisibilityPolicy).toHaveBeenCalled();
+        expect(mockHost.resyncPositions).toHaveBeenCalled();
+
+        for (let i = 0; i < 4; i++) {
+          const seat = DEFAULT_MEETING_SEATS[i % DEFAULT_MEETING_SEATS.length];
+          expect(mockHost.forceMove).toHaveBeenCalledWith(orchPlayers[i].id, seat, 'SPAWN');
+          expect(mockHost.sendPrivateState).toHaveBeenCalledWith(
+            orchPlayers[i].id,
+            expect.objectContaining({
+              gameID: orchGame.id,
+              role: expect.any(String),
+              tasks: expect.any(Array),
+            }),
+          );
+        }
+
+        for (let i = 0; i < 4; i++) {
+          expect(orchGame.visibilityClassOf(orchPlayers[i].id)).toBe('alive');
+        }
+        expect(orchGame.visibilityClassOf('unknown-outsider')).toBe('outsider');
+      });
+    });
+
+    describe('Server-Authoritative Kills & Parity Victory', () => {
+      let impostor: Player;
+      let crewmates: Player[];
+
+      beforeEach(() => {
+        orchGame.startGame(orchPlayers[0]);
+        const impostorId = Object.keys(orchGame.assignedRoles || {}).find(
+          id => orchGame.assignedRoles?.[id] === 'Impostor',
+        );
+        assert(impostorId);
+        const foundImpostor = orchPlayers.find(p => p.id === impostorId);
+        assert(foundImpostor);
+        impostor = foundImpostor;
+        crewmates = orchPlayers.slice(0, 4).filter(p => p.id !== impostorId);
+
+        locations.set(impostor.id, { x: 5000, y: 4000, moving: false, rotation: 'front' });
+        locations.set(crewmates[0].id, { x: 5050, y: 4000, moving: false, rotation: 'front' });
+        locations.set(crewmates[1].id, { x: 5100, y: 4000, moving: false, rotation: 'front' });
+        locations.set(crewmates[2].id, { x: 9000, y: 9000, moving: false, rotation: 'front' });
+      });
+
+      it('Rejects kill if on cooldown, then permits kill and updates cooldown and bodies', () => {
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: impostor.id,
+            move: { moveType: 'KillPlayer', victimID: crewmates[0].id },
+          }),
+        ).toThrow(KILL_ON_COOLDOWN);
+
+        fakeClock.advance(orchGame.settings.killCooldownSec * 1000);
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[0].id,
+            move: { moveType: 'KillPlayer', victimID: impostor.id },
+          }),
+        ).toThrow(KILL_NOT_ALLOWED);
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: impostor.id,
+            move: { moveType: 'KillPlayer', victimID: crewmates[2].id },
+          }),
+        ).toThrow(KILL_OUT_OF_RANGE);
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: impostor.id,
+            move: { moveType: 'KillPlayer', victimID: impostor.id },
+          }),
+        ).toThrow(KILL_INVALID_TARGET);
+
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostor.id,
+          move: { moveType: 'KillPlayer', victimID: crewmates[0].id },
+        });
+
+        expect(orchGame.state.alivePlayers).not.toContain(crewmates[0].id);
+        expect(orchGame.state.deadPlayers).toContain(crewmates[0].id);
+        expect(orchGame.visibilityClassOf(crewmates[0].id)).toBe('ghost');
+        expect(orchGame.state.bodies).toHaveLength(1);
+        expect(orchGame.state.bodies[0].playerID).toBe(crewmates[0].id);
+        expect(mockHost.forceMove).toHaveBeenCalledWith(impostor.id, { x: 5050, y: 4000 }, 'KILL');
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: impostor.id,
+            move: { moveType: 'KillPlayer', victimID: crewmates[0].id },
+          }),
+        ).toThrow(KILL_INVALID_TARGET);
+      });
+
+      it('Triggers Impostor parity win when living impostors >= living crewmates', () => {
+        fakeClock.advance(orchGame.settings.killCooldownSec * 1000);
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostor.id,
+          move: { moveType: 'KillPlayer', victimID: crewmates[0].id },
+        });
+        expect(orchGame.state.status).toBe('IN_PROGRESS');
+
+        fakeClock.advance(orchGame.settings.killCooldownSec * 1000);
+        locations.set(crewmates[1].id, { x: 5050, y: 4000, moving: false, rotation: 'front' });
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostor.id,
+          move: { moveType: 'KillPlayer', victimID: crewmates[1].id },
+        });
+
+        expect(orchGame.state.status).toBe('OVER');
+        expect(orchGame.state.winner).toBe('Impostors');
+        expect(orchGame.state.winReason).toBe('CREWMATES_ELIMINATED');
+        expect(mockHost.setVisibilityPolicy).toHaveBeenLastCalledWith(undefined);
+        expect(mockHost.setPlayersInMatch).toHaveBeenLastCalledWith([]);
+      });
+    });
+
+    describe('Emergency Meetings & Body Reports', () => {
+      let impostor: Player;
+      let crewmates: Player[];
+
+      beforeEach(() => {
+        orchGame.startGame(orchPlayers[0]);
+        const impostorId = Object.keys(orchGame.assignedRoles || {}).find(
+          id => orchGame.assignedRoles?.[id] === 'Impostor',
+        );
+        assert(impostorId);
+        const foundImpostor = orchPlayers.find(p => p.id === impostorId);
+        assert(foundImpostor);
+        impostor = foundImpostor;
+        crewmates = orchPlayers.slice(0, 4).filter(p => p.id !== impostorId);
+
+        locations.set(impostor.id, { x: 5000, y: 4000, moving: false, rotation: 'front' });
+        locations.set(crewmates[0].id, { x: 5050, y: 4000, moving: false, rotation: 'front' });
+        locations.set(crewmates[1].id, { x: 5100, y: 4000, moving: false, rotation: 'front' });
+        locations.set(crewmates[2].id, { x: 5150, y: 4000, moving: false, rotation: 'front' });
+      });
+
+      it('Calling meeting teleports living players to cafeteria seats and clears bodies', () => {
+        fakeClock.advance(orchGame.settings.killCooldownSec * 1000);
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostor.id,
+          move: { moveType: 'KillPlayer', victimID: crewmates[0].id },
+        });
+        expect(orchGame.state.bodies).toHaveLength(1);
+
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[1].id,
+          move: { moveType: 'CallMeeting' },
+        });
+
+        expect(orchGame.state.isMeetingActive).toBe(true);
+        expect(orchGame.state.meetingPhase).toBe('DISCUSSION');
+        expect(orchGame.state.meetingCaller).toBe(crewmates[1].id);
+        expect(orchGame.state.bodies).toEqual([]);
+        expect(mockHost.setMeetingActive).toHaveBeenCalledWith(true);
+
+        orchGame.state.alivePlayers.forEach((pId, idx) => {
+          const seat = DEFAULT_MEETING_SEATS[idx % DEFAULT_MEETING_SEATS.length];
+          expect(mockHost.forceMove).toHaveBeenCalledWith(pId, seat, 'MEETING');
+        });
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[2].id,
+            move: { moveType: 'CallMeeting' },
+          }),
+        ).toThrow('a meeting is already active');
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: impostor.id,
+            move: { moveType: 'KillPlayer', victimID: crewmates[1].id },
+          }),
+        ).toThrow(KILL_WRONG_PHASE);
+      });
+
+      it('Reporting a dead body starts meeting with reporter as caller', () => {
+        fakeClock.advance(orchGame.settings.killCooldownSec * 1000);
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostor.id,
+          move: { moveType: 'KillPlayer', victimID: crewmates[0].id },
+        });
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[1].id,
+            move: { moveType: 'ReportBody', victimID: crewmates[2].id },
+          }),
+        ).toThrow('No body found to report');
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[0].id,
+            move: { moveType: 'ReportBody', victimID: crewmates[0].id },
+          }),
+        ).toThrow('Dead players cannot report a body');
+
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[1].id,
+          move: { moveType: 'ReportBody', victimID: crewmates[0].id },
+        });
+
+        expect(orchGame.state.isMeetingActive).toBe(true);
+        expect(orchGame.state.meetingCaller).toBe(crewmates[1].id);
+        expect(orchGame.state.bodies).toEqual([]);
+      });
+
+      it('Voting ejects player, marks them ghost, and triggers crewmate win if impostor', () => {
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[0].id,
+          move: { moveType: 'CallMeeting' },
+        });
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[0].id,
+            move: { moveType: 'CastVote', target: impostor.id },
+          }),
+        ).toThrow('voting is not open');
+
+        jest.advanceTimersByTime(orchGame.settings.discussionDurationSec * 1000);
+        fakeClock.advance(orchGame.settings.discussionDurationSec * 1000);
+        expect(orchGame.state.meetingPhase).toBe('VOTING');
+
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[0].id,
+          move: { moveType: 'CastVote', target: impostor.id },
+        });
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[1].id,
+          move: { moveType: 'CastVote', target: impostor.id },
+        });
+        expect(orchGame.state.hasVoted).toContain(crewmates[0].id);
+        expect(orchGame.state.hasVoted).toContain(crewmates[1].id);
+
+        jest.advanceTimersByTime(orchGame.settings.votingDurationSec * 1000);
+        fakeClock.advance(orchGame.settings.votingDurationSec * 1000);
+
+        expect(orchGame.state.meetingPhase).toBe('RESULTS');
+        expect(orchGame.state.ejectedPlayer).toBe(impostor.id);
+
+        jest.advanceTimersByTime(orchGame.settings.resultsDurationSec * 1000);
+        fakeClock.advance(orchGame.settings.resultsDurationSec * 1000);
+
+        expect(orchGame.state.status).toBe('OVER');
+        expect(orchGame.state.winner).toBe('Crewmates');
+        expect(orchGame.state.winReason).toBe('ALL_IMPOSTORS_EJECTED');
+        expect(orchGame.visibilityClassOf(impostor.id)).toBe('ghost');
+      });
+
+      it('Resetting kill cooldown after meeting concludes without ejection', () => {
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[0].id,
+          move: { moveType: 'CallMeeting' },
+        });
+        jest.advanceTimersByTime(orchGame.settings.discussionDurationSec * 1000);
+        fakeClock.advance(orchGame.settings.discussionDurationSec * 1000);
+
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[0].id,
+          move: { moveType: 'CastVote', target: 'SKIP' },
+        });
+
+        jest.advanceTimersByTime(orchGame.settings.votingDurationSec * 1000);
+        fakeClock.advance(orchGame.settings.votingDurationSec * 1000);
+        expect(orchGame.state.meetingPhase).toBe('RESULTS');
+        expect(orchGame.state.ejectedPlayer).toBe('SKIP');
+
+        jest.advanceTimersByTime(orchGame.settings.resultsDurationSec * 1000);
+        fakeClock.advance(orchGame.settings.resultsDurationSec * 1000);
+
+        expect(orchGame.state.isMeetingActive).toBe(false);
+        expect(mockHost.setMeetingActive).toHaveBeenLastCalledWith(false);
+
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: impostor.id,
+            move: { moveType: 'KillPlayer', victimID: crewmates[0].id },
+          }),
+        ).toThrow(KILL_ON_COOLDOWN);
+      });
+
+      it('Concludes voting immediately when all living players vote', () => {
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmates[0].id,
+          move: { moveType: 'CallMeeting' },
+        });
+        jest.advanceTimersByTime(orchGame.settings.discussionDurationSec * 1000);
+        fakeClock.advance(orchGame.settings.discussionDurationSec * 1000);
+        expect(orchGame.state.meetingPhase).toBe('VOTING');
+
+        for (const player of orchGame.players) {
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: player.id,
+            move: { moveType: 'CastVote', target: 'SKIP' },
+          });
+        }
+
+        expect(orchGame.state.meetingPhase).toBe('RESULTS');
+        expect(orchGame.state.ejectedPlayer).toBe('SKIP');
+      });
+
+      it('Tracks remaining emergency meetings per player', () => {
+        expect(orchGame.emergencyMeetingsRemainingOf(crewmates[0].id)).toBe(
+          orchGame.settings.emergencyMeetingsPerPlayer,
+        );
+      });
+    });
+
+    describe('Task Victory & Fake Tasks', () => {
+      let crewmates: Player[];
+      let impostor: Player;
+
+      beforeEach(() => {
+        orchGame.startGame(orchPlayers[0]);
+        const impostorId = Object.keys(orchGame.assignedRoles || {}).find(
+          id => orchGame.assignedRoles?.[id] === 'Impostor',
+        );
+        assert(impostorId);
+        const foundImpostor = orchPlayers.find(p => p.id === impostorId);
+        assert(foundImpostor);
+        impostor = foundImpostor;
+        crewmates = orchPlayers.slice(0, 4).filter(p => p.id !== impostorId);
+      });
+
+      it('Increments tasksCompleted on crewmate task and concludes on quota', () => {
+        const total = orchGame.state.totalTasks;
+        expect(total).toBe(3 * orchGame.settings.tasksPerCrewmate);
+
+        for (let i = 0; i < total - 1; i++) {
+          const crew = crewmates[i % crewmates.length];
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crew.id,
+            move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-1` },
+          });
+          expect(orchGame.state.status).toBe('IN_PROGRESS');
+        }
+
+        const lastCrew = crewmates[(total - 1) % crewmates.length];
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: lastCrew.id,
+          move: { moveType: 'CompleteTask', taskID: `task-${lastCrew.id}-2` },
+        });
+
+        expect(orchGame.state.status).toBe('OVER');
+        expect(orchGame.state.winner).toBe('Crewmates');
+        expect(orchGame.state.winReason).toBe('TASKS_COMPLETED');
+      });
+
+      it('Allows impostors to perform fake tasks without advancing total tasksCompleted', () => {
+        const tasksBefore = orchGame.state.tasksCompleted;
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostor.id,
+          move: { moveType: 'CompleteTask', taskID: `fake-task-${impostor.id}-1` },
+        });
+        expect(orchGame.state.tasksCompleted).toBe(tasksBefore);
+      });
     });
   });
 });
