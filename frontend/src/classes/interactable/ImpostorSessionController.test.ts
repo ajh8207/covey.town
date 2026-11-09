@@ -559,6 +559,24 @@ describe('ImpostorSessionController', () => {
       expect(settingsSpy).toHaveBeenCalledTimes(1);
     });
 
+    it('Emits bodiesChanged when bodies change on the model', () => {
+      const controller = impostorControllerWithProps({});
+      const bodiesSpy = jest.fn();
+      controller.addListener('bodiesChanged', bodiesSpy);
+      expect(controller.bodies).toEqual([]);
+
+      const nextModel = JSON.parse(JSON.stringify(controller.toInteractableAreaModel()));
+      const newBody = {
+        playerID: otherPlayers[0].id,
+        location: { x: 5000, y: 4000, moving: false, rotation: 'front' as const },
+      };
+      nextModel.game.state.bodies = [newBody];
+      controller.updateFrom(nextModel, controller.occupants);
+
+      expect(bodiesSpy).toHaveBeenCalledWith([newBody]);
+      expect(controller.bodies).toEqual([newBody]);
+    });
+
     it('Cleans up state when game becomes undefined', () => {
       const controller = impostorControllerWithProps({
         meetingPhase: 'VOTING',
