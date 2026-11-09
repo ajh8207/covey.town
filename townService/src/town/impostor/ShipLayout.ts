@@ -196,6 +196,16 @@ export class ShipLayout {
   }
 
   /**
+   * Finds a door by its Tiled object name.
+   *
+   * @param name Name of the door.
+   * @returns Matching door, or undefined if not found.
+   */
+  public getDoor(name: string): ShipLayoutObject | undefined {
+    return this.doors.find(object => object.name === name);
+  }
+
+  /**
    * Checks whether a point lies inside an object's polygon (ray casting).
    * Objects without a polygon, such as meeting seats, never contain anything.
    *

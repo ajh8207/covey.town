@@ -70,6 +70,7 @@ describe('Ship map (skeld.json) gameplay invariants', () => {
   it('keeps the objects the ship scene looks up by name', () => {
     expect(layout.getTaskStation('UnlockManifolds')).toBeDefined();
     expect(layout.spawnSeats.some(seat => seat.name === 'SpawnSeat1')).toBe(true);
+    expect(layout.getDoor('Door')).toBeDefined();
   });
 
   it('puts every task station, meeting seat and spawn inside a room', () => {
