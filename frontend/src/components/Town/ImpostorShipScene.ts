@@ -694,6 +694,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         this.matter.world.remove(this._lobbyDoorBody);
         this._lobbyDoorBody = undefined;
       }
+      this._isLobbyDoorClosed = undefined;
     });
 
     this.input.keyboard?.on('keydown-ESC', async () => {
@@ -1532,6 +1533,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * active matches to seal off the spawn room once players are placed at meeting seats.
    */
   private _createLobbyDoor(map: Phaser.Tilemaps.Tilemap): void {
+    this._isLobbyDoorClosed = undefined;
+
     const doorObject = map.objects
       .flatMap(layer => layer.objects)
       .find(object => object.name === 'Door' || object.type === 'Door');
@@ -1555,9 +1558,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     this._lobbyDoorBody = this.matter.add.rectangle(centerX, centerY, width, height, {
       isStatic: true,
+      isSensor: true,
       friction: 0,
       restitution: 0,
     });
+    this.matter.world.remove(this._lobbyDoorBody);
 
     const g = this.add.graphics();
     g.fillStyle(0x1e293b, 1);
@@ -2199,6 +2204,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this.matter.world.remove(this._lobbyDoorBody);
       this._lobbyDoorBody = undefined;
     }
+    this._isLobbyDoorClosed = undefined;
     if (this._sessionController && this._sessionController.isPlayer) {
       try {
         await this._sessionController.leaveGame();
