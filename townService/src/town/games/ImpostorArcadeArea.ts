@@ -228,7 +228,7 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
             const role = assignment.roles.get(p.id) || 'Crewmate';
             const teammates = assignment.getTeammates(p.id);
             const tasks =
-              role === 'Crewmate' ? impostorGame.taskManager?.getPlayerTasks(p.id) ?? [] : []; 
+              role === 'Crewmate' ? impostorGame.taskManager?.getPlayerTasks(p.id) ?? [] : [];
             this._privateStateSender(p.id, {
               gameID: game.id,
               role,
