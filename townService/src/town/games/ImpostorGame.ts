@@ -23,7 +23,11 @@ import {
 } from '../../types/CoveyTownSocket';
 import Clock, { systemClock } from '../impostor/Clock';
 import KillFlow, { KillBody, KillRoster } from '../impostor/kills/KillFlow';
-import KillValidator, { KILL_INVALID_TARGET, KillCheck } from '../impostor/kills/KillValidator';
+import KillValidator, {
+  KILL_INVALID_TARGET,
+  KillCheck,
+  REPORT_DISTANCE_PX,
+} from '../impostor/kills/KillValidator';
 import MeetingManager from '../impostor/MeetingManager';
 import { assignRoles, RoleAssignment } from '../impostor/RoleAssigner';
 import SessionHost from '../impostor/SessionHost';
@@ -114,10 +118,18 @@ export default class ImpostorGame
 
   private readonly _playerTasks = new Map<PlayerID, ImpostorTask[]>();
 
+  private readonly _completedTasksByPlayer = new Map<PlayerID, Set<string>>();
+
   private _roleAssignment?: RoleAssignment;
 
   private _assignedRoles?: Record<PlayerID, ImpostorRole>;
 
+  /**
+   * Creates a new ImpostorGame instance in WAITING_FOR_PLAYERS status.
+   *
+   * @param host Optional SessionHost for position synchronization and spatial queries
+   * @param clock Optional Clock implementation for time tracking and cooldowns
+   */
   public constructor(host: SessionHost = noopHost, clock: Clock = systemClock) {
     super({
       status: 'WAITING_FOR_PLAYERS',
@@ -133,6 +145,11 @@ export default class ImpostorGame
     this._clock = clock;
   }
 
+  /**
+   * Injects or updates the SessionHost adapter for spatial queries, force moves, and syncs.
+   *
+   * @param host The SessionHost adapter instance
+   */
   public setSessionHost(host: SessionHost): void {
     this._host = host;
     if (this._killFlow) {
@@ -140,46 +157,92 @@ export default class ImpostorGame
     }
   }
 
+  /**
+   * Registers an optional listener callback invoked whenever the game state changes.
+   *
+   * @param callback The callback invoked with this game instance
+   */
   public setOnStateChange(callback?: (game: ImpostorGame) => void): void {
     this._onStateChange = callback;
   }
 
+  /**
+   * The PlayerID of the current lobby host, or undefined if no players have joined.
+   * The first player in the players list is always the host.
+   */
   public get host(): PlayerID | undefined {
     return this._players[0]?.id;
   }
 
+  /**
+   * The current configurable session settings for this game lobby / match.
+   */
   public get settings(): SessionSettings {
     return (this.state.settings as SessionSettings) ?? defaultSessionSettings;
   }
 
+  /**
+   * The secret role assignment mapping for the current match, if started.
+   */
   public get roleAssignment(): RoleAssignment | undefined {
     return this._roleAssignment;
   }
 
+  /**
+   * Player role assignments indexed by PlayerID, if the match has started.
+   */
   public get assignedRoles(): Record<PlayerID, ImpostorRole> | undefined {
     return this._assignedRoles;
   }
 
+  /**
+   * The server-authoritative KillFlow manager for this game, if initialized.
+   */
   public get killFlow(): KillFlow | undefined {
     return this._killFlow;
   }
 
+  /**
+   * The MeetingManager coordinating emergency meetings and voting, if initialized.
+   */
   public get meetingManager(): MeetingManager | undefined {
     return this._meetingManager;
   }
 
+  /**
+   * All players currently enrolled in this game lobby or match.
+   */
   public get players(): ReadonlyArray<Player> {
     return this._players;
   }
 
+  /**
+   * Indicates whether the given player is the current lobby host.
+   *
+   * @param player The player to check
+   * @returns True if the player is the host, false otherwise
+   */
   public isHost(player: Player): boolean {
     return this.host === player.id;
   }
 
+  /**
+   * Returns the assigned task list for a specific player.
+   *
+   * @param playerID The PlayerID whose tasks to look up
+   * @returns Readonly array of assigned ImpostorTasks
+   */
   public tasksForPlayer(playerID: PlayerID): ReadonlyArray<ImpostorTask> {
     return this._playerTasks.get(playerID) ?? [];
   }
 
+  /**
+   * Updates lobby session settings. Only callable by the host before match start.
+   *
+   * @param player The player requesting the update (must be host)
+   * @param newSettings Partial settings containing valid host-configurable keys
+   * @throws InvalidParametersError if game in progress, caller not host, or keys invalid
+   */
   public updateSettings(player: Player, newSettings: Partial<SessionSettings>): void {
     if (this.state.status === 'IN_PROGRESS' || this.state.status === 'OVER') {
       throw new InvalidParametersError(SETTINGS_CANNOT_BE_UPDATED_IN_PROGRESS);
@@ -224,6 +287,11 @@ export default class ImpostorGame
     }
   }
 
+  /**
+   * Designates the host player by moving them to the front of the players list.
+   *
+   * @param playerID The PlayerID of the player to make host
+   */
   public setHost(playerID: PlayerID): void {
     const idx = this._players.findIndex(p => p.id === playerID);
     if (idx > 0) {
@@ -232,6 +300,11 @@ export default class ImpostorGame
     }
   }
 
+  /**
+   * Sets whether the game is in the post-match concluding decision phase.
+   *
+   * @param isConcluding True if concluding, false otherwise
+   */
   public setConcluding(isConcluding: boolean): void {
     this.state = {
       ...this.state,
@@ -239,6 +312,12 @@ export default class ImpostorGame
     };
   }
 
+  /**
+   * Joins a player to the lobby.
+   *
+   * @param player The player attempting to join
+   * @throws InvalidParametersError if player is already in game, full, or in progress
+   */
   protected _join(player: Player): void {
     if (this._players.some(p => p.id === player.id)) {
       throw new InvalidParametersError(PLAYER_ALREADY_IN_GAME_MESSAGE);
@@ -264,6 +343,13 @@ export default class ImpostorGame
     }
   }
 
+  /**
+   * Removes a player from the game.
+   * If the host leaves, the next player in line automatically becomes the host.
+   *
+   * @param player The player leaving the game
+   * @throws InvalidParametersError if the player is not in the game
+   */
   protected _leave(player: Player): void {
     if (!this._players.some(p => p.id === player.id)) {
       throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
@@ -316,6 +402,12 @@ export default class ImpostorGame
     }
   }
 
+  /**
+   * Starts the game, assigns secret roles, spawns players in cafeteria, and begins play phase.
+   *
+   * @param player The player attempting to start the game (must be host)
+   * @throws InvalidParametersError if game not startable, caller not host, or < 4 players
+   */
   public startGame(player: Player): void {
     if (this.state.status !== 'WAITING_TO_START') {
       throw new InvalidParametersError(GAME_NOT_STARTABLE_MESSAGE);
@@ -363,6 +455,7 @@ export default class ImpostorGame
     this._killCooldowns.clear();
     this._emergencyMeetingsRemaining.clear();
     this._playerTasks.clear();
+    this._completedTasksByPlayer.clear();
 
     const nowMs = this._clock.now();
     const initialKillCooldownEndsAt = nowMs + this.settings.killCooldownSec * 1000;
@@ -423,6 +516,13 @@ export default class ImpostorGame
     }
   }
 
+  /**
+   * Concludes the game, sets winning team, win reason, revealed roles, and scores.
+   *
+   * @param winner The winning team, if any
+   * @param winReason The reason the match ended
+   * @param finalRoles Mapping of all players' revealed roles
+   */
   public endGame(
     winner?: ImpostorTeam,
     winReason?: ImpostorWinReason,
@@ -467,6 +567,13 @@ export default class ImpostorGame
     };
   }
 
+  /**
+   * Applies an in-game move (e.g. CompleteTask, KillPlayer, CallMeeting, ReportBody,
+   * CastVote, Sabotage).
+   *
+   * @param move The move payload to apply
+   * @throws InvalidParametersError on invalid phase, permissions, or arguments
+   */
   public applyMove(move: GameMove<ImpostorMove>): void {
     if (this.state.status !== 'IN_PROGRESS') {
       throw new InvalidParametersError(GAME_NOT_IN_PROGRESS_MESSAGE);
@@ -486,19 +593,31 @@ export default class ImpostorGame
             task.completed = true;
           }
         }
-        if (playerRole === 'Crewmate' || !this._assignedRoles) {
-          const newTasksCompleted = this.state.tasksCompleted + 1;
-          this.state = {
-            ...this.state,
-            tasksCompleted: newTasksCompleted,
-          };
-          this._sendPrivateStateForPlayer(move.playerID);
-          if (this.state.totalTasks > 0 && newTasksCompleted >= this.state.totalTasks) {
-            this.endGame('Crewmates', 'TASKS_COMPLETED');
-          }
-        } else {
-          this._sendPrivateStateForPlayer(move.playerID);
+        let playerCompleted = this._completedTasksByPlayer.get(move.playerID);
+        if (!playerCompleted) {
+          playerCompleted = new Set<string>();
+          this._completedTasksByPlayer.set(move.playerID, playerCompleted);
         }
+
+        const alreadyCompleted = playerCompleted.has(moveData.taskID);
+        const quotaReached = playerCompleted.size >= this.settings.tasksPerCrewmate;
+
+        if (!alreadyCompleted && !quotaReached) {
+          playerCompleted.add(moveData.taskID);
+          if (playerRole === 'Crewmate' || !this._assignedRoles) {
+            const newTasksCompleted = this.state.tasksCompleted + 1;
+            this.state = {
+              ...this.state,
+              tasksCompleted: newTasksCompleted,
+            };
+            this._sendPrivateStateForPlayer(move.playerID);
+            if (this.state.totalTasks > 0 && newTasksCompleted >= this.state.totalTasks) {
+              this.endGame('Crewmates', 'TASKS_COMPLETED');
+            }
+            break;
+          }
+        }
+        this._sendPrivateStateForPlayer(move.playerID);
         break;
       }
       case 'KillPlayer': {
@@ -533,9 +652,19 @@ export default class ImpostorGame
         if (!this.state.alivePlayers.includes(move.playerID)) {
           throw new InvalidParametersError('Dead players cannot report a body');
         }
-        const bodyExists = this.state.bodies.some(b => b.playerID === moveData.victimID);
-        if (!bodyExists) {
+        const targetBody = this.state.bodies.find(b => b.playerID === moveData.victimID);
+        if (!targetBody) {
           throw new InvalidParametersError('No body found to report');
+        }
+        const reporterLocation = this._host.estimatedLocationOf(move.playerID);
+        if (reporterLocation) {
+          const dist = Math.hypot(
+            reporterLocation.x - targetBody.location.x,
+            reporterLocation.y - targetBody.location.y,
+          );
+          if (dist > REPORT_DISTANCE_PX) {
+            throw new InvalidParametersError('Body is out of report range');
+          }
         }
         this._startMeeting(move.playerID);
         break;
@@ -563,6 +692,7 @@ export default class ImpostorGame
         if (playerRole !== 'Impostor' || !this.state.alivePlayers.includes(move.playerID)) {
           throw new InvalidParametersError('Only living Impostors can trigger sabotage');
         }
+        // Sabotage execution is deferred to Nick's sabotage system (Task 5.D1).
         break;
       }
       default:
@@ -708,10 +838,16 @@ export default class ImpostorGame
     );
   }
 
+  /**
+   * Returns the set of PlayerIDs who are currently alive in the match.
+   */
   public livingPlayerIDs(): ReadonlySet<PlayerID> {
     return new Set(this.state.alivePlayers);
   }
 
+  /**
+   * Returns the set of PlayerIDs assigned the Impostor role for this match.
+   */
   public impostorIDs(): ReadonlySet<PlayerID> {
     const set = new Set<PlayerID>();
     if (this._roleAssignment) {
@@ -724,18 +860,40 @@ export default class ImpostorGame
     return set;
   }
 
+  /**
+   * Checks whether the match is actively in the roaming play phase (not in meeting or over).
+   *
+   * @returns True if IN_PROGRESS and no meeting is active
+   */
   public inPlayPhase(): boolean {
     return this.state.status === 'IN_PROGRESS' && !this.state.isMeetingActive;
   }
 
+  /**
+   * Returns the timestamp (epoch ms) when the player's kill cooldown expires.
+   *
+   * @param playerID The player whose cooldown to look up
+   * @returns Cooldown expiration epoch ms, or undefined if none
+   */
   public killCooldownEndsAtOf(playerID: PlayerID): number | undefined {
     return this._killCooldowns.get(playerID);
   }
 
+  /**
+   * Returns how many emergency meetings the player has left to call.
+   *
+   * @param playerID The player to look up
+   * @returns Remaining emergency meetings count, or undefined
+   */
   public emergencyMeetingsRemainingOf(playerID: PlayerID): number | undefined {
     return this._emergencyMeetingsRemaining.get(playerID);
   }
 
+  /**
+   * Marks a player as dead (ghost), moving them from alivePlayers to deadPlayers.
+   *
+   * @param playerID The PlayerID of the player who died
+   */
   public markDead(playerID: PlayerID): void {
     this._ghostIDs.add(playerID);
     this.state = {
@@ -745,6 +903,11 @@ export default class ImpostorGame
     };
   }
 
+  /**
+   * Spawns a discovered dead body in the game state.
+   *
+   * @param body The dead body with location and victim ID
+   */
   public addBody(body: KillBody): void {
     this.state = {
       ...this.state,
@@ -752,10 +915,22 @@ export default class ImpostorGame
     };
   }
 
+  /**
+   * Sets or resets the kill cooldown expiration timestamp for an Impostor.
+   *
+   * @param playerID The Impostor's PlayerID
+   * @param endsAtMs Cooldown expiration in epoch milliseconds
+   */
   public setKillCooldownEndsAt(playerID: PlayerID, endsAtMs: number): void {
     this._killCooldowns.set(playerID, endsAtMs);
   }
 
+  /**
+   * Determines the visibility classification for a player (ghost, alive, spectator, outsider).
+   *
+   * @param playerID The PlayerID to classify
+   * @returns Visibility classification
+   */
   public visibilityClassOf(playerID: PlayerID): VisibilityClass {
     if (this._ghostIDs.has(playerID)) {
       return 'ghost';

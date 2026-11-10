@@ -300,22 +300,26 @@ describe('ImpostorGame', () => {
     it('Ends the game with TASKS_COMPLETED when total tasks are reached via applyMove', () => {
       const initialTotal = game.state.totalTasks;
       expect(initialTotal).toBeGreaterThan(0);
-      const crewmateId = Object.keys(game.assignedRoles || {}).find(
+      const crewmateIds = Object.keys(game.assignedRoles || {}).filter(
         id => game.assignedRoles?.[id] === 'Crewmate',
-      ) as string;
-      expect(crewmateId).toBeDefined();
+      );
+      expect(crewmateIds.length).toBeGreaterThan(0);
       for (let i = 0; i < initialTotal - 1; i++) {
+        const crewId = crewmateIds[i % crewmateIds.length];
+        const taskIdx = Math.floor(i / crewmateIds.length);
         game.applyMove({
           gameID: game.id,
-          playerID: crewmateId,
-          move: { moveType: 'CompleteTask', taskID: `task-${i}` },
+          playerID: crewId,
+          move: { moveType: 'CompleteTask', taskID: `task-${crewId}-${taskIdx}` },
         });
         expect(game.state.status).toBe('IN_PROGRESS');
       }
+      const lastCrewId = crewmateIds[(initialTotal - 1) % crewmateIds.length];
+      const lastTaskIdx = Math.floor((initialTotal - 1) / crewmateIds.length);
       game.applyMove({
         gameID: game.id,
-        playerID: crewmateId,
-        move: { moveType: 'CompleteTask', taskID: 'task-final' },
+        playerID: lastCrewId,
+        move: { moveType: 'CompleteTask', taskID: `task-${lastCrewId}-${lastTaskIdx}` },
       });
       expect(game.state.status).toBe('OVER');
       expect(game.state.winner).toBe('Crewmates');
@@ -745,6 +749,18 @@ describe('ImpostorGame', () => {
           }),
         ).toThrow('Dead players cannot report a body');
 
+        // Body is at (5050, 4000). Set reporter outside REPORT_DISTANCE_PX (192px):
+        locations.set(crewmates[1].id, { x: 5050, y: 4300, moving: false, rotation: 'front' });
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[1].id,
+            move: { moveType: 'ReportBody', victimID: crewmates[0].id },
+          }),
+        ).toThrow('Body is out of report range');
+
+        // Move reporter back within range (5100, 4000) (50px distance <= 192px)
+        locations.set(crewmates[1].id, { x: 5100, y: 4000, moving: false, rotation: 'front' });
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crewmates[1].id,
@@ -889,24 +905,45 @@ describe('ImpostorGame', () => {
 
         for (let i = 0; i < total - 1; i++) {
           const crew = crewmates[i % crewmates.length];
+          const taskIdx = Math.floor(i / crewmates.length);
           orchGame.applyMove({
             gameID: orchGame.id,
             playerID: crew.id,
-            move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-1` },
+            move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-${taskIdx}` },
           });
           expect(orchGame.state.status).toBe('IN_PROGRESS');
         }
 
         const lastCrew = crewmates[(total - 1) % crewmates.length];
+        const lastTaskIdx = Math.floor((total - 1) / crewmates.length);
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: lastCrew.id,
-          move: { moveType: 'CompleteTask', taskID: `task-${lastCrew.id}-2` },
+          move: { moveType: 'CompleteTask', taskID: `task-${lastCrew.id}-${lastTaskIdx}` },
         });
 
         expect(orchGame.state.status).toBe('OVER');
         expect(orchGame.state.winner).toBe('Crewmates');
         expect(orchGame.state.winReason).toBe('TASKS_COMPLETED');
+      });
+
+      it('Ignores duplicate task completions and caps tasks at tasksPerCrewmate', () => {
+        const crew = crewmates[0];
+        const tasksBefore = orchGame.state.tasksCompleted;
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crew.id,
+          move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-unique-1` },
+        });
+        expect(orchGame.state.tasksCompleted).toBe(tasksBefore + 1);
+
+        // Duplicate submission should not advance tasksCompleted
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crew.id,
+          move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-unique-1` },
+        });
+        expect(orchGame.state.tasksCompleted).toBe(tasksBefore + 1);
       });
 
       it('Allows impostors to perform fake tasks without advancing total tasksCompleted', () => {

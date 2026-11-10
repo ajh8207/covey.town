@@ -38,6 +38,12 @@ export const KILL_OUT_OF_RANGE = 'Target is out of range';
 export const KILL_DISTANCE_PX = 192;
 
 /**
+ * How close a living player must be to a dead body to report it, in pixels:
+ * 6 tiles of 32 px on the ship map (`skeld.json`), matching KILL_DISTANCE_PX.
+ */
+export const REPORT_DISTANCE_PX = 192;
+
+/**
  * Everything the built-in checks need to judge one kill request. The caller fills it in: the
  * validator never reads a clock, a socket or the session.
  */

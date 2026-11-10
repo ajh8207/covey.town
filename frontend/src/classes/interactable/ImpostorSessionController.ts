@@ -66,6 +66,8 @@ export default class ImpostorSessionController extends GameAreaController<
 > {
   protected _privateState?: ImpostorPrivateState;
 
+  private readonly _syntheticPlayers = new Map<PlayerID, PlayerController>();
+
   /**
    * Listener callback for private state updates from TownController.
    */
@@ -159,7 +161,7 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
-   * Helper that resolves a PlayerController by ID, falling back to a synthetic controller
+   * Helper that resolves a PlayerController by ID, falling back to a cached synthetic controller
    * using the stored playerNames map for eliminated ghosts who are hidden from living players.
    */
   private _playerFor(playerID: PlayerID): PlayerController | undefined {
@@ -167,14 +169,20 @@ export default class ImpostorSessionController extends GameAreaController<
     if (existing) {
       return existing;
     }
+    const cached = this._syntheticPlayers.get(playerID);
+    if (cached) {
+      return cached;
+    }
     const name = this.playerNames?.[playerID];
     if (name) {
-      return new PlayerController(playerID, name, {
+      const synthetic = new PlayerController(playerID, name, {
         x: 0,
         y: 0,
         moving: false,
         rotation: 'front',
       });
+      this._syntheticPlayers.set(playerID, synthetic);
+      return synthetic;
     }
     return undefined;
   }
@@ -347,15 +355,22 @@ export default class ImpostorSessionController extends GameAreaController<
     if (ejected === undefined || ejected === 'SKIP' || ejected === 'TIE') {
       return ejected;
     }
-    return (
-      this._playerFor(ejected) ??
-      new PlayerController(ejected, this.playerNames?.[ejected] ?? ejected, {
-        x: 0,
-        y: 0,
-        moving: false,
-        rotation: 'front',
-      })
-    );
+    const resolved = this._playerFor(ejected);
+    if (resolved) {
+      return resolved;
+    }
+    const cached = this._syntheticPlayers.get(ejected);
+    if (cached) {
+      return cached;
+    }
+    const fallback = new PlayerController(ejected, this.playerNames?.[ejected] ?? ejected, {
+      x: 0,
+      y: 0,
+      moving: false,
+      rotation: 'front',
+    });
+    this._syntheticPlayers.set(ejected, fallback);
+    return fallback;
   }
 
   /**
@@ -499,6 +514,7 @@ export default class ImpostorSessionController extends GameAreaController<
     const newState = newModel.game?.state;
 
     if (!newState) {
+      this._syntheticPlayers.clear();
       if (oldState) {
         this.emit('phaseChanged', undefined);
         this.emit('alivePlayersChanged', []);
@@ -544,16 +560,19 @@ export default class ImpostorSessionController extends GameAreaController<
     }
     if (newState.status === 'WAITING_FOR_PLAYERS') {
       this._privateState = undefined;
+      this._syntheticPlayers.clear();
     }
   }
 
   public override async joinGame(): Promise<void> {
     this._privateState = undefined;
+    this._syntheticPlayers.clear();
     await super.joinGame();
   }
 
   public override async leaveGame(): Promise<void> {
     this._privateState = undefined;
+    this._syntheticPlayers.clear();
     await super.leaveGame();
   }
 
