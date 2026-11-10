@@ -749,6 +749,26 @@ describe('ImpostorGame', () => {
           }),
         ).toThrow('Dead players cannot report a body');
 
+        // Unknown position is rejected:
+        locations.delete(crewmates[1].id);
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[1].id,
+            move: { moveType: 'ReportBody', victimID: crewmates[0].id },
+          }),
+        ).toThrow('Player position is unknown');
+
+        // NaN coordinates are rejected:
+        locations.set(crewmates[1].id, { x: NaN, y: 4000, moving: false, rotation: 'front' });
+        expect(() =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmates[1].id,
+            move: { moveType: 'ReportBody', victimID: crewmates[0].id },
+          }),
+        ).toThrow('Body is out of report range');
+
         // Body is at (5050, 4000). Set reporter outside REPORT_DISTANCE_PX (192px):
         locations.set(crewmates[1].id, { x: 5050, y: 4300, moving: false, rotation: 'front' });
         expect(() =>

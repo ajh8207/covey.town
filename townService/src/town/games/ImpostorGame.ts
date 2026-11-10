@@ -657,14 +657,15 @@ export default class ImpostorGame
           throw new InvalidParametersError('No body found to report');
         }
         const reporterLocation = this._host.estimatedLocationOf(move.playerID);
-        if (reporterLocation) {
-          const dist = Math.hypot(
-            reporterLocation.x - targetBody.location.x,
-            reporterLocation.y - targetBody.location.y,
-          );
-          if (dist > REPORT_DISTANCE_PX) {
-            throw new InvalidParametersError('Body is out of report range');
-          }
+        if (!reporterLocation) {
+          throw new InvalidParametersError('Player position is unknown');
+        }
+        const dist = Math.hypot(
+          reporterLocation.x - targetBody.location.x,
+          reporterLocation.y - targetBody.location.y,
+        );
+        if (!(dist <= REPORT_DISTANCE_PX)) {
+          throw new InvalidParametersError('Body is out of report range');
         }
         this._startMeeting(move.playerID);
         break;
