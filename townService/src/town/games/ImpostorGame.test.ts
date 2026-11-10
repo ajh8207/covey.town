@@ -287,28 +287,33 @@ describe('ImpostorGame', () => {
     it('Ends the game with TASKS_COMPLETED when total tasks are reached via applyMove', () => {
       const initialTotal = game.state.totalTasks;
       expect(initialTotal).toBeGreaterThan(0);
-      const crewmateId = Object.keys(game.assignedRoles || {}).find(
-        id => game.assignedRoles?.[id] === 'Crewmate',
-      ) as string;
-      expect(crewmateId).toBeDefined();
-      for (let i = 0; i < initialTotal - 1; i++) {
+
+      const crewmates = Object.entries(game.assignedRoles || {}).filter(
+        ([, role]) => role === 'Crewmate',
+      );
+
+      const assignedStations = crewmates.flatMap(([playerID]) =>
+        game.taskManager.getPlayerAssignments(playerID).flatMap(task =>
+          task.stages.flatMap(stage =>
+            stage.stationIds.map(stationID => ({
+              playerID,
+              stationID,
+            })),
+          ),
+        ),
+      );
+
+      assignedStations.forEach(({ playerID, stationID }) => {
         game.applyMove({
           gameID: game.id,
-          playerID: crewmateId,
-          move: { moveType: 'CompleteTask', taskID: `task-${i}` },
+          playerID,
+          move: { moveType: 'CompleteTask', taskID: stationID },
         });
-        expect(game.state.status).toBe('IN_PROGRESS');
-      }
-      game.applyMove({
-        gameID: game.id,
-        playerID: crewmateId,
-        move: { moveType: 'CompleteTask', taskID: 'task-final' },
       });
       expect(game.state.status).toBe('OVER');
       expect(game.state.winner).toBe('Crewmates');
       expect(game.state.winReason).toBe('TASKS_COMPLETED');
     });
-
     it('Ignores CompleteTask moves from Impostors', () => {
       const impostorId = Object.keys(game.assignedRoles || {}).find(
         id => game.assignedRoles?.[id] === 'Impostor',

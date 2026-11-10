@@ -216,7 +216,9 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       if (this._game?.id !== command.gameID) {
         throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
       }
+
       game.startGame(player);
+
       this._stateUpdated(game.toModel());
       if (this._privateStateSender && 'roleAssignment' in game) {
         const impostorGame = game as ImpostorGame;
@@ -225,11 +227,13 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
           for (const p of impostorGame.players) {
             const role = assignment.roles.get(p.id) || 'Crewmate';
             const teammates = assignment.getTeammates(p.id);
+            const tasks =
+              role === 'Crewmate' ? impostorGame.taskManager?.getPlayerTasks(p.id) ?? [] : []; 
             this._privateStateSender(p.id, {
               gameID: game.id,
               role,
               impostorTeammates: teammates,
-              tasks: [],
+              tasks,
             });
           }
         }
@@ -250,6 +254,24 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
         move: command.move,
       });
       this._stateUpdated(game.toModel());
+
+      if (
+        command.move.moveType === 'CompleteTask' &&
+        this._privateStateSender &&
+        game instanceof ImpostorGame
+      ) {
+        const assignment = game.roleAssignment;
+        const role = game.assignedRoles?.[player.id];
+
+        if (assignment && role) {
+          this._privateStateSender(player.id, {
+            gameID: game.id,
+            role,
+            impostorTeammates: assignment.getTeammates(player.id),
+            tasks: role === 'Crewmate' ? game.taskManager?.getPlayerTasks(player.id) ?? [] : [],
+          });
+        }
+      }
       return undefined as InteractableCommandReturnType<CommandType>;
     }
     if (command.type === 'UpdateSettings') {

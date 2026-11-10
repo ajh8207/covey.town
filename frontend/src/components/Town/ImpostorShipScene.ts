@@ -53,6 +53,7 @@ import {
   pickKill,
   tune,
 } from '../../classes/impostor/crew/CrewLook';
+import TaskManager from '../../classes/impostor/tasks/TaskManager';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 /**
@@ -244,6 +245,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _lobbyHUD?: Phaser.GameObjects.Container;
 
+  /** In-game task progress HUD, separate from the lobby. */
+  private _taskHUD?: Phaser.GameObjects.Container;
+
+  /** Refreshes the private task list when assignments or progress change. */
+  private _tasksChangedListener?: () => void;
+
+  /** Refreshes the shared taskbar when overall progress changes. */
+  private _taskProgressChangedListener?: () => void;
+
   private _leaveConfirmDialog?: Phaser.GameObjects.Container;
 
   private _isPausedForDialog = false;
@@ -300,6 +310,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _lobbyStartBtnContainer?: Phaser.GameObjects.Container;
 
   private _isSettingsModalOpen = false;
+
+  private readonly _taskManager = new TaskManager();
 
   /**
    * Initializes the scene with the existing town controller.
@@ -620,6 +632,14 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     this._gameUpdatedListener = () => {
       this._updateLobbyHUD();
+      this._updateTaskHUD();
+    };
+    this._tasksChangedListener = () => {
+      this._updateTaskHUD();
+    };
+
+    this._taskProgressChangedListener = () => {
+      this._updateTaskHUD();
     };
     const onExitShip = () => {
       this._leaveShip();
@@ -649,6 +669,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._townController?.addListener('exitImpostorShip', onExitShip);
     this._townController?.addListener('forceMove', onForceMove);
 
+    this._sessionController?.addListener('tasksChanged', this._tasksChangedListener);
+    this._sessionController?.addListener('taskProgressChanged', this._taskProgressChangedListener);
+    this._updateLobbyHUD();
+    this._updateTaskHUD();
     this.events.once('shutdown', () => {
       this._sessionController?.removeListener('openSettings', onOpenSettings);
       this._sessionController?.removeListener('closeSettings', onCloseSettings);
@@ -671,6 +695,22 @@ export default class ImpostorShipScene extends Phaser.Scene {
       if (this._lobbyHUD) {
         this._lobbyHUD.destroy();
         this._lobbyHUD = undefined;
+      }
+      if (this._tasksChangedListener) {
+        this._sessionController?.removeListener('tasksChanged', this._tasksChangedListener);
+        this._tasksChangedListener = undefined;
+      }
+
+      if (this._taskProgressChangedListener) {
+        this._sessionController?.removeListener(
+          'taskProgressChanged',
+          this._taskProgressChangedListener,
+        );
+        this._taskProgressChangedListener = undefined;
+      }
+      if (this._taskHUD) {
+        this._taskHUD.destroy();
+        this._taskHUD = undefined;
       }
     });
 
@@ -791,15 +831,22 @@ export default class ImpostorShipScene extends Phaser.Scene {
       return;
     }
 
+    // Only stations assigned to this player can glow.
+    const assignedStations = new Set(
+      this._sessionController?.tasks.flatMap(task => task.stationIds) ?? [],
+    );
+
     // Only stations this player may use can glow: those with a task screen, not finished yet, and
     // ready (see _isReady for the two pairs of tasks).
     const usable = usableStations(
       this._sessionController?.myRole,
-      this._tasks.map(task => ({
-        name: task.objectName,
-        completed: task.isCompleted,
-        ready: this._isReady(task),
-      })),
+      this._tasks
+        .filter(task => assignedStations.has(task.objectName))
+        .map(task => ({
+          name: task.objectName,
+          completed: task.isCompleted,
+          ready: this._isReady(task) && this._isNextWiringStation(task),
+        })),
     );
     this._stationInReach = stationInReach(
       this._player,
@@ -1172,8 +1219,18 @@ export default class ImpostorShipScene extends Phaser.Scene {
     if (this._isPausedForDialog || this._openTask()) {
       return;
     }
+
     const station = this._stationInReach;
     const task = this._tasks.find(each => each.objectName === station?.name);
+
+    // Only allow stations assigned to this player by the server.
+    const isAssigned = this._sessionController?.tasks.some(assigned =>
+      assigned.stationIds.includes(station?.name ?? ''),
+    );
+    if (!isAssigned) {
+      return;
+    }
+    if (!task || !this._isReady(task) || !this._isNextWiringStation(task)) return;
     // The scan happens in the middle of the pad, so walk the player there first.
     if (task instanceof ScanTask && station?.bounds) {
       const pad = station.bounds;
@@ -1185,7 +1242,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
       };
       return;
     }
-    task?.open();
+
+    task.open();
   }
 
   /**
@@ -1381,6 +1439,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * forgets which were reported. The O2 keypads get a new code.
    */
   private _resetTasks(): void {
+    this._taskManager.clearAllPlayerAssignments();
     this._autoWalk = undefined;
     this._tasks.forEach(task => task.close());
     this._unlockManifoldsTask.reset();
@@ -1396,6 +1455,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * a match is only marked, so it does not count later.
    */
   private _reportFinishedTasks(): void {
+    const session = this._sessionController;
+    const isInMatch = session?.status === 'IN_PROGRESS' && session.isPlayer;
+
+    if (!isInMatch || !session) {
+      return;
+    }
     this._tasks.forEach(task => {
       const station = task.objectName;
       if (
@@ -1407,11 +1472,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
         return;
       }
       this._reportedTasks.add(station);
-      const session = this._sessionController;
-      if (session?.status !== 'IN_PROGRESS' || !session.isPlayer) {
+      if (!isInMatch) {
         return;
       }
       session.completeTask(station).catch(err => {
+        this._reportedTasks.delete(station);
         console.error('Error completing task:', err);
       });
     });
@@ -1498,6 +1563,127 @@ export default class ImpostorShipScene extends Phaser.Scene {
       Math.round((camera.width - LOBBY_HUD_WIDTH) / 2),
       Math.round((camera.height - LOBBY_HUD_HEIGHT) / 2),
     );
+  }
+
+  /**
+   * Refreshes the in-game task HUD.
+   * Everyone in the match sees overall progress; only Crewmates see their assignments.
+   */
+  private _updateTaskHUD(): void {
+    const session = this._sessionController;
+
+    if (!session || session.status !== 'IN_PROGRESS' || !session.isPlayer) {
+      this._taskHUD?.setVisible(false);
+      return;
+    }
+
+    if (!this._taskHUD) {
+      const camera = this.cameras.main;
+
+      this._taskHUD = this.add
+        .container(
+          camera.width / 2 - camera.width / (2 * camera.zoom) + 20,
+          camera.height / 2 - camera.height / (2 * camera.zoom) + 20,
+        )
+        .setDepth(850)
+        .setScrollFactor(0)
+        .setScale(1 / camera.zoom);
+    }
+
+    this._taskHUD.removeAll(true);
+    this._taskHUD.setVisible(true);
+
+    const width = 420;
+    const height = 230;
+    const completed = session.tasksCompleted;
+    const total = session.totalTasks;
+    const percentage = total > 0 ? Math.min(1, completed / total) : 0;
+
+    // Background panel
+    const background = this.add.graphics();
+    background.fillStyle(0x2a1e35, 0.92);
+    background.fillRoundedRect(0, 0, width, height, 12);
+    background.lineStyle(3, 0xf5a54a, 1);
+    background.strokeRoundedRect(0, 0, width, height, 12);
+    this._taskHUD.add(background);
+
+    // Shared task progress
+    const title = this.add.text(16, 12, 'CREW TASKS', {
+      fontFamily: HUD_FONT,
+      fontSize: '24px',
+      fontStyle: 'bold',
+      color: '#f4e6c8',
+      resolution: this._textResolution * 2,
+    });
+
+    const count = this.add
+      .text(width - 16, 12, `${completed} / ${total}`, {
+        fontFamily: HUD_FONT,
+        fontSize: '24px',
+        fontStyle: 'bold',
+        color: '#f5a54a',
+        resolution: this._textResolution * 2,
+      })
+      .setOrigin(1, 0);
+
+    this._taskHUD.add([title, count]);
+
+    // Progress bar
+    const bar = this.add.graphics();
+    bar.fillStyle(0x51445c, 1);
+    bar.fillRoundedRect(16, 55, width - 32, 24, 8);
+
+    if (percentage > 0) {
+      bar.fillStyle(0x22a06b, 1);
+      bar.fillRoundedRect(16, 55, (width - 32) * percentage, 24, 8);
+    }
+
+    this._taskHUD.add(bar);
+
+    // Personal task list is private to Crewmates.
+    if (session.myRole === 'Crewmate') {
+      const tasks = session.tasks;
+      console.log('[Task HUD] tasks:', JSON.stringify(tasks, null, 2));
+      const taskLines = tasks.map(task => {
+        const marker = task.completed ? '[✓]' : '[ ]';
+        const requiredStationCount = task.requiredCount ?? task.stationIds.length;
+
+        const progress =
+          requiredStationCount > 1
+            ? `  ${task.completedStations?.length ?? 0}/${requiredStationCount}`
+            : '';
+
+        return `${marker} ${task.name}${progress}`;
+      });
+      const taskList = this.add.text(
+        16,
+        95,
+        taskLines.length > 0 ? taskLines.join('\n') : 'No tasks assigned',
+        {
+          fontFamily: HUD_FONT,
+          fontSize: '18px',
+          color: '#f4e6c8',
+          lineSpacing: 7,
+          resolution: this._textResolution * 2,
+          wordWrap: { width: width - 32 },
+        },
+      );
+
+      this._taskHUD.add(taskList);
+    }
+  }
+
+  private _isNextWiringStation(task: ShipTask): boolean {
+    if (!(task instanceof FixWiringTask)) return true;
+
+    const assignment = this._sessionController?.tasks.find(each => each.taskID === 'Wiring');
+
+    const nextStation = assignment?.stationIds.find(stationId => {
+      const assignedTask = this._tasks.find(each => each.objectName === stationId);
+      return assignedTask && !assignedTask.isCompleted;
+    });
+
+    return task.objectName === nextStation;
   }
 
   private _createLobbyHUD(): void {
@@ -1626,6 +1812,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
       // Tasks done for practice in the lobby start over, so every task can count in the match.
       if (this._lastGameStatus !== 'IN_PROGRESS') {
         this._resetTasks();
+
+        const session = this._sessionController;
+        if (session?.isPlayer && session.myRole === 'Crewmate') {
+          this._taskManager.clearPlayerAssignments(this._townController.ourPlayer.id);
+        }
+
+        this.spawnPlayerAtCafeteriaSeat();
         this.spawnPlayerAtCafeteriaSeat();
       }
       this._lastGameStatus = 'IN_PROGRESS';

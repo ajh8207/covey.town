@@ -335,7 +335,16 @@ describe('ImpostorSessionController', () => {
       controller.addListener('privateStateChanged', privateSpy);
       controller.addListener('cooldownsChanged', cooldownSpy);
 
-      const tasks: ImpostorTask[] = [{ taskID: 'task-1', name: 'Wiring', completed: false }];
+      const tasks: ImpostorTask[] = [
+        {
+          taskID: 'task-1',
+          name: 'Wiring',
+          completed: false,
+          stationIds: ['Fixwiring1'],
+          completedStations: [],
+          requiredCount: 1,
+        },
+      ];
       const privateUpdate: ImpostorPrivateState = {
         gameID,
         role: 'Impostor',
@@ -409,7 +418,16 @@ describe('ImpostorSessionController', () => {
       const privateState: ImpostorPrivateState = {
         gameID,
         role: 'Crewmate',
-        tasks: [{ taskID: 'task-1', name: 'Swipe Card', completed: false }],
+        tasks: [
+          {
+            taskID: 'task-1',
+            name: 'Swipe Card',
+            completed: false,
+            stationIds: ['Fixwiring1'],
+            completedStations: [],
+            requiredCount: 1,
+          },
+        ],
       };
 
       emitTownControllerEvent('impostorPrivateUpdate', privateState);

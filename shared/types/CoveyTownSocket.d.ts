@@ -212,6 +212,12 @@ export interface ImpostorTask {
   name: string;
   /** Whether the task has been completed */
   completed: boolean;
+  /**Station IDs assigned to a task */
+  stationIds: ReadonlyArray<string>;
+  /** Station IDs that have been completed for this task */
+  completedStations: ReadonlyArray<string>;
+  /** Number of stations required to complete the task */
+  requiredCount: number;
 }
 
 /**
