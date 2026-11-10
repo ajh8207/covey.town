@@ -11,14 +11,28 @@ export interface TaskDefinition {
   create(): TaskEngine;
 }
 
+export interface TaskAssignment {
+  /** Unique ID for this logical task. */
+  id: string;
+
+  /** Ship station IDs belonging to this task. */
+  stationIds: string[];
+}
 /** Returns a number in [0, 1). Injectable so assignment is deterministic in tests. */
 export type RandomSource = () => number;
 
+interface PlayerTaskProgress {
+  assignment: TaskAssignment;
+  completedStations: Set<string>;
+}
 /**
  * Manages the task engines assigned to a player.
  */
 export default class TaskManager {
   private _tasks: Map<string, TaskEngine> = new Map();
+
+  /** Logical task assignments, grouped by player ID. */
+  private _playerAssignments = new Map<string, Map<string, PlayerTaskProgress>>();
 
   /**
    * Registers a task engine.
@@ -141,9 +155,179 @@ export default class TaskManager {
   }
 
   /**
+   * Assigns a random selection of logical tasks to a player.
+   * Existing assignments for that player are replaced.
+   */
+  assignPlayerTasks(
+    playerId: string,
+    pool: readonly TaskAssignment[],
+    count: number,
+    random: RandomSource = Math.random,
+  ): string[] {
+    if (!playerId.trim()) {
+      throw new Error('Player ID cannot be empty');
+    }
+
+    if (!Number.isInteger(count) || count < 0) {
+      throw new Error('Task count must be a non-negative integer');
+    }
+
+    if (count > pool.length) {
+      throw new Error('Not enough tasks in the assignment pool');
+    }
+
+    const ids = new Set<string>();
+    const stations = new Set<string>();
+
+    pool.forEach(task => {
+      if (!task.id.trim() || ids.has(task.id)) {
+        throw new Error(`Invalid or duplicate task ID: ${task.id}`);
+      }
+
+      ids.add(task.id);
+
+      if (task.stationIds.length === 0) {
+        throw new Error(`Task ${task.id} has no stations`);
+      }
+
+      task.stationIds.forEach(station => {
+        if (!station.trim() || stations.has(station)) {
+          throw new Error(`Invalid or duplicate station ID: ${station}`);
+        }
+        stations.add(station);
+      });
+    });
+
+    const candidates = [...pool];
+
+    for (let i = 0; i < count; i++) {
+      const value = random();
+
+      if (!Number.isFinite(value) || value < 0 || value >= 1) {
+        throw new Error('Random source must return a value in [0, 1)');
+      }
+
+      const selected = i + Math.floor(value * (candidates.length - i));
+      [candidates[i], candidates[selected]] = [candidates[selected], candidates[i]];
+    }
+
+    const assignments = new Map<string, PlayerTaskProgress>();
+
+    candidates.slice(0, count).forEach(task => {
+      assignments.set(task.id, {
+        assignment: {
+          id: task.id,
+          stationIds: [...task.stationIds],
+        },
+        completedStations: new Set<string>(),
+      });
+    });
+
+    this._playerAssignments.set(playerId, assignments);
+
+    return [...assignments.keys()];
+  }
+
+  /** Returns the logical task assignments belonging to a player. */
+  getPlayerAssignments(playerId: string): TaskAssignment[] {
+    return [...(this._playerAssignments.get(playerId)?.values() ?? [])].map(progress => ({
+      id: progress.assignment.id,
+      stationIds: [...progress.assignment.stationIds],
+    }));
+  }
+
+  /** Checks whether a station belongs to one of the player's assigned tasks. */
+  isStationAssigned(playerId: string, stationId: string): boolean {
+    return [...(this._playerAssignments.get(playerId)?.values() ?? [])].some(progress =>
+      progress.assignment.stationIds.includes(stationId),
+    );
+  }
+
+  /** Marks a station complete for the player if it was assigned to them. */
+  markStationComplete(playerId: string, stationId: string): boolean {
+    const assignments = this._playerAssignments.get(playerId);
+
+    if (!assignments) {
+      return false;
+    }
+
+    for (const progress of assignments.values()) {
+      if (progress.assignment.stationIds.includes(stationId)) {
+        progress.completedStations.add(stationId);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  /** Returns whether a logical task has all its required stations completed. */
+  isPlayerTaskComplete(playerId: string, taskId: string): boolean {
+    const progress = this._playerAssignments.get(playerId)?.get(taskId);
+
+    return (
+      progress !== undefined &&
+      progress.assignment.stationIds.every(station => progress.completedStations.has(station))
+    );
+  }
+
+  /** Number of logical tasks completed by a player. */
+  getPlayerCompletedCount(playerId: string): number {
+    const assignments = this._playerAssignments.get(playerId);
+
+    return assignments
+      ? [...assignments.keys()].filter(taskId => this.isPlayerTaskComplete(playerId, taskId)).length
+      : 0;
+  }
+
+  /** Number of logical tasks assigned to a player. */
+  getPlayerTaskCount(playerId: string): number {
+    return this._playerAssignments.get(playerId)?.size ?? 0;
+  }
+
+  /** Individual player task progress, from 0 to 1. */
+  getPlayerProgress(playerId: string): number {
+    const total = this.getPlayerTaskCount(playerId);
+
+    return total === 0 ? 0 : this.getPlayerCompletedCount(playerId) / total;
+  }
+
+  /** Clears assignments and progress for one player. */
+  clearPlayerAssignments(playerId: string): void {
+    this._playerAssignments.delete(playerId);
+  }
+
+  /** Clears assignments and progress for every player. */
+  clearAllPlayerAssignments(): void {
+    this._playerAssignments.clear();
+  }
+
+  getOverallProgress(): { completed: number; total: number; percentage: number } {
+    let completed = 0;
+    let total = 0;
+
+    this._playerAssignments.forEach(playerTasks => {
+      playerTasks.forEach(progress => {
+        total += 1;
+
+        if (progress.completedStations.size === progress.assignment.stationIds.length) {
+          completed += 1;
+        }
+      });
+    });
+
+    return {
+      completed,
+      total,
+      percentage: total === 0 ? 0 : (completed / total) * 100,
+    };
+  }
+
+  /**
    * Removes all registered tasks.
    */
   clear(): void {
+    this._playerAssignments.clear();
     this._tasks.clear();
   }
 

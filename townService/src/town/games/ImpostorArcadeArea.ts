@@ -232,7 +232,9 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       if (this._game?.id !== command.gameID) {
         throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
       }
+
       game.startGame(player);
+
       this._stateUpdated(game.toModel());
       if (this._privateStateSender && 'roleAssignment' in game) {
         const impostorGame = game as ImpostorGame;
@@ -287,6 +289,7 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       this._stateUpdated(game.toModel());
       return undefined as InteractableCommandReturnType<CommandType>;
     }
+
     if (command.type === 'UpdateSettings') {
       const game = this._game;
       if (!game) {

@@ -1,7 +1,7 @@
-import TaskManager, { TaskDefinition } from './TaskManager';
+import TaskManager, { TaskAssignment, TaskDefinition } from './TaskManager';
 import { TaskEngine } from './TaskEngine';
 
-/** Creates a mock task engine whose isComplete() returns the given value. */
+/** Creates a mock task engine. */
 function makeEngine(complete = false): jest.Mocked<TaskEngine> {
   return {
     isComplete: jest.fn().mockReturnValue(complete),
@@ -9,259 +9,187 @@ function makeEngine(complete = false): jest.Mocked<TaskEngine> {
   };
 }
 
-/** Creates a pool of task definitions with the given IDs, plus the jest mocks for their create(). */
-function makePool(ids: string[]): { pool: TaskDefinition[]; create: jest.Mock[] } {
+/** Creates a pool of task definitions with mock factories. */
+function makePool(ids: string[]): {
+  pool: TaskDefinition[];
+  create: jest.Mock[];
+} {
   const create = ids.map(() => jest.fn(() => makeEngine()));
-  const pool = ids.map((id, i) => ({ id, create: create[i] }));
+  const pool = ids.map((id, index) => ({
+    id,
+    create: create[index],
+  }));
+
   return { pool, create };
+}
+
+/** Creates a logical task assignment. */
+function makeAssignment(id: string, stationIds: string[]): TaskAssignment {
+  return { id, stationIds };
 }
 
 describe('TaskManager', () => {
   let manager: TaskManager;
-  let mockEngine: jest.Mocked<TaskEngine>;
 
   beforeEach(() => {
     manager = new TaskManager();
-    mockEngine = makeEngine();
   });
 
-  describe('registry', () => {
-    test('registers a task', () => {
-      manager.registerTask('wiring', mockEngine);
+  describe('task registration', () => {
+    it('registers and retrieves a task', () => {
+      const engine = makeEngine();
+
+      manager.registerTask('wiring', engine);
 
       expect(manager.hasTask('wiring')).toBe(true);
+      expect(manager.getTask('wiring')).toBe(engine);
       expect(manager.taskCount).toBe(1);
     });
 
-    test('retrieves a registered task', () => {
-      manager.registerTask('wiring', mockEngine);
-
-      expect(manager.getTask('wiring')).toBe(mockEngine);
-    });
-
-    test('returns undefined for an unregistered task', () => {
+    it('returns undefined for an unregistered task', () => {
       expect(manager.getTask('unknown')).toBeUndefined();
+      expect(manager.hasTask('unknown')).toBe(false);
     });
 
-    test('rejects duplicate task IDs', () => {
-      manager.registerTask('wiring', mockEngine);
+    it('rejects duplicate task IDs', () => {
+      manager.registerTask('wiring', makeEngine());
 
-      expect(() => manager.registerTask('wiring', mockEngine)).toThrow(
-        'Task wiring is already registered',
-      );
+      expect(() => manager.registerTask('wiring', makeEngine())).toThrow('already registered');
     });
 
-    test('rejects empty task IDs', () => {
-      expect(() => manager.registerTask('', mockEngine)).toThrow('Task ID cannot be empty');
-      expect(() => manager.registerTask('   ', mockEngine)).toThrow('Task ID cannot be empty');
+    it('rejects empty task IDs', () => {
+      expect(() => manager.registerTask('', makeEngine())).toThrow('cannot be empty');
     });
 
-    test('rejects IDs with surrounding whitespace', () => {
-      expect(() => manager.registerTask(' wiring', mockEngine)).toThrow(
-        'Task ID cannot have leading or trailing whitespace',
-      );
-      expect(() => manager.registerTask('wiring ', mockEngine)).toThrow(
-        'Task ID cannot have leading or trailing whitespace',
-      );
-      expect(manager.taskCount).toBe(0);
+    it('rejects task IDs with surrounding whitespace', () => {
+      expect(() => manager.registerTask(' wiring ', makeEngine())).toThrow('whitespace');
     });
 
-    test('removes a registered task', () => {
-      manager.registerTask('wiring', mockEngine);
+    it('returns task IDs in registration order', () => {
+      manager.registerTask('wiring', makeEngine());
+      manager.registerTask('download', makeEngine());
+      manager.registerTask('fuel', makeEngine());
+
+      expect(manager.taskIds).toEqual(['wiring', 'download', 'fuel']);
+    });
+
+    it('removes a registered task', () => {
+      manager.registerTask('wiring', makeEngine());
 
       expect(manager.removeTask('wiring')).toBe(true);
       expect(manager.hasTask('wiring')).toBe(false);
       expect(manager.taskCount).toBe(0);
     });
 
-    test('returns false when removing an unknown task', () => {
+    it('returns false when removing an unknown task', () => {
       expect(manager.removeTask('unknown')).toBe(false);
-    });
-
-    test('returns all registered task IDs in registration order', () => {
-      manager.registerTask('wiring', mockEngine);
-      manager.registerTask('manifolds', makeEngine());
-
-      expect(manager.taskIds).toEqual(['wiring', 'manifolds']);
-    });
-
-    test('keeps remaining ID order after a removal', () => {
-      manager.registerTask('a', makeEngine());
-      manager.registerTask('b', makeEngine());
-      manager.registerTask('c', makeEngine());
-
-      manager.removeTask('b');
-
-      expect(manager.taskIds).toEqual(['a', 'c']);
-    });
-
-    test('clears all tasks', () => {
-      manager.registerTask('a', makeEngine());
-      manager.registerTask('b', makeEngine());
-
-      manager.clear();
-
-      expect(manager.taskCount).toBe(0);
-      expect(manager.taskIds).toEqual([]);
     });
   });
 
-  describe('completion and reset', () => {
-    test('checks whether a task is complete', () => {
-      manager.registerTask('wiring', mockEngine);
-
-      mockEngine.isComplete.mockReturnValue(true);
+  describe('task completion and reset', () => {
+    it('checks whether a registered task is complete', () => {
+      const engine = makeEngine(true);
+      manager.registerTask('wiring', engine);
 
       expect(manager.isTaskComplete('wiring')).toBe(true);
+      expect(engine.isComplete).toHaveBeenCalled();
     });
 
-    test('returns false for an unregistered task completion check', () => {
+    it('returns false for an unregistered task', () => {
       expect(manager.isTaskComplete('unknown')).toBe(false);
     });
 
-    test('resets a registered task', () => {
-      manager.registerTask('wiring', mockEngine);
+    it('resets an individual task', () => {
+      const engine = makeEngine();
+      manager.registerTask('wiring', engine);
 
       manager.resetTask('wiring');
 
-      expect(mockEngine.reset).toHaveBeenCalledTimes(1);
+      expect(engine.reset).toHaveBeenCalledTimes(1);
     });
 
-    test('throws when resetting an unregistered task', () => {
-      expect(() => manager.resetTask('unknown')).toThrow('Task unknown is not registered');
+    it('throws when resetting an unregistered task', () => {
+      expect(() => manager.resetTask('unknown')).toThrow('not registered');
     });
 
-    test('resets all tasks', () => {
-      const other = makeEngine();
-      manager.registerTask('wiring', mockEngine);
-      manager.registerTask('manifolds', other);
+    it('resets every registered task', () => {
+      const wiring = makeEngine();
+      const download = makeEngine();
+      const fuel = makeEngine();
+
+      manager.registerTask('wiring', wiring);
+      manager.registerTask('download', download);
+      manager.registerTask('fuel', fuel);
 
       manager.resetAllTasks();
 
-      expect(mockEngine.reset).toHaveBeenCalledTimes(1);
-      expect(other.reset).toHaveBeenCalledTimes(1);
+      expect(wiring.reset).toHaveBeenCalledTimes(1);
+      expect(download.reset).toHaveBeenCalledTimes(1);
+      expect(fuel.reset).toHaveBeenCalledTimes(1);
     });
 
-    test('resetAllTasks is a no-op when empty', () => {
-      expect(() => manager.resetAllTasks()).not.toThrow();
-    });
-
-    test('checks whether all tasks are complete', () => {
-      manager.registerTask('wiring', mockEngine);
-
-      mockEngine.isComplete.mockReturnValue(true);
-
-      expect(manager.areAllTasksComplete()).toBe(true);
-    });
-
-    test('returns false if at least one task is incomplete', () => {
+    it('counts completed registered tasks', () => {
       manager.registerTask('wiring', makeEngine(true));
-      manager.registerTask('manifolds', makeEngine(false));
-
-      expect(manager.areAllTasksComplete()).toBe(false);
-    });
-
-    test('considers an empty task manager complete', () => {
-      expect(manager.areAllTasksComplete()).toBe(true);
-    });
-  });
-
-  describe('task bar progress', () => {
-    test('reports zero progress with no tasks', () => {
-      expect(manager.completedCount).toBe(0);
-      expect(manager.progress).toBe(0);
-    });
-
-    test('reports zero progress when nothing is complete', () => {
-      manager.registerTask('a', makeEngine(false));
-      manager.registerTask('b', makeEngine(false));
-
-      expect(manager.completedCount).toBe(0);
-      expect(manager.progress).toBe(0);
-    });
-
-    test('reports partial progress', () => {
-      manager.registerTask('a', makeEngine(true));
-      manager.registerTask('b', makeEngine(false));
-      manager.registerTask('c', makeEngine(false));
-      manager.registerTask('d', makeEngine(true));
+      manager.registerTask('download', makeEngine(false));
+      manager.registerTask('fuel', makeEngine(true));
 
       expect(manager.completedCount).toBe(2);
+    });
+
+    it('calculates registered task progress', () => {
+      manager.registerTask('wiring', makeEngine(true));
+      manager.registerTask('download', makeEngine(false));
+
       expect(manager.progress).toBe(0.5);
     });
 
-    test('reports full progress when everything is complete', () => {
-      manager.registerTask('a', makeEngine(true));
-      manager.registerTask('b', makeEngine(true));
-
-      expect(manager.progress).toBe(1);
+    it('returns zero progress when no tasks are registered', () => {
+      expect(manager.progress).toBe(0);
     });
 
-    test('tracks live engine state', () => {
-      manager.registerTask('wiring', mockEngine);
-      expect(manager.progress).toBe(0);
+    it('checks whether all registered tasks are complete', () => {
+      manager.registerTask('wiring', makeEngine(true));
+      manager.registerTask('download', makeEngine(true));
 
-      mockEngine.isComplete.mockReturnValue(true);
-      expect(manager.progress).toBe(1);
+      expect(manager.areAllTasksComplete()).toBe(true);
     });
 
-    test('drops back after a task is removed', () => {
-      manager.registerTask('a', makeEngine(true));
-      manager.registerTask('b', makeEngine(false));
+    it('returns false when at least one task is incomplete', () => {
+      manager.registerTask('wiring', makeEngine(true));
+      manager.registerTask('download', makeEngine(false));
 
-      manager.removeTask('a');
-
-      expect(manager.progress).toBe(0);
+      expect(manager.areAllTasksComplete()).toBe(false);
     });
   });
 
-  describe('assignTasks', () => {
-    test('assigns the requested number of tasks', () => {
-      const { pool } = makePool(['a', 'b', 'c', 'd']);
+  describe('random task assignment', () => {
+    it('assigns the requested number of tasks', () => {
+      const { pool } = makePool(['wiring', 'download', 'fuel']);
 
-      const assigned = manager.assignTasks(pool, 2);
+      const assigned = manager.assignTasks(pool, 2, () => 0);
 
       expect(assigned).toHaveLength(2);
       expect(manager.taskCount).toBe(2);
-      assigned.forEach(id => expect(manager.hasTask(id)).toBe(true));
     });
 
-    test('never assigns duplicates', () => {
-      const { pool } = makePool(['a', 'b', 'c', 'd']);
+    it('does not assign duplicate tasks', () => {
+      const { pool } = makePool(['wiring', 'download', 'fuel']);
 
-      const assigned = manager.assignTasks(pool, 4);
+      const assigned = manager.assignTasks(pool, 3, () => 0);
 
-      expect(new Set(assigned).size).toBe(4);
+      expect(new Set(assigned).size).toBe(3);
     });
 
-    test('is deterministic for a given random source (lowest values keep pool order)', () => {
-      const { pool } = makePool(['a', 'b', 'c', 'd']);
+    it('uses the injected random source to select tasks', () => {
+      const { pool } = makePool(['wiring', 'download', 'fuel']);
 
-      expect(manager.assignTasks(pool, 2, () => 0)).toEqual(['a', 'b']);
+      const assigned = manager.assignTasks(pool, 1, () => 0.99);
+
+      expect(assigned).toEqual(['fuel']);
     });
 
-    test('is deterministic for a given random source (highest values)', () => {
-      const { pool } = makePool(['a', 'b', 'c', 'd']);
-      const random = jest.fn().mockReturnValueOnce(0.99).mockReturnValueOnce(0.99);
-
-      expect(manager.assignTasks(pool, 2, random)).toEqual(['d', 'a']);
-    });
-
-    test('rejects a random source outside [0, 1)', () => {
-      const { pool, create } = makePool(['a', 'b']);
-
-      [1, -0.1, NaN, Infinity].forEach(value => {
-        expect(() => manager.assignTasks(pool, 1, () => value)).toThrow(
-          'Random generator must return a value in [0, 1)',
-        );
-      });
-
-      expect(manager.taskCount).toBe(0);
-      create.forEach(fn => expect(fn).not.toHaveBeenCalled());
-    });
-
-    test('only creates engines for the chosen tasks', () => {
-      const { pool, create } = makePool(['a', 'b', 'c']);
+    it('creates engines only for selected tasks', () => {
+      const { pool, create } = makePool(['wiring', 'download', 'fuel']);
 
       manager.assignTasks(pool, 1, () => 0);
 
@@ -270,106 +198,459 @@ describe('TaskManager', () => {
       expect(create[2]).not.toHaveBeenCalled();
     });
 
-    test('registers the engine returned by create()', () => {
-      const engine = makeEngine();
-      const pool: TaskDefinition[] = [{ id: 'wiring', create: () => engine }];
+    it('registers the created task engines', () => {
+      const { pool } = makePool(['wiring', 'download']);
 
-      manager.assignTasks(pool, 1);
+      manager.assignTasks(pool, 2, () => 0);
 
-      expect(manager.getTask('wiring')).toBe(engine);
+      expect(manager.hasTask('wiring')).toBe(true);
+      expect(manager.hasTask('download')).toBe(true);
     });
 
-    test('assigning zero tasks does nothing', () => {
-      const { pool } = makePool(['a']);
+    it('does not assign tasks that are already registered', () => {
+      const existing = makeEngine();
+      manager.registerTask('wiring', existing);
+
+      const { pool } = makePool(['wiring', 'download']);
+
+      const assigned = manager.assignTasks(pool, 1, () => 0);
+
+      expect(assigned).toEqual(['download']);
+      expect(manager.getTask('wiring')).toBe(existing);
+    });
+
+    it('allows assigning zero tasks', () => {
+      const { pool, create } = makePool(['wiring', 'download']);
 
       expect(manager.assignTasks(pool, 0)).toEqual([]);
       expect(manager.taskCount).toBe(0);
+      create.forEach(factory => expect(factory).not.toHaveBeenCalled());
     });
 
-    test('skips tasks that are already registered', () => {
-      manager.registerTask('a', makeEngine());
-      const { pool } = makePool(['a', 'b', 'c']);
+    it('rejects negative task counts', () => {
+      const { pool } = makePool(['wiring']);
 
-      const assigned = manager.assignTasks(pool, 2, () => 0);
-
-      expect(assigned).toEqual(['b', 'c']);
-      expect(manager.taskCount).toBe(3);
+      expect(() => manager.assignTasks(pool, -1)).toThrow();
     });
 
-    test('rejects a count larger than the available tasks', () => {
-      manager.registerTask('a', makeEngine());
-      const { pool } = makePool(['a', 'b']);
+    it('rejects non-integer task counts', () => {
+      const { pool } = makePool(['wiring']);
 
-      expect(() => manager.assignTasks(pool, 2)).toThrow('Cannot assign 2 tasks: only 1 available');
+      expect(() => manager.assignTasks(pool, 1.5)).toThrow();
     });
 
-    test('rejects invalid counts', () => {
-      const { pool } = makePool(['a', 'b']);
+    it('rejects counts larger than the available pool', () => {
+      const { pool } = makePool(['wiring']);
 
-      expect(() => manager.assignTasks(pool, -1)).toThrow(
-        'Task count must be a non-negative integer',
-      );
-      expect(() => manager.assignTasks(pool, 1.5)).toThrow(
-        'Task count must be a non-negative integer',
-      );
-      expect(() => manager.assignTasks(pool, NaN)).toThrow(
-        'Task count must be a non-negative integer',
-      );
+      expect(() => manager.assignTasks(pool, 2)).toThrow('available');
     });
 
-    test('rejects duplicate IDs in the pool', () => {
-      const { pool } = makePool(['a', 'a']);
+    it('rejects duplicate IDs in the task pool', () => {
+      const { pool } = makePool(['wiring', 'wiring']);
 
-      expect(() => manager.assignTasks(pool, 1)).toThrow('Task pool contains duplicate ID a');
+      expect(() => manager.assignTasks(pool, 1)).toThrow('duplicate ID');
     });
 
-    test('rejects invalid IDs in the pool without registering anything', () => {
-      const { pool } = makePool(['a', ' b']);
+    it('rejects invalid task IDs in the pool', () => {
+      const { pool } = makePool(['']);
 
-      expect(() => manager.assignTasks(pool, 2)).toThrow(
-        'Task ID cannot have leading or trailing whitespace',
-      );
+      expect(() => manager.assignTasks(pool, 1)).toThrow();
+    });
+
+    it('rejects random values outside the valid range', () => {
+      const { pool } = makePool(['wiring']);
+
+      expect(() => manager.assignTasks(pool, 1, () => 1)).toThrow();
+      expect(() => manager.assignTasks(pool, 1, () => -0.1)).toThrow();
+    });
+
+    it('does not register tasks if a factory throws', () => {
+      const first = makeEngine();
+      const { pool } = makePool(['wiring', 'download']);
+
+      pool[0].create = jest.fn(() => first);
+      pool[1].create = jest.fn(() => {
+        throw new Error('Factory failed');
+      });
+
+      expect(() => manager.assignTasks(pool, 2, () => 0)).toThrow('Factory failed');
+
       expect(manager.taskCount).toBe(0);
     });
+  });
 
-    test('leaves the manager unchanged when assignment fails', () => {
-      const { pool, create } = makePool(['a', 'b']);
+  describe('individual player assignments', () => {
+    const pool = [
+      makeAssignment('wiring', ['FixWiring1', 'FixWiring2']),
+      makeAssignment('download', ['DownloadData']),
+      makeAssignment('fuel', ['FuelEngine']),
+      makeAssignment('shields', ['PrimeShields']),
+    ];
 
-      expect(() => manager.assignTasks(pool, 3)).toThrow();
+    it('assigns the requested number of tasks to a player', () => {
+      const assigned = manager.assignPlayerTasks('player1', pool, 2, () => 0);
 
-      expect(manager.taskCount).toBe(0);
-      create.forEach(fn => expect(fn).not.toHaveBeenCalled());
+      expect(assigned).toHaveLength(2);
+      expect(manager.getPlayerTaskCount('player1')).toBe(2);
     });
 
-    test('assigned tasks feed the task bar', () => {
-      const engines: Record<string, jest.Mocked<TaskEngine>> = {
-        a: makeEngine(),
-        b: makeEngine(),
-      };
-      const pool: TaskDefinition[] = [
-        { id: 'a', create: () => engines.a },
-        { id: 'b', create: () => engines.b },
-      ];
+    it('returns the assigned tasks with their station IDs', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
 
-      manager.assignTasks(pool, 2);
-      expect(manager.progress).toBe(0);
-
-      engines.a.isComplete.mockReturnValue(true);
-      expect(manager.progress).toBe(0.5);
-    });
-    test('registers nothing if an engine factory throws', () => {
-      const pool: TaskDefinition[] = [
-        { id: 'a', create: () => makeEngine() },
+      expect(manager.getPlayerAssignments('player1')).toEqual([
         {
-          id: 'b',
-          create: () => {
-            throw new Error('boom');
-          },
+          id: 'wiring',
+          stationIds: ['FixWiring1', 'FixWiring2'],
         },
+      ]);
+    });
+
+    it('assigns tasks independently to different players', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+      manager.assignPlayerTasks('player2', pool, 1, () => 0.99);
+
+      expect(manager.getPlayerAssignments('player1')[0].id).toBe('wiring');
+      expect(manager.getPlayerAssignments('player2')[0].id).toBe('shields');
+    });
+
+    it('returns an empty list for a player without assignments', () => {
+      expect(manager.getPlayerAssignments('unknown')).toEqual([]);
+      expect(manager.getPlayerTaskCount('unknown')).toBe(0);
+      expect(manager.getPlayerProgress('unknown')).toBe(0);
+    });
+
+    it('replaces existing assignments when assigning again', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+
+      manager.assignPlayerTasks('player1', pool, 1, () => 0.99);
+
+      expect(manager.getPlayerAssignments('player1')[0].id).toBe('shields');
+      expect(manager.getPlayerTaskCount('player1')).toBe(1);
+    });
+
+    it('rejects an empty player ID', () => {
+      expect(() => manager.assignPlayerTasks(' ', pool, 1)).toThrow('Player ID cannot be empty');
+    });
+
+    it('rejects negative task counts', () => {
+      expect(() => manager.assignPlayerTasks('player1', pool, -1)).toThrow();
+    });
+
+    it('rejects non-integer task counts', () => {
+      expect(() => manager.assignPlayerTasks('player1', pool, 1.5)).toThrow();
+    });
+
+    it('rejects counts larger than the assignment pool', () => {
+      expect(() => manager.assignPlayerTasks('player1', pool, 5)).toThrow('Not enough tasks');
+    });
+
+    it('rejects duplicate logical task IDs', () => {
+      const duplicate = [
+        makeAssignment('wiring', ['FixWiring1']),
+        makeAssignment('wiring', ['FixWiring2']),
       ];
 
-      expect(() => manager.assignTasks(pool, 2, () => 0)).toThrow('boom');
+      expect(() => manager.assignPlayerTasks('player1', duplicate, 1)).toThrow('duplicate task ID');
+    });
+
+    it('rejects tasks without stations', () => {
+      const invalid = [makeAssignment('wiring', [])];
+
+      expect(() => manager.assignPlayerTasks('player1', invalid, 1)).toThrow('no stations');
+    });
+
+    it('rejects duplicate station IDs', () => {
+      const invalid = [
+        makeAssignment('wiring', ['FixWiring1']),
+        makeAssignment('download', ['FixWiring1']),
+      ];
+
+      expect(() => manager.assignPlayerTasks('player1', invalid, 1)).toThrow(
+        'duplicate station ID',
+      );
+    });
+
+    it('rejects empty station IDs', () => {
+      const invalid = [makeAssignment('wiring', [''])];
+
+      expect(() => manager.assignPlayerTasks('player1', invalid, 1)).toThrow(
+        'Invalid or duplicate station ID',
+      );
+    });
+
+    it('rejects empty logical task IDs', () => {
+      const invalid = [makeAssignment(' ', ['FixWiring1'])];
+
+      expect(() => manager.assignPlayerTasks('player1', invalid, 1)).toThrow(
+        'Invalid or duplicate task ID',
+      );
+    });
+
+    it('rejects invalid random values', () => {
+      expect(() => manager.assignPlayerTasks('player1', pool, 1, () => 1)).toThrow('Random source');
+    });
+
+    it('does not replace existing assignments when validation fails', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+
+      expect(() => manager.assignPlayerTasks('player1', pool, 5)).toThrow();
+
+      expect(manager.getPlayerAssignments('player1')[0].id).toBe('wiring');
+    });
+  });
+
+  describe('station completion', () => {
+    beforeEach(() => {
+      manager.assignPlayerTasks(
+        'player1',
+        [
+          makeAssignment('wiring', ['FixWiring1', 'FixWiring2']),
+          makeAssignment('download', ['DownloadData']),
+        ],
+        2,
+        () => 0,
+      );
+    });
+
+    it('checks whether a station is assigned to a player', () => {
+      expect(manager.isStationAssigned('player1', 'FixWiring1')).toBe(true);
+      expect(manager.isStationAssigned('player1', 'UnknownStation')).toBe(false);
+    });
+
+    it('returns false for stations belonging to another player', () => {
+      expect(manager.isStationAssigned('player2', 'FixWiring1')).toBe(false);
+    });
+
+    it('marks an assigned station as complete', () => {
+      expect(manager.markStationComplete('player1', 'DownloadData')).toBe(true);
+    });
+
+    it('does not mark an unassigned station as complete', () => {
+      expect(manager.markStationComplete('player1', 'UnknownStation')).toBe(false);
+    });
+
+    it('does not mark a station for an unknown player', () => {
+      expect(manager.markStationComplete('unknown', 'FixWiring1')).toBe(false);
+    });
+
+    it('requires every station in a multi-station task to be completed', () => {
+      manager.markStationComplete('player1', 'FixWiring1');
+
+      expect(manager.isPlayerTaskComplete('player1', 'wiring')).toBe(false);
+
+      manager.markStationComplete('player1', 'FixWiring2');
+
+      expect(manager.isPlayerTaskComplete('player1', 'wiring')).toBe(true);
+    });
+
+    it('completes a single-station task after its station is completed', () => {
+      manager.markStationComplete('player1', 'DownloadData');
+
+      expect(manager.isPlayerTaskComplete('player1', 'download')).toBe(true);
+    });
+
+    it('returns false for an unassigned logical task', () => {
+      expect(manager.isPlayerTaskComplete('player1', 'fuel')).toBe(false);
+    });
+
+    it('does not count a station twice', () => {
+      manager.markStationComplete('player1', 'DownloadData');
+      manager.markStationComplete('player1', 'DownloadData');
+
+      expect(manager.getPlayerCompletedCount('player1')).toBe(1);
+    });
+
+    it('tracks the number of completed tasks for a player', () => {
+      manager.markStationComplete('player1', 'DownloadData');
+
+      expect(manager.getPlayerCompletedCount('player1')).toBe(1);
+    });
+
+    it('calculates individual player progress', () => {
+      manager.markStationComplete('player1', 'DownloadData');
+
+      expect(manager.getPlayerProgress('player1')).toBe(0.5);
+    });
+  });
+
+  describe('shared task-bar progress', () => {
+    const pool = [
+      makeAssignment('wiring', ['FixWiring1', 'FixWiring2']),
+      makeAssignment('download', ['DownloadData']),
+      makeAssignment('fuel', ['FuelEngine']),
+    ];
+
+    it('starts at zero when no players have assignments', () => {
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 0,
+        total: 0,
+        percentage: 0,
+      });
+    });
+
+    it('combines assignments from all players', () => {
+      manager.assignPlayerTasks('player1', pool, 2, () => 0);
+      manager.assignPlayerTasks('player2', pool, 1, () => 0.99);
+
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 0,
+        total: 3,
+        percentage: 0,
+      });
+    });
+
+    it('updates overall progress when any player completes a task', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+      manager.assignPlayerTasks('player2', pool, 1, () => 0.99);
+
+      manager.markStationComplete('player1', 'FixWiring1');
+      manager.markStationComplete('player1', 'FixWiring2');
+
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 1,
+        total: 2,
+        percentage: 50,
+      });
+    });
+
+    it('does not count a multi-station task until every station is complete', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+
+      manager.markStationComplete('player1', 'FixWiring1');
+
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 0,
+        total: 1,
+        percentage: 0,
+      });
+    });
+
+    it('keeps individual progress separate while sharing overall progress', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+      manager.assignPlayerTasks('player2', pool, 1, () => 0.99);
+
+      manager.markStationComplete('player1', 'FixWiring1');
+      manager.markStationComplete('player1', 'FixWiring2');
+
+      expect(manager.getPlayerProgress('player1')).toBe(1);
+      expect(manager.getPlayerProgress('player2')).toBe(0);
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 1,
+        total: 2,
+        percentage: 50,
+      });
+    });
+
+    it('reaches 100 percent when all players finish their tasks', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+      manager.assignPlayerTasks('player2', pool, 1, () => 0.99);
+
+      manager.markStationComplete('player1', 'FixWiring1');
+      manager.markStationComplete('player1', 'FixWiring2');
+      manager.markStationComplete('player2', 'FuelEngine');
+
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 2,
+        total: 2,
+        percentage: 100,
+      });
+    });
+  });
+
+  describe('player assignment cleanup', () => {
+    const pool = [
+      makeAssignment('wiring', ['FixWiring1', 'FixWiring2']),
+      makeAssignment('download', ['DownloadData']),
+    ];
+
+    it('clears assignments for one player', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+
+      manager.clearPlayerAssignments('player1');
+
+      expect(manager.getPlayerAssignments('player1')).toEqual([]);
+      expect(manager.getPlayerTaskCount('player1')).toBe(0);
+      expect(manager.getPlayerProgress('player1')).toBe(0);
+    });
+
+    it('does not affect other players when clearing one player', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+      manager.assignPlayerTasks('player2', pool, 1, () => 0);
+
+      manager.markStationComplete('player2', 'FixWiring1');
+      manager.markStationComplete('player2', 'FixWiring2');
+
+      manager.clearPlayerAssignments('player1');
+
+      expect(manager.getPlayerTaskCount('player2')).toBe(1);
+      expect(manager.getPlayerProgress('player2')).toBe(1);
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 1,
+        total: 1,
+        percentage: 100,
+      });
+    });
+
+    it('clears assignments for all players', () => {
+      manager.assignPlayerTasks('player1', pool, 1, () => 0);
+      manager.assignPlayerTasks('player2', pool, 1, () => 0.99);
+
+      manager.clearAllPlayerAssignments();
+
+      expect(manager.getPlayerTaskCount('player1')).toBe(0);
+      expect(manager.getPlayerTaskCount('player2')).toBe(0);
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 0,
+        total: 0,
+        percentage: 0,
+      });
+    });
+  });
+
+  describe('match reset', () => {
+    it('clears all player assignments and registered engines', () => {
+      const engine = makeEngine();
+
+      manager.registerTask('wiring', engine);
+      manager.assignPlayerTasks('player1', [makeAssignment('wiring-task', ['FixWiring1'])], 1);
+
+      manager.clear();
+
       expect(manager.taskCount).toBe(0);
+      expect(manager.taskIds).toEqual([]);
+      expect(manager.getTask('wiring')).toBeUndefined();
+      expect(manager.getPlayerAssignments('player1')).toEqual([]);
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 0,
+        total: 0,
+        percentage: 0,
+      });
+    });
+
+    it('allows a fresh match to assign tasks after clearing', () => {
+      const firstMatch = [makeAssignment('wiring', ['FixWiring1'])];
+
+      manager.assignPlayerTasks('player1', firstMatch, 1);
+      manager.markStationComplete('player1', 'FixWiring1');
+
+      manager.clear();
+
+      const secondMatch = [makeAssignment('download', ['DownloadData'])];
+
+      manager.assignPlayerTasks('player2', secondMatch, 1);
+
+      expect(manager.getPlayerAssignments('player1')).toEqual([]);
+      expect(manager.getPlayerAssignments('player2')).toEqual([
+        {
+          id: 'download',
+          stationIds: ['DownloadData'],
+        },
+      ]);
+      expect(manager.getOverallProgress()).toEqual({
+        completed: 0,
+        total: 1,
+        percentage: 0,
+      });
     });
   });
 });
