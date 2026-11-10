@@ -196,13 +196,17 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _lastGameStatus?: string;
 
-  /** The Matter body for the lobby doorway, active only when a match is in progress. */
+  /**
+   * The Matter body for the lobby doorway (Task DS-3: "Lobby door closes when a game
+   * starts and opens when it ends"). Active only during an active match (IN_PROGRESS)
+   * to seal the inactive spawn/lobby room from the ship.
+   */
   private _lobbyDoorBody?: MatterJS.BodyType;
 
-  /** Graphic representation of the closed lobby blast door. */
+  /** Graphic representation of the closed lobby blast door during matches. */
   private _lobbyDoorGraphic?: Phaser.GameObjects.Graphics;
 
-  /** Tracks whether the lobby door is currently closed/collidable. */
+  /** Tracks whether the lobby door is currently closed/collidable (true during IN_PROGRESS). */
   private _isLobbyDoorClosed?: boolean;
 
   /** HUD button that calls a meeting; it pops up only at the emergency button table. */
@@ -1521,7 +1525,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   /**
    * Sets up the lobby blast door collider and visual graphic at the doorway between
-   * the spawn/lobby room and the cafeteria.
+   * the spawn/lobby room and the cafeteria (Task DS-3).
+   *
+   * Per the project plan specification ("Lobby door closes when a game starts and opens
+   * when it ends"), the door starts open during the lobby phase, and is closed during
+   * active matches to seal off the spawn room once players are placed at meeting seats.
    */
   private _createLobbyDoor(map: Phaser.Tilemaps.Tilemap): void {
     const doorObject = map.objects
@@ -1611,9 +1619,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
   }
 
   /**
-   * Toggles the lobby blast door collider and visual graphic.
-   * When closed (during a match), the door blocks players from accessing the spawn/lobby room.
-   * When open (outside matches), the door is passable and hidden.
+   * Toggles the lobby blast door collider and visual graphic (Task DS-3).
+   *
+   * When closed (during a match, status === 'IN_PROGRESS'), the door is collidable and visible,
+   * blocking players from accessing or retreating into the inactive spawn/lobby room.
+   * When open (in the lobby or post-game, status !== 'IN_PROGRESS'), the door is passable
+   * and hidden.
    *
    * @param closed whether the lobby door should be closed and collidable
    */
@@ -1646,7 +1657,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   /**
    * Synchronizes the lobby door state with the match progress status.
-   * The door is closed when the match status is 'IN_PROGRESS', and open otherwise.
+   *
+   * Per Task DS-3 ("Lobby door closes when a game starts and opens when it ends"), the door
+   * is closed if and only if the session status is 'IN_PROGRESS'. In lobby states
+   * ('WAITING_FOR_PLAYERS', 'WAITING_TO_START') and concluded states ('OVER'), the door is open.
    */
   private _syncLobbyDoor(): void {
     const isGameInProgress = this._sessionController?.status === 'IN_PROGRESS';

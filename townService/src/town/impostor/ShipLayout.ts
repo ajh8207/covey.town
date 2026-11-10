@@ -196,7 +196,7 @@ export class ShipLayout {
   }
 
   /**
-   * Finds a door by its Tiled object name.
+   * Finds a door by its Tiled object name (e.g. 'Door' for the lobby blast door in Task DS-3).
    *
    * @param name Name of the door.
    * @returns Matching door, or undefined if not found.

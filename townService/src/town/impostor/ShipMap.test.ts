@@ -70,6 +70,7 @@ describe('Ship map (skeld.json) gameplay invariants', () => {
   it('keeps the objects the ship scene looks up by name', () => {
     expect(layout.getTaskStation('UnlockManifolds')).toBeDefined();
     expect(layout.spawnSeats.some(seat => seat.name === 'SpawnSeat1')).toBe(true);
+    // Task DS-3: lobby blast door lookup in skeld.json
     expect(layout.getDoor('Door')).toBeDefined();
   });
 
