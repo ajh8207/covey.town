@@ -3,12 +3,15 @@ import { act, render, screen } from '@testing-library/react';
 import { mock } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
 import React from 'react';
-import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
+import ImpostorSessionController, {
+  defaultImpostorSettings,
+} from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import TownController from '../../../../classes/TownController';
 import {
   GameArea,
   GameStatus,
+  ImpostorGameSettings,
   ImpostorGameState,
   ImpostorRole,
 } from '../../../../types/CoveyTownSocket';
@@ -24,6 +27,8 @@ class MockImpostorSessionController extends ImpostorSessionController {
   public mockTeammates: PlayerController[] = [];
 
   public mockInstanceId: string | undefined = undefined;
+
+  public mockSettings: ImpostorGameSettings = defaultImpostorSettings;
 
   public constructor() {
     const mockModel: GameArea<ImpostorGameState> = {
@@ -54,6 +59,10 @@ class MockImpostorSessionController extends ImpostorSessionController {
 
   get instanceID(): string | undefined {
     return this.mockInstanceId;
+  }
+
+  override get settings(): ImpostorGameSettings {
+    return this.mockSettings;
   }
 }
 
@@ -150,6 +159,56 @@ describe('RoleRevealModal', () => {
     );
 
     expect(screen.getByText(/There are 2 Impostors/)).toBeInTheDocument();
+  });
+
+  it('renders 2 Impostors notice when host configures 2 impostors with 5 players', () => {
+    const extraPlayer = new PlayerController('p5', 'Player 5', {
+      x: 0,
+      y: 0,
+      rotation: 'front',
+      moving: false,
+    });
+    controller.mockPlayers = [...controller.mockPlayers, extraPlayer];
+    controller.mockMyRole = 'Crewmate';
+    controller.mockSettings = {
+      ...defaultImpostorSettings,
+      impostorCount: 2,
+    };
+
+    render(
+      <ChakraProvider>
+        <RoleRevealModal controller={controller} />
+      </ChakraProvider>,
+    );
+
+    expect(screen.getByText(/There are 2 Impostors/)).toBeInTheDocument();
+  });
+
+  it('renders 1 Impostor notice when host configures 1 impostor with 8 players', () => {
+    const additionalPlayers = Array.from(
+      { length: 4 },
+      (_, i) =>
+        new PlayerController(`extra-${i}`, `Extra ${i}`, {
+          x: 0,
+          y: 0,
+          rotation: 'front',
+          moving: false,
+        }),
+    );
+    controller.mockPlayers = [...controller.mockPlayers, ...additionalPlayers];
+    controller.mockMyRole = 'Crewmate';
+    controller.mockSettings = {
+      ...defaultImpostorSettings,
+      impostorCount: 1,
+    };
+
+    render(
+      <ChakraProvider>
+        <RoleRevealModal controller={controller} />
+      </ChakraProvider>,
+    );
+
+    expect(screen.getByText(/There is 1 Impostor/)).toBeInTheDocument();
   });
 
   it('renders solo Impostor reveal card when role is Impostor without teammates', () => {
