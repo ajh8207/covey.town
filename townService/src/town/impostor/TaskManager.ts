@@ -36,13 +36,19 @@ export interface TaskAssignment {
   completedStations: Set<string>;
 }
 
+/**
+ * Represents the progress of a player's tasks, including completed tasks,
+ * total assigned tasks, and the completion percentage.
+ */
 export interface TaskProgress {
   completed: number;
   total: number;
   percentage: number;
 }
 
+/** Manages player task assignments and progress. */
 export default class TaskManager {
+  /** Map of player IDs to their task assignments. */
   private _playerAssignments = new Map<string, Map<string, TaskAssignment>>();
 
   /**

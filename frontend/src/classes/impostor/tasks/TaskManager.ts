@@ -302,6 +302,8 @@ export default class TaskManager {
     this._playerAssignments.clear();
   }
 
+  /** Returns the overall progress of all players' tasks,
+   *  including the number of completed and total tasks, and the percentage. */
   getOverallProgress(): { completed: number; total: number; percentage: number } {
     let completed = 0;
     let total = 0;
