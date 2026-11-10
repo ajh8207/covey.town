@@ -244,6 +244,7 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
             const role = assignment.roles.get(p.id) || 'Crewmate';
             const teammates = assignment.getTeammates(p.id);
             const tasks =
+<<<<<<< HEAD
               typeof impostorGame.tasksForPlayer === 'function'
                 ? impostorGame.tasksForPlayer(p.id)
                 : [];
@@ -256,6 +257,10 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
                 ? impostorGame.emergencyMeetingsRemainingOf(p.id)
                 : undefined;
             const privateState: ImpostorPrivateState = {
+=======
+              role === 'Crewmate' ? impostorGame.taskManager?.getPlayerTasks(p.id) ?? [] : [];
+            this._privateStateSender(p.id, {
+>>>>>>> 50c4911 (style: fix formatting in ImpostorArcadeArea)
               gameID: game.id,
               role,
               impostorTeammates: teammates,
