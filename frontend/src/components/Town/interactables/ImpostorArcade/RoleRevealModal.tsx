@@ -139,7 +139,13 @@ export default function RoleRevealModal({
     ? '0 0 35px rgba(239, 68, 68, 0.45)'
     : '0 0 35px rgba(6, 182, 212, 0.45)';
 
-  const impostorCount = controller.players.length >= 7 ? 2 : 1;
+  const configuredImpostors = controller.settings.impostorCount;
+  const impostorCount =
+    typeof configuredImpostors === 'number' && configuredImpostors > 0
+      ? configuredImpostors
+      : controller.players.length >= 7
+      ? 2
+      : 1;
   const impostorWarning =
     impostorCount === 1
       ? 'There is 1 Impostor among us.'
