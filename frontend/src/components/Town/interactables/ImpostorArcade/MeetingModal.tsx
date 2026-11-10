@@ -19,7 +19,7 @@ import ImpostorSessionController, {
 } from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import useTownController from '../../../../hooks/useTownController';
-import { PlayerID } from '../../../../types/CoveyTownSocket';
+import { GameStatus, PlayerID } from '../../../../types/CoveyTownSocket';
 
 export interface MeetingModalProps {
   controller: ImpostorSessionController;
@@ -39,24 +39,31 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
   const townController = useTownController();
   const toast = useToast();
   const phase = useImpostorPhase(controller);
+  const [status, setStatus] = useState<GameStatus | undefined>(controller.status);
   const [players, setPlayers] = useState<PlayerController[]>(controller.players);
   const [aliveIDs, setAliveIDs] = useState<ReadonlyArray<PlayerID>>(controller.alivePlayerIDs);
   const [votedIDs, setVotedIDs] = useState<PlayerID[]>(controller.hasVoted.map(p => p.id));
   const [secondsLeft, setSecondsLeft] = useState<number>(controller.meetingTimerSec ?? 0);
   const [pendingTarget, setPendingTarget] = useState<PlayerID | 'SKIP' | undefined>(undefined);
 
-  const isOpen = phase === 'DISCUSSION' || phase === 'VOTING';
+  const isOpen = status !== 'OVER' && (phase === 'DISCUSSION' || phase === 'VOTING');
 
   useEffect(() => {
     const onGameUpdated = () => {
+      setStatus(controller.status);
       setPlayers(controller.players);
       setAliveIDs(controller.alivePlayerIDs);
     };
+    const onGameEnd = () => {
+      setStatus('OVER');
+    };
     const onHasVotedChanged = (voters: PlayerController[]) => setVotedIDs(voters.map(p => p.id));
     controller.addListener('gameUpdated', onGameUpdated);
+    controller.addListener('gameEnd', onGameEnd);
     controller.addListener('hasVotedChanged', onHasVotedChanged);
     return () => {
       controller.removeListener('gameUpdated', onGameUpdated);
+      controller.removeListener('gameEnd', onGameEnd);
       controller.removeListener('hasVotedChanged', onHasVotedChanged);
     };
   }, [controller]);

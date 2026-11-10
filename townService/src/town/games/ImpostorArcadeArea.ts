@@ -17,6 +17,7 @@ import {
 } from '../../types/CoveyTownSocket';
 import GameArea from './GameArea';
 import ImpostorGame from './ImpostorGame';
+import SessionHost from '../impostor/SessionHost';
 
 /**
  * An ImpostorArcadeArea manages the state and command dispatching for an Impostor arcade cabinet.
@@ -24,6 +25,8 @@ import ImpostorGame from './ImpostorGame';
  * area changes to all connected players in the town.
  */
 export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
+  private _sessionHost?: SessionHost;
+
   private _privateStateSender?: (playerID: PlayerID, state: ImpostorPrivateState) => void;
 
   private _designatedHostID?: PlayerID;
@@ -35,6 +38,13 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
   private _concludingPending = new Set<PlayerID>();
 
   private _concludingTimer?: NodeJS.Timeout;
+
+  public setSessionHost(host: SessionHost): void {
+    this._sessionHost = host;
+    if (this._game && typeof (this._game as ImpostorGame).setSessionHost === 'function') {
+      (this._game as ImpostorGame).setSessionHost(host);
+    }
+  }
 
   public setPrivateStateSender(
     sender: (playerID: PlayerID, state: ImpostorPrivateState) => void,
@@ -152,10 +162,16 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       }
       let game = this._game;
       if (!game || game.state.status === 'OVER') {
-        game = new ImpostorGame();
-        if (this._isConcluding && typeof game.setConcluding === 'function') {
-          game.setConcluding(true);
+        const newGame = new ImpostorGame(this._sessionHost);
+        if (typeof (newGame as ImpostorGame).setOnStateChange === 'function') {
+          (newGame as ImpostorGame).setOnStateChange(() => {
+            this._stateUpdated(newGame.toModel());
+          });
         }
+        if (this._isConcluding && typeof newGame.setConcluding === 'function') {
+          newGame.setConcluding(true);
+        }
+        game = newGame;
         this._game = game;
       }
       game.join(player);
@@ -225,12 +241,31 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
           for (const p of impostorGame.players) {
             const role = assignment.roles.get(p.id) || 'Crewmate';
             const teammates = assignment.getTeammates(p.id);
-            this._privateStateSender(p.id, {
+            const tasks =
+              typeof impostorGame.tasksForPlayer === 'function'
+                ? impostorGame.tasksForPlayer(p.id)
+                : [];
+            const killCooldownEndsAt =
+              typeof impostorGame.killCooldownEndsAtOf === 'function'
+                ? impostorGame.killCooldownEndsAtOf(p.id)
+                : undefined;
+            const emergencyMeetingsRemaining =
+              typeof impostorGame.emergencyMeetingsRemainingOf === 'function'
+                ? impostorGame.emergencyMeetingsRemainingOf(p.id)
+                : undefined;
+            const privateState: ImpostorPrivateState = {
               gameID: game.id,
               role,
               impostorTeammates: teammates,
-              tasks: [],
-            });
+              tasks,
+            };
+            if (killCooldownEndsAt !== undefined) {
+              privateState.killCooldownEndsAt = killCooldownEndsAt;
+            }
+            if (emergencyMeetingsRemaining !== undefined) {
+              privateState.emergencyMeetingsRemaining = emergencyMeetingsRemaining;
+            }
+            this._privateStateSender(p.id, privateState);
           }
         }
       }

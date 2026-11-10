@@ -110,6 +110,7 @@ describe('ImpostorSessionController', () => {
     gameInstanceID,
     observers,
     settings,
+    playerNames,
   }: {
     _id?: string;
     history?: GameResult[];
@@ -131,6 +132,7 @@ describe('ImpostorSessionController', () => {
     gameInstanceID?: string;
     observers?: string[];
     settings?: ImpostorGameSettings;
+    playerNames?: Record<PlayerID, string>;
   }) {
     const id = _id || `INTERACTABLE-ID-${nanoid()}`;
     const instanceID = gameInstanceID || `GAME-INSTANCE-ID-${nanoid()}`;
@@ -166,6 +168,7 @@ describe('ImpostorSessionController', () => {
                 meetingTimerSec,
                 winner,
                 settings,
+                playerNames,
               },
             },
       },
@@ -317,6 +320,21 @@ describe('ImpostorSessionController', () => {
       };
       const controller = impostorControllerWithProps({ settings: customSettings });
       expect(controller.settings).toEqual(customSettings);
+    });
+
+    it('Caches synthetic player controllers for stable object identity across accesses', () => {
+      const ghostID = 'hidden-ghost-id';
+      const controller = impostorControllerWithProps({
+        players: [ourPlayer.id, ghostID],
+        playerNames: { [ghostID]: 'GhostPlayer' },
+        status: 'IN_PROGRESS',
+      });
+
+      const firstAccess = controller.players.find(p => p.id === ghostID);
+      const secondAccess = controller.players.find(p => p.id === ghostID);
+      expect(firstAccess).toBeDefined();
+      expect(secondAccess).toBeDefined();
+      expect(firstAccess).toBe(secondAccess);
     });
   });
 
@@ -557,6 +575,24 @@ describe('ImpostorSessionController', () => {
 
       expect(settingsSpy).toHaveBeenCalledWith(updatedSettings);
       expect(settingsSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('Emits bodiesChanged when bodies change on the model', () => {
+      const controller = impostorControllerWithProps({});
+      const bodiesSpy = jest.fn();
+      controller.addListener('bodiesChanged', bodiesSpy);
+      expect(controller.bodies).toEqual([]);
+
+      const nextModel = JSON.parse(JSON.stringify(controller.toInteractableAreaModel()));
+      const newBody = {
+        playerID: otherPlayers[0].id,
+        location: { x: 5000, y: 4000, moving: false, rotation: 'front' as const },
+      };
+      nextModel.game.state.bodies = [newBody];
+      controller.updateFrom(nextModel, controller.occupants);
+
+      expect(bodiesSpy).toHaveBeenCalledWith([newBody]);
+      expect(controller.bodies).toEqual([newBody]);
     });
 
     it('Cleans up state when game becomes undefined', () => {

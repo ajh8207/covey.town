@@ -14,6 +14,7 @@ import {
   ImpostorWinReason,
   InteractableID,
   PlayerID,
+  PlayerLocation,
 } from '../../types/CoveyTownSocket';
 import PlayerController from '../PlayerController';
 import TownController from '../TownController';
@@ -52,6 +53,7 @@ export type ImpostorEvents = GameEventTypes & {
   hasVotedChanged: (voters: PlayerController[]) => void;
   ejectedPlayerChanged: (ejected: PlayerController | 'SKIP' | 'TIE' | undefined) => void;
   cooldownsChanged: () => void;
+  bodiesChanged: (bodies: ReadonlyArray<{ playerID: PlayerID; location: PlayerLocation }>) => void;
 };
 
 /**
@@ -63,6 +65,8 @@ export default class ImpostorSessionController extends GameAreaController<
   ImpostorEvents
 > {
   protected _privateState?: ImpostorPrivateState;
+
+  private readonly _syntheticPlayers = new Map<PlayerID, PlayerController>();
 
   /**
    * Listener callback for private state updates from TownController.
@@ -157,6 +161,46 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * Helper that resolves a PlayerController by ID, falling back to a cached synthetic controller
+   * using the stored playerNames map for eliminated ghosts who are hidden from living players.
+   */
+  private _playerFor(playerID: PlayerID): PlayerController | undefined {
+    const existing = this._townController.players.find(p => p.id === playerID);
+    if (existing) {
+      return existing;
+    }
+    const cached = this._syntheticPlayers.get(playerID);
+    if (cached) {
+      return cached;
+    }
+    const name = this.playerNames?.[playerID];
+    if (name) {
+      const synthetic = new PlayerController(playerID, name, {
+        x: 0,
+        y: 0,
+        moving: false,
+        rotation: 'front',
+      });
+      this._syntheticPlayers.set(playerID, synthetic);
+      return synthetic;
+    }
+    return undefined;
+  }
+
+  /**
+   * All players in the match, including eliminated ghosts hidden by visibility policy.
+   */
+  override get players(): PlayerController[] {
+    const gamePlayerIDs = this._model.game?.players;
+    if (gamePlayerIDs && gamePlayerIDs.length > 0) {
+      return gamePlayerIDs
+        .map(id => this._playerFor(id))
+        .filter((p): p is PlayerController => p !== undefined);
+    }
+    return super.players;
+  }
+
+  /**
    * Seconds left in the current meeting phase, as sent by the server when the phase began.
    */
   get meetingTimerSec(): number | undefined {
@@ -171,7 +215,24 @@ export default class ImpostorSessionController extends GameAreaController<
     if (!callerID) {
       return undefined;
     }
-    return this._townController.players.find(p => p.id === callerID);
+    return (
+      this._playerFor(callerID) ??
+      new PlayerController(callerID, this.playerNames?.[callerID] ?? callerID, {
+        x: 0,
+        y: 0,
+        moving: false,
+        rotation: 'front',
+      })
+    );
+  }
+
+  /**
+   * Number of emergency meetings this player may still call.
+   */
+  get emergencyMeetingsRemaining(): number {
+    return (
+      this._privateState?.emergencyMeetingsRemaining ?? this.settings.emergencyMeetingsPerPlayer
+    );
   }
 
   /**
@@ -230,9 +291,8 @@ export default class ImpostorSessionController extends GameAreaController<
     if (!ids) {
       return [];
     }
-    return ids
-      .map(id => this._townController.players.find(p => p.id === id))
-      .filter((p): p is PlayerController => p !== undefined);
+    const players = ids.map(id => this._playerFor(id));
+    return players.filter((p): p is PlayerController => p !== undefined);
   }
 
   /**
@@ -243,9 +303,8 @@ export default class ImpostorSessionController extends GameAreaController<
     if (!ids) {
       return [];
     }
-    return ids
-      .map(id => this._townController.players.find(p => p.id === id))
-      .filter((p): p is PlayerController => p !== undefined);
+    const players = ids.map(id => this._playerFor(id));
+    return players.filter((p): p is PlayerController => p !== undefined);
   }
 
   /**
@@ -270,9 +329,15 @@ export default class ImpostorSessionController extends GameAreaController<
     if (!ids) {
       return [];
     }
-    return ids
-      .map(id => this._townController.players.find(p => p.id === id))
-      .filter((p): p is PlayerController => p !== undefined);
+    const players = ids.map(id => this._playerFor(id));
+    return players.filter((p): p is PlayerController => p !== undefined);
+  }
+
+  /**
+   * Discovered bodies of dead players currently lying on the ship floor.
+   */
+  get bodies(): ReadonlyArray<{ playerID: PlayerID; location: PlayerLocation }> {
+    return this._model.game?.state.bodies ?? [];
   }
 
   /**
@@ -290,7 +355,22 @@ export default class ImpostorSessionController extends GameAreaController<
     if (ejected === undefined || ejected === 'SKIP' || ejected === 'TIE') {
       return ejected;
     }
-    return this._townController.players.find(p => p.id === ejected);
+    const resolved = this._playerFor(ejected);
+    if (resolved) {
+      return resolved;
+    }
+    const cached = this._syntheticPlayers.get(ejected);
+    if (cached) {
+      return cached;
+    }
+    const fallback = new PlayerController(ejected, this.playerNames?.[ejected] ?? ejected, {
+      x: 0,
+      y: 0,
+      moving: false,
+      rotation: 'front',
+    });
+    this._syntheticPlayers.set(ejected, fallback);
+    return fallback;
   }
 
   /**
@@ -434,6 +514,7 @@ export default class ImpostorSessionController extends GameAreaController<
     const newState = newModel.game?.state;
 
     if (!newState) {
+      this._syntheticPlayers.clear();
       if (oldState) {
         this.emit('phaseChanged', undefined);
         this.emit('alivePlayersChanged', []);
@@ -442,6 +523,7 @@ export default class ImpostorSessionController extends GameAreaController<
         this.emit('meetingCallerChanged', undefined);
         this.emit('hasVotedChanged', []);
         this.emit('ejectedPlayerChanged', undefined);
+        this.emit('bodiesChanged', []);
       }
       return;
     }
@@ -470,21 +552,27 @@ export default class ImpostorSessionController extends GameAreaController<
     if (!_.isEqual(oldState?.ejectedPlayer, newState.ejectedPlayer)) {
       this.emit('ejectedPlayerChanged', this.ejectedPlayer);
     }
+    if (!_.isEqual(oldState?.bodies, newState.bodies)) {
+      this.emit('bodiesChanged', this.bodies);
+    }
     if (!_.isEqual(oldState?.settings, newState.settings)) {
       this.emit('settingsChange', this.settings);
     }
     if (newState.status === 'WAITING_FOR_PLAYERS') {
       this._privateState = undefined;
+      this._syntheticPlayers.clear();
     }
   }
 
   public override async joinGame(): Promise<void> {
     this._privateState = undefined;
+    this._syntheticPlayers.clear();
     await super.joinGame();
   }
 
   public override async leaveGame(): Promise<void> {
     this._privateState = undefined;
+    this._syntheticPlayers.clear();
     await super.leaveGame();
   }
 

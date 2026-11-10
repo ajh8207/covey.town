@@ -121,6 +121,26 @@ export default class MeetingManager {
   }
 
   /**
+   * If every living player has cast a vote, immediately concludes the VOTING phase
+   * and transitions to RESULTS without waiting for the timer to expire.
+   *
+   * @returns true if voting was closed early, false otherwise
+   */
+  checkAllVoted(): boolean {
+    if (this._phase !== 'VOTING') {
+      return false;
+    }
+    const alive = this._getAlivePlayers();
+    if (alive.length > 0 && alive.every(p => this._votes.has(p))) {
+      clearTimeout(this._timer);
+      this._timer = undefined;
+      this._closeVoting();
+      return true;
+    }
+    return false;
+  }
+
+  /**
    * The meeting fields for the public game state. Votes and the outcome are included only in
    * RESULTS, so no one sees who voted for whom before the reveal.
    */
