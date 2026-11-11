@@ -5,8 +5,11 @@ import {
   CrewOnBoard,
   followTarget,
   LOBBY_SPAWN_GAP_PX,
-  lobbyFloorCentre,
-  lobbySpawnSpot,
+  LOBBY_SPAWN_MARGIN_PX,
+  lobbyFloor,
+  lobbySpawnArea,
+  MapBox,
+  randomLobbySpot,
   REMOTE_SNAP_PX,
   shipLocation,
   shouldSendShipLocation,
@@ -14,49 +17,131 @@ import {
 
 const standing: PlayerLocation = { x: 100, y: 200, rotation: 'front', moving: false };
 
-describe('lobbySpawnSpot', () => {
-  const spawn = { x: 1000, y: 500 };
-  it('Puts the first crewmate on the spawn point and the next ones beside them', () => {
-    expect(lobbySpawnSpot(spawn, 0)).toEqual(spawn);
-    expect(lobbySpawnSpot(spawn, 1)).toEqual({ x: 1000 - LOBBY_SPAWN_GAP_PX, y: 500 });
-    expect(lobbySpawnSpot(spawn, 2)).toEqual({ x: 1000 + LOBBY_SPAWN_GAP_PX, y: 500 });
+/** A fixed list of "random" numbers, repeated, so a test can pick the spots tried. */
+function numbers(...values: number[]): () => number {
+  let next = 0;
+  return () => {
+    const value = values[next % values.length];
+    next += 1;
+    return value;
+  };
+}
+
+// The lobby's colliders in skeld.json (Nov 11).
+const westLockers = { x: 4320, y: 348, width: 80, height: 374 };
+const eastLockers = { x: 5020, y: 348, width: 80, height: 374 };
+const BENCHES = [
+  { x: 4440, y: 500, width: 160, height: 92 },
+  { x: 4800, y: 500, width: 160, height: 92 },
+];
+// The back wall's face above the lobby, and the walls around it.
+const WALL_FACE = [
+  { x: 4289, y: 256 },
+  { x: 4290, y: 384 },
+  { x: 4448, y: 225 },
+  { x: 4961, y: 225 },
+  { x: 5120, y: 384 },
+  { x: 5120, y: 256 },
+  { x: 4961, y: 97 },
+  { x: 4448, y: 97 },
+];
+const WALLS = [
+  { x: 4224, y: 256, width: 64, height: 576 },
+  { x: 5120, y: 256, width: 64, height: 576 },
+  { x: 4448, y: 32, width: 512, height: 64 },
+  { x: 4288, y: 832, width: 320, height: 64 },
+  { x: 4800, y: 832, width: 320, height: 64 },
+];
+// The player's collider is 72 x 78, centred on its position.
+const HALF_WIDTH = 36;
+const HALF_HEIGHT = 39;
+
+describe('lobbyFloor', () => {
+  it('Is the wooden floor between the lockers, from the back wall to the bottom wall', () => {
+    expect(lobbyFloor(westLockers, eastLockers, WALL_FACE, WALLS)).toEqual({
+      x: 4400,
+      y: 225,
+      width: 620,
+      height: 607,
+    });
   });
-  it('Starts a new row below after five', () => {
-    expect(lobbySpawnSpot(spawn, 5)).toEqual({ x: 1000, y: 500 + LOBBY_SPAWN_GAP_PX });
-  });
-  it('Gives ten crewmates ten different spots', () => {
-    const spots = Array.from({ length: 10 }, (_unused, index) => lobbySpawnSpot(spawn, index));
-    expect(new Set(spots.map(spot => `${spot.x},${spot.y}`)).size).toBe(10);
-  });
-  it('Treats a missing place (-1) as the first', () => {
-    expect(lobbySpawnSpot(spawn, -1)).toEqual(spawn);
+  it('Gives no floor when the map lacks the back wall or the bottom wall', () => {
+    expect(lobbyFloor(westLockers, eastLockers, [], WALLS)).toBeUndefined();
+    expect(lobbyFloor(westLockers, eastLockers, WALL_FACE, [])).toBeUndefined();
   });
 });
 
-describe('lobbyFloorCentre', () => {
-  // The lobby's colliders in skeld.json (Nov 10).
-  const west = { x: 4320, y: 348, width: 80, height: 374 };
-  const east = { x: 5020, y: 348, width: 80, height: 374 };
-  const benches = [
-    { x: 4440, y: 500, width: 160, height: 92 },
-    { x: 4800, y: 500, width: 160, height: 92 },
-  ];
-  // The player's collider is 72 x 78, centred on its position; the bottom wall starts at 832.
-  const halfWidth = 36;
-  const halfHeight = 39;
-
-  it('Centres between the lockers, below the benches', () => {
-    expect(lobbyFloorCentre(west, east, benches)).toEqual({ x: 4710, y: 662 });
+describe('lobbySpawnArea', () => {
+  it('Shrinks the floor by half a player and a margin, and grows the benches the same', () => {
+    const floor = { x: 0, y: 0, width: 500, height: 400 };
+    const area = lobbySpawnArea(floor, [{ x: 100, y: 100, width: 50, height: 50 }]);
+    const padX = HALF_WIDTH + LOBBY_SPAWN_MARGIN_PX;
+    const padY = HALF_HEIGHT + LOBBY_SPAWN_MARGIN_PX;
+    expect(area.box).toEqual({ x: padX, y: padY, width: 500 - 2 * padX, height: 400 - 2 * padY });
+    expect(area.blocked).toEqual([
+      { x: 100 - padX, y: 100 - padY, width: 50 + 2 * padX, height: 50 + 2 * padY },
+    ]);
   });
-  it('Keeps all ten boarding spots on the open floor', () => {
-    const centre = lobbyFloorCentre(west, east, benches);
-    for (let index = 0; index < 10; index += 1) {
-      const spot = lobbySpawnSpot(centre, index);
-      expect(spot.x - halfWidth).toBeGreaterThan(west.x + west.width);
-      expect(spot.x + halfWidth).toBeLessThan(east.x);
-      expect(spot.y - halfHeight).toBeGreaterThan(592);
-      expect(spot.y + halfHeight).toBeLessThan(832);
+});
+
+describe('randomLobbySpot', () => {
+  const area = { box: { x: 1000, y: 500, width: 400, height: 200 }, blocked: [] };
+  it('Maps the random numbers onto the spawn box', () => {
+    expect(randomLobbySpot(area, [], numbers(0, 0))).toEqual({ x: 1000, y: 500 });
+    expect(randomLobbySpot(area, [], numbers(1, 1))).toEqual({ x: 1400, y: 700 });
+    expect(randomLobbySpot(area, [], numbers(0.5, 0.25))).toEqual({ x: 1200, y: 550 });
+  });
+  it('Never spawns on furniture', () => {
+    const benchInMiddle = { ...area, blocked: [{ x: 1150, y: 550, width: 100, height: 100 }] };
+    // The first try is on the bench; the second, in the corner, is free.
+    expect(randomLobbySpot(benchInMiddle, [], numbers(0.5, 0.5, 0, 0))).toEqual({
+      x: 1000,
+      y: 500,
+    });
+  });
+  it('Skips a spot too close to someone already there', () => {
+    const spot = randomLobbySpot(area, [{ x: 1000, y: 500 }], numbers(0, 0, 1, 1));
+    expect(spot).toEqual({ x: 1400, y: 700 });
+  });
+  it('Takes the roomiest spot when the lobby is too full', () => {
+    const crowd = [
+      { x: 1000, y: 500 },
+      { x: 1100, y: 500 },
+    ];
+    // Only two spots are ever tried: one on a crewmate, one 50 px from both.
+    const spot = randomLobbySpot(area, crowd, numbers(0, 0, 50 / 400, 0));
+    expect(spot).toEqual({ x: 1050, y: 500 });
+  });
+  it('Falls back to the bottom middle when every try lands on furniture', () => {
+    const allBlocked = { ...area, blocked: [area.box] };
+    expect(randomLobbySpot(allBlocked, [])).toEqual({ x: 1200, y: 700 });
+  });
+  it('Puts every crewmate on the open wooden floor of the real lobby', () => {
+    const floor = lobbyFloor(westLockers, eastLockers, WALL_FACE, WALLS);
+    expect(floor).toBeDefined();
+    const lobby = lobbySpawnArea(floor as MapBox, BENCHES);
+    const others: Array<{ x: number; y: number }> = [];
+    const overlaps = (spot: { x: number; y: number }, box: MapBox) =>
+      spot.x + HALF_WIDTH > box.x &&
+      spot.x - HALF_WIDTH < box.x + box.width &&
+      spot.y + HALF_HEIGHT > box.y &&
+      spot.y - HALF_HEIGHT < box.y + box.height;
+    for (let i = 0; i < 200; i += 1) {
+      const spot = randomLobbySpot(lobby, others.slice(-9));
+      expect(spot.x - HALF_WIDTH).toBeGreaterThan(westLockers.x + westLockers.width);
+      expect(spot.x + HALF_WIDTH).toBeLessThan(eastLockers.x);
+      expect(spot.y - HALF_HEIGHT).toBeGreaterThan(225);
+      expect(spot.y + HALF_HEIGHT).toBeLessThan(832);
+      BENCHES.forEach(bench => expect(overlaps(spot, bench)).toBe(false));
+      others.push(spot);
     }
+    // Spread over the whole floor, above the benches as well as below them.
+    expect(others.some(spot => spot.y < 500)).toBe(true);
+    expect(others.some(spot => spot.y > 592)).toBe(true);
+  });
+  it('Spaces a crewmate at least the gap from another when there is room', () => {
+    const spot = randomLobbySpot(area, [{ x: 1200, y: 600 }]);
+    expect(Math.hypot(spot.x - 1200, spot.y - 600)).toBeGreaterThanOrEqual(LOBBY_SPAWN_GAP_PX);
   });
 });
 

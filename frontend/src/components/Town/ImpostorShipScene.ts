@@ -89,8 +89,10 @@ import {
 import {
   MapBox,
   crewToDraw,
-  lobbyFloorCentre,
-  lobbySpawnSpot,
+  lobbyFloor,
+  lobbySpawnArea,
+  LobbySpawnArea,
+  randomLobbySpot,
   shipLocation,
   shouldSendShipLocation,
 } from '../../classes/impostor/crew/ShipMotion';
@@ -266,6 +268,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _spawnX = 0;
 
   private _spawnY = 0;
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** Where a boarding crewmate may appear: the lobby's wooden floor, off the benches. */
+  private _lobbySpawnArea?: LobbySpawnArea;
 
   private _lastGameStatus?: string;
 
@@ -667,23 +673,22 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     this._spawnX = spawnObject.x;
     this._spawnY = spawnObject.y;
-    // Boarding crewmates stand in rows on the lobby's open floor, between the lockers and below
-    // the benches, so nobody lands in the gap by the lockers. Without those colliders the rows
-    // centre on the spawn seat as before.
+    // Boarding crewmates appear at random on the lobby's wooden floor, between the lockers and
+    // off the benches (Kush, Nov 11). Without those colliders they spawn on the spawn seat.
     // The colliders are polygons (no width or height of their own), so measure their points.
-    const collider = (name: string): MapBox | undefined => {
-      const found = map.objects.flatMap(layer => layer.objects).find(o => o.name === name);
-      if (!found) {
-        return undefined;
-      }
+    const shapes = map.objects.flatMap(layer => layer.objects);
+    const pointsOf = (found: typeof shapes[number]): Array<{ x: number; y: number }> => {
       const left = found.x ?? 0;
       const top = found.y ?? 0;
-      const points = found.polygon?.length
+      return found.polygon?.length
         ? found.polygon.map(point => ({ x: left + (point.x ?? 0), y: top + (point.y ?? 0) }))
         : [
             { x: left, y: top },
             { x: left + (found.width ?? 0), y: top + (found.height ?? 0) },
           ];
+    };
+    const boxOf = (found: typeof shapes[number]): MapBox | undefined => {
+      const points = pointsOf(found);
       const xs = points.map(point => point.x);
       const ys = points.map(point => point.y);
       const box = {
@@ -694,16 +699,27 @@ export default class ImpostorShipScene extends Phaser.Scene {
       };
       return box.width > 0 && box.height > 0 ? box : undefined;
     };
+    const collider = (name: string): MapBox | undefined => {
+      const found = shapes.find(o => o.name === name);
+      return found ? boxOf(found) : undefined;
+    };
     const westLockers = collider('Lobby Lockers West');
     const eastLockers = collider('Lobby Lockers East');
     const benches = [collider('Lobby Bench West'), collider('Lobby Bench East')].filter(
       (bench): bench is MapBox => bench !== undefined,
     );
     this._adminTable = collider('Admin Map Table');
-    if (westLockers && eastLockers && benches.length > 0) {
-      const centre = lobbyFloorCentre(westLockers, eastLockers, benches);
-      this._spawnX = centre.x;
-      this._spawnY = centre.y;
+    if (westLockers && eastLockers) {
+      const floor = lobbyFloor(
+        westLockers,
+        eastLockers,
+        shapes.filter(o => o.name === 'Wall Face').flatMap(pointsOf),
+        shapes
+          .filter(o => o.name === 'Wall')
+          .map(boxOf)
+          .filter((wall): wall is MapBox => wall !== undefined),
+      );
+      this._lobbySpawnArea = floor ? lobbySpawnArea(floor, benches) : undefined;
     }
     this.resetPlayerToSpawn();
     this._createCrew();
@@ -2546,10 +2562,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
    */
   public resetPlayerToSpawn(): void {
     if (this._player && this._spawnX !== undefined && this._spawnY !== undefined) {
-      // Each crewmate gets their own spot beside the spawn point, so nobody stands on anyone.
+      // A random spot on the lobby floor, kept apart from the crew already there (Kush, Nov 11).
       const ourId = this._townController?.ourPlayer?.id;
-      const index = this._sessionController?.players.findIndex(p => p.id === ourId) ?? 0;
-      const spot = lobbySpawnSpot({ x: this._spawnX, y: this._spawnY }, index);
+      const inGame = new Set(this._sessionController?.players.map(p => p.id) ?? []);
+      const others = (this._townController?.players ?? [])
+        .filter(p => p.id !== ourId && inGame.has(p.id))
+        .map(p => p.location);
+      const spot = this._lobbySpawnArea
+        ? randomLobbySpot(this._lobbySpawnArea, others)
+        : { x: this._spawnX, y: this._spawnY };
       this._player.setPosition(spot.x, spot.y);
       const body = this._player.body as MatterJS.BodyType;
       if (body) {

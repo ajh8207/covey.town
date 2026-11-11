@@ -13,11 +13,18 @@ export const REMOTE_FOLLOW_MS = 90;
 /** Gaps smaller than this are treated as caught up, so a standing crewmate stops walking. */
 const CAUGHT_UP_PX = 2;
 
-/** The space between crewmates standing side by side when they board the lobby. */
+/** A boarding crewmate tries to stand at least this far from everyone already in the lobby. */
 export const LOBBY_SPAWN_GAP_PX = 120;
 
-/** How far below the benches the first row of boarding crewmates stands (their body's centre). */
-const BELOW_BENCHES_PX = 70;
+/** How many random spots a boarding crewmate tries before taking the roomiest one. */
+const LOBBY_SPAWN_TRIES = 40;
+
+/** Half the player's collider (72 x 78 map pixels): a spawn spot is the collider's centre. */
+const PLAYER_HALF_WIDTH = 36;
+const PLAYER_HALF_HEIGHT = 39;
+
+/** Extra room kept between a spawning player and any wall, locker or bench. */
+export const LOBBY_SPAWN_MARGIN_PX = 10;
 
 /** A rectangle on the map, in map pixels. */
 export interface MapBox {
@@ -27,50 +34,130 @@ export interface MapBox {
   height: number;
 }
 
+/** A point on the map, in map pixels. */
+export interface MapSpot {
+  x: number;
+  y: number;
+}
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 /**
- * The middle of the lobby's open floor, where boarding crewmates stand: halfway between the two
- * banks of lockers, just below the benches. Worked out from the map's own colliders, so it stays
- * right if the furniture moves (Kush, Nov 10: the outer spawns landed in the gap by the lockers).
+ * The lobby's wooden floor: from the west lockers to the east lockers, and from the bottom of the
+ * back wall's face to the bottom wall (Kush, Nov 11: "all the wooden tiles just not behind the
+ * cabinets"). Worked out from the map's own colliders, so it stays right if the room changes.
  *
  * @param westLockers the west lockers' collider
  * @param eastLockers the east lockers' collider
- * @param benches the benches' colliders
- * @returns the point the spawn rows centre on
+ * @param wallFacePoints the points of the back wall's face (the drawn wall above the floor)
+ * @param walls the wall colliders; the nearest one below the lockers' top is the bottom wall
+ * @returns the floor, or undefined if the map does not give a floor
  */
-export function lobbyFloorCentre(
+export function lobbyFloor(
   westLockers: MapBox,
   eastLockers: MapBox,
-  benches: ReadonlyArray<MapBox>,
-): { x: number; y: number } {
-  const benchBottom = Math.max(...benches.map(bench => bench.y + bench.height));
+  wallFacePoints: ReadonlyArray<MapSpot>,
+  walls: ReadonlyArray<MapBox>,
+): MapBox | undefined {
+  const left = westLockers.x + westLockers.width;
+  const right = eastLockers.x;
+  const between = (x: number) => x >= left && x <= right;
+  const faceAbove = wallFacePoints.filter(point => between(point.x) && point.y <= westLockers.y);
+  const wallsBelow = walls.filter(
+    wall => wall.x < right && wall.x + wall.width > left && wall.y >= westLockers.y,
+  );
+  if (right <= left || faceAbove.length === 0 || wallsBelow.length === 0) {
+    return undefined;
+  }
+  const top = Math.max(...faceAbove.map(point => point.y));
+  const bottom = Math.min(...wallsBelow.map(wall => wall.y));
+  return bottom > top ? { x: left, y: top, width: right - left, height: bottom - top } : undefined;
+}
+
+/** Where a spawning player's centre may go: a box, minus the spots that would hit furniture. */
+export interface LobbySpawnArea {
+  /** The box the player's centre stays in, so their whole collider is on the floor */
+  box: MapBox;
+  /** Boxes the player's centre must stay out of (the benches, grown by half a player) */
+  blocked: ReadonlyArray<MapBox>;
+}
+
+/**
+ * Turns the floor and its furniture into where a player's centre may spawn: the floor shrunk by
+ * half a player and a margin on every side, and each piece of furniture grown by the same amount.
+ *
+ * @param floor the lobby's floor (see lobbyFloor)
+ * @param furniture what stands on the floor (the benches)
+ * @returns the spawn area
+ */
+export function lobbySpawnArea(floor: MapBox, furniture: ReadonlyArray<MapBox>): LobbySpawnArea {
+  const padX = PLAYER_HALF_WIDTH + LOBBY_SPAWN_MARGIN_PX;
+  const padY = PLAYER_HALF_HEIGHT + LOBBY_SPAWN_MARGIN_PX;
   return {
-    x: (westLockers.x + westLockers.width + eastLockers.x) / 2,
-    y: benchBottom + BELOW_BENCHES_PX,
+    box: {
+      x: floor.x + padX,
+      y: floor.y + padY,
+      width: Math.max(0, floor.width - 2 * padX),
+      height: Math.max(0, floor.height - 2 * padY),
+    },
+    blocked: furniture.map(each => ({
+      x: each.x - padX,
+      y: each.y - padY,
+      width: each.width + 2 * padX,
+      height: each.height + 2 * padY,
+    })),
   };
 }
 
-/** How many crewmates stand in one row when they board the lobby. */
-const LOBBY_SPAWN_ROW = 5;
+/** @returns true if the point lies inside the box (edges included) */
+function inBox(point: MapSpot, box: MapBox): boolean {
+  return (
+    point.x >= box.x &&
+    point.x <= box.x + box.width &&
+    point.y >= box.y &&
+    point.y <= box.y + box.height
+  );
+}
 
 /**
- * Where a crewmate appears when they board the lobby, so the crew stands side by side instead of
- * on top of each other: rows of five centred on the spawn point, each row below the last.
+ * Where a crewmate appears when they board the lobby: a random spot anywhere on the open wooden
+ * floor (Kush, Nov 11: not in a line), never on a bench. It tries to keep LOBBY_SPAWN_GAP_PX
+ * from everyone already there; if the lobby is too full for that, it takes the roomiest spot it
+ * found. If every try lands on furniture, it uses the bottom middle of the floor, which is open.
  *
- * @param spawn the map's spawn point
- * @param index the crewmate's place in the game's player list (0 for the first)
- * @returns where to put them
+ * @param area where a player's centre may spawn (see lobbySpawnArea)
+ * @param others where the crewmates already in the lobby stand
+ * @param random a source of numbers from 0 up to 1 (Math.random in the game; fixed in tests)
+ * @returns where to put the boarding crewmate
  */
-export function lobbySpawnSpot(
-  spawn: { x: number; y: number },
-  index: number,
-): { x: number; y: number } {
-  const place = Math.max(0, Math.floor(index));
-  const column = place % LOBBY_SPAWN_ROW;
-  const row = Math.floor(place / LOBBY_SPAWN_ROW);
-  // Columns go out from the middle: 0, then one to the left, one to the right, and so on.
-  const side = column % 2 === 1 ? -1 : 1;
-  const offset = Math.ceil(column / 2) * side;
-  return { x: spawn.x + offset * LOBBY_SPAWN_GAP_PX, y: spawn.y + row * LOBBY_SPAWN_GAP_PX };
+export function randomLobbySpot(
+  area: LobbySpawnArea,
+  others: ReadonlyArray<MapSpot>,
+  random: () => number = Math.random,
+): MapSpot {
+  const { box } = area;
+  let roomiest: MapSpot = { x: Math.round(box.x + box.width / 2), y: box.y + box.height };
+  let roomiestGap = -1;
+  for (let attempt = 0; attempt < LOBBY_SPAWN_TRIES; attempt += 1) {
+    const spot = {
+      x: Math.round(box.x + random() * box.width),
+      y: Math.round(box.y + random() * box.height),
+    };
+    if (area.blocked.some(each => inBox(spot, each))) {
+      continue;
+    }
+    const gap = Math.min(
+      Infinity,
+      ...others.map(other => Math.hypot(other.x - spot.x, other.y - spot.y)),
+    );
+    if (gap >= LOBBY_SPAWN_GAP_PX) {
+      return spot;
+    }
+    if (gap > roomiestGap) {
+      roomiest = spot;
+      roomiestGap = gap;
+    }
+  }
+  return roomiest;
 }
 
 /**
