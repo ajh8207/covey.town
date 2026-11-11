@@ -196,6 +196,19 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _lastGameStatus?: string;
 
+  /**
+   * The Matter body for the lobby doorway (Task DS-3: "Lobby door closes when a game
+   * starts and opens when it ends"). Active only during an active match (IN_PROGRESS)
+   * to seal the inactive spawn/lobby room from the ship.
+   */
+  private _lobbyDoorBody?: MatterJS.BodyType;
+
+  /** Graphic representation of the closed lobby blast door during matches. */
+  private _lobbyDoorGraphic?: Phaser.GameObjects.Graphics;
+
+  /** Tracks whether the lobby door is currently closed/collidable (true during IN_PROGRESS). */
+  private _isLobbyDoorClosed?: boolean;
+
   /** HUD button that calls a meeting; it pops up only at the emergency button table. */
   private _emergencyButton!: Phaser.GameObjects.Image;
 
@@ -625,6 +638,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     camera.roundPixels = false;
     camera.startFollow(this._player, false);
 
+    this._createLobbyDoor(map);
     this._createLobbyHUD();
 
     this._gameUpdatedListener = () => {
@@ -709,6 +723,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
         this._taskHUD.destroy();
         this._taskHUD = undefined;
       }
+      if (this._lobbyDoorGraphic) {
+        this._lobbyDoorGraphic.destroy();
+        this._lobbyDoorGraphic = undefined;
+      }
+      if (this._lobbyDoorBody) {
+        this.matter.world.remove(this._lobbyDoorBody);
+        this._lobbyDoorBody = undefined;
+      }
+      this._isLobbyDoorClosed = undefined;
     });
 
     this.input.keyboard?.on('keydown-ESC', async () => {
@@ -807,6 +830,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * and applies velocity to the player's Matter.js body.
    */
   private _updateInput(): void {
+    this._syncLobbyDoor();
     this._reportFinishedTasks();
     this._placeLobbyHUD();
     if (this._isPausedForDialog || this._openTask() || this._townController.paused) {
@@ -1709,6 +1733,154 @@ export default class ImpostorShipScene extends Phaser.Scene {
     return task.objectName === nextStation;
   }
 
+  /**
+   * Sets up the lobby blast door collider and visual graphic at the doorway between
+   * the spawn/lobby room and the cafeteria (Task DS-3).
+   *
+   * Per the project plan specification ("Lobby door closes when a game starts and opens
+   * when it ends"), the door starts open during the lobby phase, and is closed during
+   * active matches to seal off the spawn room once players are placed at meeting seats.
+   */
+  private _createLobbyDoor(map: Phaser.Tilemaps.Tilemap): void {
+    this._isLobbyDoorClosed = undefined;
+
+    const doorObject = map.objects
+      .flatMap(layer => layer.objects)
+      .find(object => object.name === 'Door' || object.type === 'Door');
+
+    const minX = 4608;
+    const maxX = 4800;
+    let minY = 958;
+    let maxY = 1030;
+
+    if (doorObject && doorObject.polygon && doorObject.polygon.length > 0) {
+      const baseY = doorObject.y ?? 0;
+      const ys = doorObject.polygon.map(p => baseY + (p.y ?? 0));
+      minY = Math.min(...ys);
+      maxY = Math.max(...ys);
+    }
+
+    const width = maxX - minX;
+    const height = maxY - minY;
+    const centerX = (minX + maxX) / 2;
+    const centerY = (minY + maxY) / 2;
+
+    this._lobbyDoorBody = this.matter.add.rectangle(centerX, centerY, width, height, {
+      isStatic: true,
+      isSensor: true,
+      friction: 0,
+      restitution: 0,
+    });
+    this.matter.world.remove(this._lobbyDoorBody);
+
+    const g = this.add.graphics();
+    g.fillStyle(0x1e293b, 1);
+    g.fillRect(minX, minY, width, height);
+
+    const panelW = width / 2 - 3;
+    const panelH = height - 4;
+
+    // Left door panel
+    g.fillStyle(0x334155, 1);
+    g.fillRect(minX + 2, minY + 2, panelW, panelH);
+    g.fillStyle(0x475569, 1);
+    g.fillRect(minX + 4, minY + 4, panelW - 4, 8);
+    g.fillStyle(0x1e293b, 1);
+    g.fillRect(minX + 12, minY + 16, panelW - 20, panelH - 32);
+
+    // Right door panel
+    g.fillStyle(0x334155, 1);
+    g.fillRect(centerX + 1, minY + 2, panelW, panelH);
+    g.fillStyle(0x475569, 1);
+    g.fillRect(centerX + 3, minY + 4, panelW - 4, 8);
+    g.fillStyle(0x1e293b, 1);
+    g.fillRect(centerX + 9, minY + 16, panelW - 20, panelH - 32);
+
+    // Horizontal structural ribs
+    g.fillStyle(0x1e293b, 1);
+    g.fillRect(minX + 2, minY + 22, width - 4, 4);
+    g.fillRect(minX + 2, maxY - 26, width - 4, 4);
+
+    // Center vertical seam
+    g.fillStyle(0x0f172a, 1);
+    g.fillRect(centerX - 2, minY, 4, height);
+
+    // Center lock housing and LED
+    g.fillStyle(0x0f172a, 1);
+    g.fillRect(centerX - 14, centerY - 14, 28, 28);
+    g.fillStyle(0x334155, 1);
+    g.fillRect(centerX - 11, centerY - 11, 22, 22);
+    g.fillStyle(0xef4444, 1);
+    g.fillCircle(centerX, centerY, 5);
+    g.fillStyle(0xfca5a5, 0.7);
+    g.fillCircle(centerX, centerY, 2);
+
+    // Hazard threshold stripes at bottom
+    const stripeH = 6;
+    const stripeY = maxY - stripeH;
+    g.fillStyle(0x1e293b, 1);
+    g.fillRect(minX, stripeY, width, stripeH);
+    for (let sx = minX; sx < maxX; sx += 16) {
+      g.fillStyle(0xeab308, 0.85);
+      g.fillRect(sx, stripeY, 8, stripeH);
+    }
+
+    g.setDepth(0.5 + maxY / 100000);
+    g.setVisible(false);
+    this._lobbyDoorGraphic = g;
+
+    this._setLobbyDoorClosed(false);
+  }
+
+  /**
+   * Toggles the lobby blast door collider and visual graphic (Task DS-3).
+   *
+   * When closed (during a match, status === 'IN_PROGRESS'), the door is collidable and visible,
+   * blocking players from accessing or retreating into the inactive spawn/lobby room.
+   * When open (in the lobby or post-game, status !== 'IN_PROGRESS'), the door is passable
+   * and hidden.
+   *
+   * @param closed whether the lobby door should be closed and collidable
+   */
+  private _setLobbyDoorClosed(closed: boolean): void {
+    if (this._isLobbyDoorClosed === closed) {
+      return;
+    }
+    this._isLobbyDoorClosed = closed;
+
+    if (this._lobbyDoorBody) {
+      if (closed) {
+        const bodies = this.matter.world.getAllBodies();
+        if (!bodies.includes(this._lobbyDoorBody)) {
+          this.matter.world.add(this._lobbyDoorBody);
+        }
+      } else {
+        this.matter.world.remove(this._lobbyDoorBody);
+      }
+      const parts = this._lobbyDoorBody.parts || [this._lobbyDoorBody];
+      parts.forEach(part => {
+        part.isSensor = !closed;
+        if (part.collisionFilter) {
+          part.collisionFilter.mask = closed ? 0xffffffff : 0;
+        }
+      });
+    }
+
+    this._lobbyDoorGraphic?.setVisible(closed);
+  }
+
+  /**
+   * Synchronizes the lobby door state with the match progress status.
+   *
+   * Per Task DS-3 ("Lobby door closes when a game starts and opens when it ends"), the door
+   * is closed if and only if the session status is 'IN_PROGRESS'. In lobby states
+   * ('WAITING_FOR_PLAYERS', 'WAITING_TO_START') and concluded states ('OVER'), the door is open.
+   */
+  private _syncLobbyDoor(): void {
+    const isGameInProgress = this._sessionController?.status === 'IN_PROGRESS';
+    this._setLobbyDoorClosed(isGameInProgress);
+  }
+
   private _createLobbyHUD(): void {
     if (this._sessionController?.status === 'IN_PROGRESS') {
       return;
@@ -1815,6 +1987,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
   }
 
   private _updateLobbyHUD(): void {
+    this._syncLobbyDoor();
     if (!this._lobbyHUD) return;
 
     if (this._sessionController?.status === 'IN_PROGRESS') {
@@ -2232,6 +2405,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._lobbyHUD.destroy();
       this._lobbyHUD = undefined;
     }
+    if (this._lobbyDoorGraphic) {
+      this._lobbyDoorGraphic.destroy();
+      this._lobbyDoorGraphic = undefined;
+    }
+    if (this._lobbyDoorBody) {
+      this.matter.world.remove(this._lobbyDoorBody);
+      this._lobbyDoorBody = undefined;
+    }
+    this._isLobbyDoorClosed = undefined;
     if (this._sessionController && this._sessionController.isPlayer) {
       try {
         await this._sessionController.leaveGame();

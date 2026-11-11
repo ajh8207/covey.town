@@ -37,6 +37,12 @@ describe('ShipLayout.fromMap', () => {
     expect(manifolds).toBeDefined();
     expect(manifolds?.name).toBe('UnlockManifolds');
     expect(typeof manifolds?.id).toBe('number');
+
+    const lobbyDoor = layout.getDoor('Door');
+    expect(lobbyDoor).toBeDefined();
+    expect(lobbyDoor?.name).toBe('Door');
+    expect(lobbyDoor?.type).toBe('Door');
+    expect(typeof lobbyDoor?.id).toBe('number');
   });
 
   test('converts polygon coordinates to absolute map coordinates', () => {
