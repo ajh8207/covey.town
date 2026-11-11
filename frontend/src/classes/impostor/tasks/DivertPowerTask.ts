@@ -27,8 +27,8 @@ const CLOSE_TIME = 900;
 
 /**
  * Divert Power, step 1 (power sliders, art kit Job AB): push the live room's slider to the top.
- * The room is picked at random when the task is made, and only that room's outlet (step 2,
- * AcceptPowerTask) becomes ready.
+ * In a match the room is the one the server picked for this player; in the lobby it is random.
+ * Only that room's outlet (step 2, AcceptPowerTask) becomes ready.
  */
 export default class DivertPowerTask implements ShipTask {
   public readonly objectName: string;
@@ -43,20 +43,37 @@ export default class DivertPowerTask implements ShipTask {
 
   private _stopListening?: () => void;
 
-  private readonly _engine = new DivertEngine(Math.floor(Math.random() * POWER_ROOMS.length));
+  private _madeEngine?: DivertEngine;
+
+  private readonly _chosenRoom?: () => string | undefined;
 
   /** The room the power goes to; its outlet is step 2. */
   public get targetRoom(): string {
     return this._engine.targetRoom;
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
   /**
    * @param scene the ship scene
    * @param stationName the map station this task belongs to
+   * @param chosenRoom optional: the room the server picked for this player (in a match), read
+   * the first time the room is needed. Left out, or giving no room, the room is random (the
+   * lobby's practice tasks).
    */
-  constructor(scene: Phaser.Scene, stationName: string) {
+  constructor(scene: Phaser.Scene, stationName: string, chosenRoom?: () => string | undefined) {
     this._scene = scene;
     this.objectName = stationName;
+    this._chosenRoom = chosenRoom;
+  }
+
+  /** The slider rules, made on first use so a room picked by the server has arrived by then. */
+  private get _engine(): DivertEngine {
+    if (!this._madeEngine) {
+      const wanted = POWER_ROOMS.indexOf(this._chosenRoom?.() ?? '');
+      const target = wanted >= 0 ? wanted : Math.floor(Math.random() * POWER_ROOMS.length);
+      this._madeEngine = new DivertEngine(target);
+    }
+    return this._madeEngine;
   }
 
   /**

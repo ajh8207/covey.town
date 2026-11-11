@@ -1,5 +1,60 @@
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
-import { ImpostorRole } from '../../../types/CoveyTownSocket';
+import { ImpostorRole, ImpostorTask } from '../../../types/CoveyTownSocket';
+
+/**
+ * The tasks whose last few stations can be done in any order once reached, and how many: the two
+ * engines of Fuel's second stage and the two engines of Align Engine Output (TASK_POOL in
+ * townService/src/town/games/ImpostorGame.ts). Every other station waits for the one before it.
+ */
+const anyOrderTail: Readonly<Record<string, number>> = { Fuel: 2, AlignEngines: 2 };
+
+/**
+ * The stations a player still has to do in a match: those of their unfinished tasks that they
+ * have not done yet. The server hands out the tasks (TaskPlan.ts) and sends them to this player
+ * alone, so only these may glow and open during the match. In the lobby every station is open
+ * for practice, so this is not used there.
+ *
+ * @param tasks this player's tasks, from their private state
+ * @returns the station names still to do
+ */
+export function stationsToDo(tasks: ReadonlyArray<ImpostorTask>): Set<string> {
+  const toDo = new Set<string>();
+  tasks
+    .filter(task => !task.completed)
+    .forEach(task => {
+      const stations = task.stationIds ?? [];
+      const done = new Set(task.completedStations ?? []);
+      const next = stations.findIndex(station => !done.has(station));
+      if (next < 0) {
+        return;
+      }
+      // The server (TaskManager) takes a task's stations in order: each stage after the one
+      // before it, and Wiring's panels one by one. Only some last stages take theirs in any order.
+      const openFrom = Math.max(0, stations.length - (anyOrderTail[task.taskID] ?? 1));
+      const open = next >= openFrom ? stations.slice(openFrom) : [stations[next]];
+      open.filter(station => !done.has(station)).forEach(station => toDo.add(station));
+    });
+  return toDo;
+}
+
+/**
+ * The room a player's Divert Power task sends power to, from the outlet the server picked for
+ * them (AcceptPowerWeapons, AcceptPowerShields or AcceptPowerSecurity).
+ *
+ * @param tasks this player's tasks, from their private state
+ * @returns the room, or undefined when they have no outlet to accept power at
+ */
+export function assignedPowerRoom(tasks: ReadonlyArray<ImpostorTask>): string | undefined {
+  for (const task of tasks) {
+    for (const station of task.stationIds ?? []) {
+      const outlet = /^AcceptPower(Weapons|Shields|Security)$/.exec(station);
+      if (outlet) {
+        return outlet[1];
+      }
+    }
+  }
+  return undefined;
+}
 
 /** A station on the ship map (a TaskStation object): its name and where it is, in map pixels. */
 export interface StationSpot {
@@ -65,11 +120,14 @@ export const INTERACTION_RANGE = 180;
  *
  * @param role the player's role, or undefined before the match starts (the lobby)
  * @param playable the stations this client can open, with whether each is done and ready
+ * @param allowed during a match, the stations this player may use at all (their own still to
+ * do, plus the sabotage fixes); left out in the lobby, where every station is open
  * @returns the names of the stations the player may use now
  */
 export function usableStations(
   role: ImpostorRole | undefined,
   playable: ReadonlyArray<PlayableStation>,
+  allowed?: ReadonlySet<string>,
 ): Set<string> {
   if (role === 'Impostor') {
     return new Set();
@@ -77,6 +135,7 @@ export function usableStations(
   return new Set(
     playable
       .filter(station => !station.completed && station.ready !== false)
+      .filter(station => !allowed || allowed.has(station.name))
       .map(station => station.name),
   );
 }

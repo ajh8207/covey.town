@@ -274,6 +274,8 @@ export interface ImpostorGameState extends GameState {
   finalRoles?: Readonly<Record<PlayerID, ImpostorRole>>;
   /** Usernames of all players in the match keyed by PlayerID */
   playerNames?: Readonly<Record<PlayerID, string>>;
+  /** What each player chose to be shown as (display name, suit colour), keyed by PlayerID */
+  profiles?: Readonly<Record<PlayerID, ImpostorPlayerProfile>>;
   /** Whether the match is in the post-game concluding decision phase */
   isConcluding?: boolean;
   /** Configurable settings for the session (cooldowns, task counts, timers, etc.) */
@@ -319,6 +321,13 @@ export interface ImpostorPrivateState {
   emergencyMeetingsRemaining?: number;
   /** Epoch timestamp in milliseconds when the kill cooldown expires (impostor only) */
   killCooldownEndsAt?: number;
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** Whether this Crewmate has used their one ghost shield (Crewmate only) */
+  shieldUsed?: boolean;
+  /** When this Impostor's last kill was stopped by a ghost shield, epoch ms (Impostor only) */
+  shieldBlockedAt?: number;
+  /** Who that stopped kill was aimed at (Impostor only) */
+  shieldBlockedVictim?: PlayerID;
   /** Epoch timestamp in milliseconds when the sabotage cooldown expires (impostor only) */
   sabotageCooldownEndsAt?: number;
 }
@@ -378,13 +387,24 @@ export interface ImpostorSabotageMove {
 /**
  * Actions that can be performed in an Impostor game
  */
+/**
+ * Move: a Crewmate ghost shields a living player near them for a moment. A kill aimed at that
+ * player in that time is stopped; the Impostor's kill is still used up.
+ */
+export interface ImpostorProtectMove {
+  moveType: 'ProtectCrewmate';
+  /** The living player to shield */
+  targetID: PlayerID;
+}
+
 export type ImpostorMove =
   | ImpostorCallMeetingMove
   | ImpostorReportBodyMove
   | ImpostorCastVoteMove
   | ImpostorCompleteTaskMove
   | ImpostorKillPlayerMove
-  | ImpostorSabotageMove;
+  | ImpostorSabotageMove
+  | ImpostorProtectMove;
 
 export type InteractableID = string;
 export type GameInstanceID = string;
@@ -455,7 +475,9 @@ export type InteractableCommand =
   | ImpostorCommand
   | StartGameCommand
   | LeaveGameCommand
-  | UpdateSettingsCommand;
+  | UpdateSettingsCommand
+  | SetProfileCommand
+  | ShowTaskEffectCommand;
 export interface ViewingAreaUpdateCommand  {
   type: 'ViewingAreaUpdate';
   update: ViewingArea;
@@ -492,6 +514,53 @@ export interface UpdateSettingsCommand {
   gameID: GameInstanceID;
   settings: Partial<ImpostorGameSettings>;
 }
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * How a player chose to appear to everyone in an Impostor game. It is public: every player in
+ * the town receives it, so it must never hold anything secret.
+ */
+export interface ImpostorPlayerProfile {
+  /** The name shown instead of the player's user name (at most 16 characters) */
+  displayName?: string;
+  /** The suit colour, as a position in the crew colour list (0 to 9) */
+  colour?: number;
+}
+/**
+ * Command to set the sending player's own profile. Only allowed in the lobby, before a match
+ * starts. The whole profile is replaced; an empty profile clears it.
+ */
+export interface SetProfileCommand {
+  type: 'SetProfile';
+  gameID: GameInstanceID;
+  profile: ImpostorPlayerProfile;
+}
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/** A task whose effect the other players see while it plays, which proves a crewmate is real. */
+export type ImpostorVisualTask = 'scan' | 'asteroids' | 'garbage';
+
+/** One visual task effect, sent to the players who may see the player doing it. */
+export interface ImpostorTaskEffect {
+  /** The crewmate doing the task */
+  playerID: PlayerID;
+  kind: ImpostorVisualTask;
+  /** The station it plays at */
+  station: string;
+  /** For a scan: true once it has stopped (finished or cancelled) */
+  ending: boolean;
+}
+
+/**
+ * Command: this player's visual task is playing, so show it to the others. The server passes it
+ * on only for a living Crewmate's own task, so an Impostor cannot fake one.
+ */
+export interface ShowTaskEffectCommand {
+  type: 'ShowTaskEffect';
+  gameID: GameInstanceID;
+  kind: ImpostorVisualTask;
+  station: string;
+  /** For a scan: true once it has stopped */
+  ending?: boolean;
+}
 export type InteractableCommandReturnType<CommandType extends InteractableCommand> = 
   CommandType extends JoinGameCommand ? { gameID: string}:
   CommandType extends ViewingAreaUpdateCommand ? undefined :
@@ -500,6 +569,8 @@ export type InteractableCommandReturnType<CommandType extends InteractableComman
   CommandType extends LeaveGameCommand ? undefined :
   CommandType extends StartGameCommand ? undefined :
   CommandType extends UpdateSettingsCommand ? undefined :
+  CommandType extends SetProfileCommand ? undefined :
+  CommandType extends ShowTaskEffectCommand ? undefined :
   never;
 
 export type InteractableCommandResponse<MessageType> = {
@@ -531,6 +602,12 @@ export interface ServerToClientEvents {
    * @param privateState The private state payload for the recipient player.
    */
   impostorPrivateUpdate: (privateState: ImpostorPrivateState) => void;
+  /**
+   * A crewmate's visual task is playing (a scan, asteroid shots, garbage leaving Storage), sent to
+   * the players in the match who may see that crewmate.
+   * @param effect the effect to show
+   */
+  impostorTaskEffect: (effect: ImpostorTaskEffect) => void;
 }
 
 export interface ClientToServerEvents {

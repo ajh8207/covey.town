@@ -6,6 +6,8 @@ import {
   ImpostorGameSettings,
   ImpostorGameState,
   ImpostorMeetingPhase,
+  ImpostorPlayerProfile,
+  ImpostorVisualTask,
   ImpostorPrivateState,
   ImpostorRole,
   ImpostorTask,
@@ -40,6 +42,7 @@ export const defaultImpostorSettings: Readonly<ImpostorGameSettings> = Object.fr
  */
 export type ImpostorEvents = GameEventTypes & {
   settingsChange: (settings: ImpostorGameSettings) => void;
+  profilesChanged: (profiles: Readonly<Record<PlayerID, ImpostorPlayerProfile>>) => void;
   openSettings: () => void;
   closeSettings: () => void;
   phaseChanged: (phase: ImpostorMeetingPhase | undefined) => void;
@@ -402,6 +405,14 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * What each player chose to be shown as (display name, suit colour), keyed by PlayerID.
+   * Empty for players who chose nothing.
+   */
+  get profiles(): Readonly<Record<PlayerID, ImpostorPlayerProfile>> {
+    return this._model.game?.state.profiles ?? {};
+  }
+
+  /**
    * PlayerIDs of players who are still alive.
    */
   get alivePlayerIDs(): ReadonlyArray<PlayerID> {
@@ -558,6 +569,9 @@ export default class ImpostorSessionController extends GameAreaController<
     if (!_.isEqual(oldState?.settings, newState.settings)) {
       this.emit('settingsChange', this.settings);
     }
+    if (!_.isEqual(oldState?.profiles, newState.profiles)) {
+      this.emit('profilesChanged', this.profiles);
+    }
     if (newState.status === 'WAITING_FOR_PLAYERS') {
       this._privateState = undefined;
       this._syntheticPlayers.clear();
@@ -606,6 +620,52 @@ export default class ImpostorSessionController extends GameAreaController<
       type: 'UpdateSettings',
       gameID: instanceID,
       settings,
+    });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Sets this player's own profile (display name and suit colour) for everyone to see. The
+   * server only allows it in the lobby and has the last word on the name and the colour.
+   *
+   * @param profile the whole profile; an empty one clears it
+   */
+  public async setProfile(profile: ImpostorPlayerProfile): Promise<void> {
+    const instanceID = this._instanceID;
+    if (!instanceID) {
+      throw new Error(NO_GAME_IN_PROGRESS_ERROR);
+    }
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'SetProfile',
+      gameID: instanceID,
+      profile,
+    });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Asks the server to show this player's visual task to the others (a scan, asteroid shots,
+   * garbage leaving Storage). The server shows it only for a living Crewmate's own task.
+   *
+   * @param kind which visual task
+   * @param station the station it plays at
+   * @param ending for a scan, true once it has stopped
+   */
+  public async showTaskEffect(
+    kind: ImpostorVisualTask,
+    station: string,
+    ending?: boolean,
+  ): Promise<void> {
+    const instanceID = this._instanceID;
+    if (!instanceID) {
+      throw new Error(NO_GAME_IN_PROGRESS_ERROR);
+    }
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'ShowTaskEffect',
+      gameID: instanceID,
+      kind,
+      station,
+      ending,
     });
   }
 
@@ -703,6 +763,41 @@ export default class ImpostorSessionController extends GameAreaController<
         victimID,
       },
     });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Shields a living player near this Crewmate ghost for a moment (the ghost shield, once per
+   * match). The server checks everything: that this player is a Crewmate ghost, the reach, and
+   * that the shield is unused.
+   *
+   * @param targetID the living player to shield
+   */
+  public async protectCrewmate(targetID: PlayerID): Promise<void> {
+    this._checkGameInProgressAndPlayer();
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'ImpostorCommand',
+      gameID: this._instanceID as string,
+      move: {
+        moveType: 'ProtectCrewmate',
+        targetID,
+      },
+    });
+  }
+
+  /** Whether this Crewmate has used their one ghost shield. */
+  get shieldUsed(): boolean {
+    return this._privateState?.shieldUsed ?? false;
+  }
+
+  /** When this Impostor's last kill was stopped by a ghost shield (epoch ms), if it ever was. */
+  get shieldBlockedAt(): number | undefined {
+    return this._privateState?.shieldBlockedAt;
+  }
+
+  /** Who that stopped kill was aimed at. */
+  get shieldBlockedVictim(): PlayerID | undefined {
+    return this._privateState?.shieldBlockedVictim;
   }
 
   /**

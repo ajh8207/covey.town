@@ -237,12 +237,20 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       if (this._game?.id !== command.gameID) {
         throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
       }
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      // A move that changes nothing public is not announced to the town. Otherwise a kill that a
+      // ghost shield stopped, a ghost's shield, or an Impostor's fake task would still send every
+      // browser an update at that moment, and a crewmate could tell a kill on them was stopped.
+      const before = JSON.stringify(game.toModel());
       game.applyMove({
         gameID: command.gameID,
         playerID: player.id,
         move: command.move,
       });
-      this._stateUpdated(game.toModel());
+      const after = game.toModel();
+      if (JSON.stringify(after) !== before) {
+        this._stateUpdated(after);
+      }
       return undefined as InteractableCommandReturnType<CommandType>;
     }
 
@@ -256,6 +264,31 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       }
       game.updateSettings(player, command.settings);
       this._stateUpdated(game.toModel());
+      return undefined as InteractableCommandReturnType<CommandType>;
+    }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    if (command.type === 'SetProfile') {
+      const game = this._game;
+      if (!game) {
+        throw new InvalidParametersError(NO_GAME_IN_LOBBY_MESSAGE);
+      }
+      if (game.id !== command.gameID) {
+        throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
+      }
+      game.setProfile(player, command.profile);
+      this._stateUpdated(game.toModel());
+      return undefined as InteractableCommandReturnType<CommandType>;
+    }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    if (command.type === 'ShowTaskEffect') {
+      const game = this._game;
+      if (!game) {
+        throw new InvalidParametersError(NO_GAME_IN_LOBBY_MESSAGE);
+      }
+      if (game.id !== command.gameID) {
+        throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
+      }
+      game.showTaskEffect(player, command.kind, command.station, command.ending);
       return undefined as InteractableCommandReturnType<CommandType>;
     }
     throw new InvalidParametersError(INVALID_COMMAND_MESSAGE);

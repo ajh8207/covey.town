@@ -357,7 +357,9 @@ describe('ImpostorArcadeArea', () => {
 
     it('Dispatches move to game and emits area changed', () => {
       const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
-      const applyMoveSpy = jest.spyOn(game, 'applyMove');
+      const applyMoveSpy = jest.spyOn(game, 'applyMove').mockImplementation(() => {
+        game.setConcluding(false);
+      });
       interactableUpdateSpy.mockClear();
 
       const result = gameArea.handleCommand(
@@ -375,6 +377,19 @@ describe('ImpostorArcadeArea', () => {
         move: { moveType: 'CallMeeting' },
       });
       expect(interactableUpdateSpy).toHaveBeenCalled();
+    });
+
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    it('Sends no update when a move changes nothing public (a shield stopped the kill)', () => {
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
+      gameArea.handleCommand({ type: 'JoinGame' }, player2);
+      interactableUpdateSpy.mockClear();
+
+      gameArea.handleCommand(
+        { type: 'ImpostorCommand', gameID, move: { moveType: 'KillPlayer', victimID: player2.id } },
+        player1,
+      );
+      expect(interactableUpdateSpy).not.toHaveBeenCalled();
     });
   });
 

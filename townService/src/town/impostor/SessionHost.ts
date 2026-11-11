@@ -2,6 +2,7 @@
 import {
   ForceMoveReason,
   ImpostorPrivateState,
+  ImpostorTaskEffect,
   PlayerID,
   PlayerLocation,
 } from '../../types/CoveyTownSocket';
@@ -67,6 +68,16 @@ export default interface SessionHost {
    */
   sendPrivateState(playerID: PlayerID, state: ImpostorPrivateState): void;
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Shows a crewmate's visual task effect to the other players in the match who may see that
+   * crewmate (the visibility policy decides), as an `impostorTaskEffect`. The crewmate's own
+   * browser already shows it, so it is not sent back.
+   *
+   * @param effect the effect, already checked by the session
+   */
+  sendTaskEffect(effect: ImpostorTaskEffect): void;
+
   /**
    * Where the server thinks a player is right now, for judging a request that depends on a
    * distance, such as a kill. This is an estimate, not the last report: the Town walks the last
@@ -94,6 +105,17 @@ export default interface SessionHost {
    * @param playerIDs everyone in the match, or [] when there is none
    */
   setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void;
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Replaces the list of players aboard the ship: everyone in the game, in the lobby as well as
+   * in the match. Their positions are ship coordinates, so the Town never puts them in a town
+   * area, and judges their speed by the ship's walking speed. Unlike `setPlayersInMatch` it does
+   * not limit chat. The session calls it whenever someone joins or leaves, and with [] at the end.
+   *
+   * @param playerIDs everyone in the game, or [] when the game is over
+   */
+  setPlayersAboard(playerIDs: ReadonlyArray<PlayerID>): void;
 
   /**
    * Tells the Town whether a meeting is active (3.D2). Two players in the match only receive each

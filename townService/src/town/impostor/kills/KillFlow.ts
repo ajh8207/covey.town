@@ -63,14 +63,27 @@ export interface KillRoster {
  * state needs the game id, the role and the tasks, which only the session has.
  */
 export interface KillResult {
-  /** The player who was killed */
+  /** The player who was killed (or, if a shield stopped it, who the kill was aimed at) */
   victimID: PlayerID;
   /** The Impostor who killed them */
   killerID: PlayerID;
-  /** The body that was added to the roster */
-  body: KillBody;
+  /** The body that was added to the roster; none when a shield stopped the kill */
+  body?: KillBody;
   /** When the killer may kill again, in epoch milliseconds */
   killCooldownEndsAtMs: number;
+  /** True when a ghost shield stopped the kill: nobody died, but the kill was used up */
+  shielded: boolean;
+}
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/** The ghost shields a kill can hit (see GhostShield.ts). */
+export interface KillShields {
+  /**
+   * @param victimID who the kill is aimed at
+   * @param nowMs the time of the kill
+   * @returns true if a shield covered the victim; the shield is gone afterwards
+   */
+  breakIfShielded(victimID: PlayerID, nowMs: number): boolean;
 }
 
 /**
@@ -109,6 +122,8 @@ export default class KillFlow {
 
   private readonly _killDistancePx: number;
 
+  private readonly _shields?: KillShields;
+
   /**
    * @param host the Town that hosts the session; positions come from it and the moving of the
    * killer and the resync go to it
@@ -117,6 +132,7 @@ export default class KillFlow {
    * @param killCooldownSec how long a killer has to wait after a kill, in seconds
    * @param validator the rules a kill has to satisfy; the built-in rules only by default
    * @param killDistancePx how close the killer has to be, in pixels
+   * @param shields the ghost shields a legal kill can hit; none by default
    */
   constructor(
     host: SessionHost,
@@ -125,6 +141,7 @@ export default class KillFlow {
     killCooldownSec: number,
     validator: KillValidator = new KillValidator(),
     killDistancePx: number = KILL_DISTANCE_PX,
+    shields?: KillShields,
   ) {
     this._host = host;
     this._roster = roster;
@@ -132,6 +149,7 @@ export default class KillFlow {
     this._killCooldownSec = killCooldownSec;
     this._validator = validator;
     this._killDistancePx = killDistancePx;
+    this._shields = shields;
   }
 
   /**
@@ -158,15 +176,22 @@ export default class KillFlow {
     };
     this._validator.validate(context);
 
+    const killCooldownEndsAtMs = nowMs + this._killCooldownSec * 1000;
+    // A ghost shield stops a legal kill: nobody dies and nobody moves, but the kill is used up,
+    // so the killer's cooldown starts just as after a kill (Kush's rule, Nov 10).
+    if (this._shields?.breakIfShielded(victimID, nowMs)) {
+      this._roster.setKillCooldownEndsAt(killerID, killCooldownEndsAtMs);
+      return { victimID, killerID, killCooldownEndsAtMs, shielded: true };
+    }
+
     // A copy, so a later change to the host's answer cannot move a body the roster holds
     const body: KillBody = { playerID: victimID, location: { ...context.victimLocation } };
-    const killCooldownEndsAtMs = nowMs + this._killCooldownSec * 1000;
     this._roster.markDead(victimID);
     this._roster.addBody(body);
     this._roster.setKillCooldownEndsAt(killerID, killCooldownEndsAtMs);
     // Only x and y: the killer keeps the way they were facing
     this._host.forceMove(killerID, { x: body.location.x, y: body.location.y }, 'KILL');
     this._host.resyncPositions();
-    return { victimID, killerID, body, killCooldownEndsAtMs };
+    return { victimID, killerID, body, killCooldownEndsAtMs, shielded: false };
   }
 }

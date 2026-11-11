@@ -18,6 +18,7 @@ import {
   ForceMovePayload,
   GameState,
   ImpostorPrivateState,
+  ImpostorTaskEffect,
   Interactable as InteractableAreaModel,
   InteractableCommand,
   InteractableCommandBase,
@@ -100,6 +101,13 @@ export type TownEvents = {
    * An event that indicates private Impostor game state was received for this player.
    */
   impostorPrivateUpdate: (privateState: ImpostorPrivateState) => void;
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Another crewmate's visual task is playing (a scan, asteroid shots, garbage leaving Storage);
+   * the ship scene shows it.
+   */
+  impostorTaskEffect: (effect: ImpostorTaskEffect) => void;
 
   /**
    * An event that indicates the server moved our player (a meeting, a kill, or a spawn). The
@@ -562,6 +570,11 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
      */
     this._socket.on('impostorPrivateUpdate', privateState => {
       this.emit('impostorPrivateUpdate', privateState);
+    });
+
+    /** Another crewmate's visual task: pass it on to the ship scene, which shows it. */
+    this._socket.on('impostorTaskEffect', effect => {
+      this.emit('impostorTaskEffect', effect);
     });
 
     /**

@@ -15,6 +15,12 @@ import {
   pickKill,
   DEATH_FRAMES,
   deathFrameName,
+  GHOST_FPS,
+  GHOST_FRAMES,
+  ghostFrameName,
+  GHOST_BOB_PX,
+  GHOST_HOVER_PX,
+  ghostFloatPx,
 } from './CrewLook';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -101,5 +107,43 @@ describe('death drop', () => {
     expect(deathFrameName(0)).toBe('death_00');
     expect(deathFrameName(0.5)).toBe('death_07');
     expect(deathFrameName(60)).toBe(`death_${DEATH_FRAMES - 1}`);
+  });
+});
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+describe('ghostFrameName', () => {
+  it('Starts the floating loop at its first frame', () => {
+    expect(ghostFrameName(0)).toBe('ghost_00');
+  });
+  it('Moves on one frame every 1 / GHOST_FPS seconds', () => {
+    expect(ghostFrameName(1 / GHOST_FPS + 0.001)).toBe('ghost_01');
+    expect(ghostFrameName(0.5)).toBe(
+      `ghost_${String(Math.floor(0.5 * GHOST_FPS)).padStart(2, '0')}`,
+    );
+  });
+  it('Loops back to the start after the last frame', () => {
+    expect(ghostFrameName(GHOST_FRAMES / GHOST_FPS)).toBe('ghost_00');
+    expect(ghostFrameName((GHOST_FRAMES - 1) / GHOST_FPS + 0.001)).toBe(
+      `ghost_${GHOST_FRAMES - 1}`,
+    );
+  });
+  it('Treats a negative time as the start', () => {
+    expect(ghostFrameName(-3)).toBe('ghost_00');
+  });
+});
+
+describe('ghostFloatPx', () => {
+  const loopS = GHOST_FRAMES / GHOST_FPS;
+  it('Hovers at the hover height at the start of the loop', () => {
+    expect(ghostFloatPx(0)).toBeCloseTo(GHOST_HOVER_PX);
+  });
+  it('Rises to the top a quarter of the way in and sinks lowest at three quarters', () => {
+    expect(ghostFloatPx(loopS / 4)).toBeCloseTo(GHOST_HOVER_PX + GHOST_BOB_PX);
+    expect(ghostFloatPx((3 * loopS) / 4)).toBeCloseTo(GHOST_HOVER_PX - GHOST_BOB_PX);
+  });
+  it('Never sinks to the floor', () => {
+    for (let s = 0; s < 4; s += 0.05) {
+      expect(ghostFloatPx(s)).toBeGreaterThan(0);
+    }
   });
 });

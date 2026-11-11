@@ -140,14 +140,36 @@ export const CREW_COLOURS: readonly number[] = [
   0xf4e6c8, // cream
 ];
 
+/** Colours players picked for themselves, by player ID. They win over the colour from the ID. */
+const chosenColours = new Map<string, number>();
+
 /**
- * The colour a player is drawn in, worked out from the player's ID alone, so every browser shows
- * the same colour and it says nothing about the player's role.
+ * Records the colour a player picked for themselves, or forgets it. A colour that is not one of
+ * the crew colours is ignored.
+ *
+ * @param playerID the player's ID
+ * @param colour a colour from CREW_COLOURS, or undefined to go back to the colour from the ID
+ */
+export function chooseCrewColour(playerID: string, colour: number | undefined): void {
+  if (colour === undefined) {
+    chosenColours.delete(playerID);
+  } else if (CREW_COLOURS.includes(colour)) {
+    chosenColours.set(playerID, colour);
+  }
+}
+
+/**
+ * The colour a player is drawn in: the one they picked, or else one worked out from the player's
+ * ID alone, so every browser shows the same colour. It says nothing about the player's role.
  *
  * @param playerID the player's ID
  * @returns a colour from CREW_COLOURS
  */
 export function crewColour(playerID: string): number {
+  const chosen = chosenColours.get(playerID);
+  if (chosen !== undefined) {
+    return chosen;
+  }
   let hash = 0;
   for (let i = 0; i < playerID.length; i++) {
     hash = (hash * 31 + playerID.charCodeAt(i)) >>> 0;
@@ -163,6 +185,43 @@ export function crewColour(playerID: string): number {
  */
 export function frameName(frame: CrewFrame): string {
   return `${frame.anim}_${String(frame.index).padStart(2, '0')}`;
+}
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/** Frames in the ghost's floating loop (rendered from the Blender rig, ghost_part.py). */
+export const GHOST_FRAMES = 24;
+
+/** The ghost's loop plays at this many frames a second (one slow bob every 2 s). */
+export const GHOST_FPS = 12;
+
+/**
+ * The ghost frame to show after floating for a while. The loop has no start or end, so it is
+ * the same for a ghost that is standing still or drifting.
+ *
+ * @param seconds how long the ghost has floated
+ * @returns the frame name, such as ghost_07
+ */
+export function ghostFrameName(seconds: number): string {
+  const index = Math.floor(Math.max(0, seconds) * GHOST_FPS) % GHOST_FRAMES;
+  return `ghost_${String(index).padStart(2, '0')}`;
+}
+
+/** How high a ghost hovers above the floor on average, in map pixels. */
+export const GHOST_HOVER_PX = 14;
+
+/** How far a ghost drifts up and down from its hover height, in map pixels. */
+export const GHOST_BOB_PX = 9;
+
+/**
+ * How high a ghost floats above where it stands, rising and sinking once per loop of its frames,
+ * in time with the bob drawn into them.
+ *
+ * @param seconds how long the ghost has floated
+ * @returns the height in map pixels
+ */
+export function ghostFloatPx(seconds: number): number {
+  const loopS = GHOST_FRAMES / GHOST_FPS;
+  return GHOST_HOVER_PX + GHOST_BOB_PX * Math.sin((2 * Math.PI * Math.max(0, seconds)) / loopS);
 }
 
 /** The kill animations, picked at random for each kill. */

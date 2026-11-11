@@ -2,13 +2,12 @@ import {
   Badge,
   Box,
   Button,
+  Flex,
   Heading,
   HStack,
   Modal,
   ModalBody,
   ModalContent,
-  ModalFooter,
-  ModalHeader,
   ModalOverlay,
   Table,
   Tbody,
@@ -23,7 +22,30 @@ import React, { useCallback, useEffect, useState } from 'react';
 import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import useTownController from '../../../../hooks/useTownController';
+import { crewProfiles } from '../../../../classes/impostor/crew/CrewProfile';
+import { KIT_DISPLAY_FONT } from '../../../../classes/impostor/hud/KitStyle';
 import { ImpostorRole, ImpostorTeam, ImpostorWinReason } from '../../../../types/CoveyTownSocket';
+import {
+  NAME_TAG_CREW_COLOUR,
+  NAME_TAG_IMPOSTOR_COLOUR,
+} from '../../../../classes/impostor/crew/NameTag';
+import CrewLineup, { CrewLineupMember, ourIDIn } from './CrewLineup';
+import {
+  kitColours,
+  KIT_EXTRUDE,
+  kitScreens,
+  kitStampIn,
+  kitButtonProps,
+  kitChipProps,
+  kitMotion,
+  kitPanelProps,
+  kitScreenProps,
+  kitStageBottom,
+  kitStageLeft,
+} from './GraveyardKit';
+
+/** The width divided by the height of the two win paintings. */
+const WIN_PAINTING_ASPECT = 5504 / 3072;
 
 export interface GameOverModalProps {
   controller: ImpostorSessionController;
@@ -214,10 +236,29 @@ export default function GameOverModal({
   const isDefeat = hasRole && !isVictory && winner !== undefined;
 
   const outcomeTitle = isVictory ? 'VICTORY' : isDefeat ? 'DEFEAT' : 'MATCH CONCLUDED';
-  const outcomeColor = isVictory ? 'green' : isDefeat ? 'red' : 'purple';
-  const modalGlow = isVictory
-    ? '0 0 40px rgba(34, 197, 94, 0.45)'
-    : '0 0 40px rgba(239, 68, 68, 0.45)';
+  const outcomeColor = isVictory
+    ? kitColours.seafoam
+    : isDefeat
+    ? kitColours.coral
+    : kitColours.amber;
+  const winPainting = winner === 'Crewmates' ? kitScreens.winCrew : kitScreens.winImpostor;
+  const ourID = ourIDIn(townController);
+  const winningRole: ImpostorRole = winner === 'Impostors' ? 'Impostor' : 'Crewmate';
+  const winners: CrewLineupMember[] =
+    winner && finalRoles
+      ? Object.keys(finalRoles)
+          .filter(id => finalRoles[id] === winningRole)
+          .map(id => ({
+            id,
+            name: crewProfiles.displayNameOf(
+              id,
+              controller.playerNames?.[id] ??
+                players.find(p => p.id === id)?.userName ??
+                townController.players.find(p => p.id === id)?.userName ??
+                id,
+            ),
+          }))
+      : [];
 
   const formatWinReason = (reason?: ImpostorWinReason): string => {
     switch (reason) {
@@ -235,159 +276,194 @@ export default function GameOverModal({
   };
 
   return (
-    <Modal
-      isOpen={showModal}
-      onClose={handleClose}
-      isCentered
-      size='2xl'
-      closeOnOverlayClick={false}>
-      <ModalOverlay bg='blackAlpha.850' backdropFilter='blur(8px)' />
-      <ModalContent
-        bg='gray.900'
-        color='white'
-        borderWidth='3px'
-        borderColor={`${outcomeColor}.500`}
-        borderRadius='xl'
-        p={4}
-        boxShadow={modalGlow}
-        textAlign='center'>
-        <ModalHeader pb={0}>
-          <Heading
-            as='h1'
-            size='2xl'
-            fontWeight='extrabold'
-            letterSpacing='wider'
-            color={`${outcomeColor}.400`}
-            data-testid='game-over-outcome-title'>
-            {outcomeTitle}
-          </Heading>
-        </ModalHeader>
-
-        <ModalBody py={4}>
-          <VStack spacing={4}>
-            <Box>
+    <Modal isOpen={showModal} onClose={handleClose} size='full' closeOnOverlayClick={false}>
+      <ModalOverlay bg={kitColours.night} />
+      <ModalContent {...kitScreenProps(winner ? winPainting : kitScreens.title)}>
+        <ModalBody p={0} position='relative' h='100vh'>
+          {/* AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+              The winning team stands on the stage in their suit colours, names above (red when
+              the Impostors win), as in the genre's victory screen. */}
+          {winners.length > 0 && (
+            <Box display={{ base: 'none', lg: 'block' }}>
+              <CrewLineup
+                crew={winners}
+                ourID={ourID}
+                nameColour={
+                  winner === 'Impostors' ? NAME_TAG_IMPOSTOR_COLOUR : NAME_TAG_CREW_COLOUR
+                }
+                bottom={kitStageBottom(0.8239, WIN_PAINTING_ASPECT)}
+                centreX={kitStageLeft(0.37, WIN_PAINTING_ASPECT)}
+                heightVh={34}
+                maxGapVh={14}
+                widthShare={0.46}
+                testID='game-over-winners'
+              />
+            </Box>
+          )}
+          <Flex
+            position='relative'
+            zIndex={1}
+            h='100vh'
+            direction={{ base: 'column', lg: 'row' }}
+            align='stretch'>
+            {/* The outcome sits centred across the top, clear of the moon and of the panel. */}
+            <VStack
+              position={{ base: 'relative', lg: 'absolute' }}
+              top={{ lg: '4vh' }}
+              left={{ lg: 0 }}
+              right={{ lg: 0 }}
+              minW={0}
+              spacing={1}
+              pt={{ base: 3, lg: 0 }}
+              px={4}
+              textAlign='center'
+              pointerEvents='none'>
+              <Heading
+                as='h1'
+                fontFamily={KIT_DISPLAY_FONT}
+                fontWeight='normal'
+                fontSize='clamp(38px, 8.5vh, 88px)'
+                lineHeight={1.05}
+                color={outcomeColor}
+                textShadow={KIT_EXTRUDE}
+                sx={kitMotion(`${kitStampIn} 420ms cubic-bezier(0.2, 1.4, 0.4, 1) both`)}
+                data-testid='game-over-outcome-title'>
+                {outcomeTitle}
+              </Heading>
               <Heading
                 as='h2'
-                size='md'
-                color={winner === 'Crewmates' ? 'cyan.300' : 'red.400'}
+                fontFamily={KIT_DISPLAY_FONT}
+                fontWeight='normal'
+                fontSize='clamp(17px, 2.8vh, 28px)'
+                color={kitColours.cream}
+                textShadow={KIT_EXTRUDE}
                 data-testid='game-over-winner-announcement'>
                 {winner ? `${winner} Win!` : 'No Winner'}
               </Heading>
-              <Text fontSize='sm' color='gray.300' mt={1} data-testid='game-over-win-reason'>
+              <Text
+                fontSize='clamp(14px, 1.9vh, 18px)'
+                fontWeight={700}
+                textShadow={`0 1px 3px ${kitColours.ink}`}
+                data-testid='game-over-win-reason'>
                 {formatWinReason(winReason)}
               </Text>
-            </Box>
+            </VStack>
+            <Box flex='1' display={{ base: 'none', lg: 'block' }} />
 
-            <Box
-              w='100%'
-              borderWidth='1px'
-              borderColor='gray.700'
-              borderRadius='md'
-              bg='gray.800'
-              p={3}
-              maxH='260px'
-              overflowY='auto'>
-              <Heading
-                as='h3'
-                size='xs'
-                textTransform='uppercase'
-                letterSpacing='wider'
-                color='gray.400'
-                mb={2}
-                textAlign='left'>
-                Final Role &amp; Status Reveal
-              </Heading>
+            <Flex
+              flex='none'
+              direction='column'
+              justify={{ base: 'center', lg: 'flex-end' }}
+              pb={{ base: 0, lg: '6vh' }}
+              w={{ base: '100%', lg: 'min(690px, 54vw)' }}
+              pr={{ base: 2, lg: '3vw' }}
+              pl={{ base: 2, lg: 0 }}>
+              <VStack {...kitPanelProps('lg')} spacing={3} align='stretch' p={1}>
+                <Box maxH='min(290px, 36vh)' overflowY='auto'>
+                  <Heading
+                    as='h3'
+                    fontFamily={KIT_DISPLAY_FONT}
+                    fontWeight='normal'
+                    fontSize='13px'
+                    color={kitColours.amber}
+                    mb={2}
+                    textAlign='left'>
+                    Final Role &amp; Status Reveal
+                  </Heading>
 
-              <Table size='sm' variant='simple'>
-                <Thead>
-                  <Tr>
-                    <Th color='gray.400'>Player</Th>
-                    <Th color='gray.400'>Role</Th>
-                    <Th color='gray.400'>Status</Th>
-                  </Tr>
-                </Thead>
-                <Tbody data-testid='game-over-roster-body'>
-                  {(finalRoles ? Object.keys(finalRoles) : players.map(p => p.id)).map(playerId => {
-                    const playerObj = players.find(p => p.id === playerId);
-                    const resolvedName =
-                      controller.playerNames?.[playerId] ??
-                      playerObj?.userName ??
-                      townController.players.find(p => p.id === playerId)?.userName ??
-                      playerId;
-                    const isDead =
-                      deadPlayers.some(dp => dp.id === playerId) ||
-                      (controller.alivePlayerIDs.length > 0 &&
-                        !controller.alivePlayerIDs.includes(playerId));
-                    const revealedRole =
-                      finalRoles?.[playerId] ??
-                      (playerId === townController.ourPlayer.id ? myRole : undefined);
-                    const isCurrentUser = playerId === townController.ourPlayer.id;
-
-                    return (
-                      <Tr key={playerId}>
-                        <Td fontWeight={isCurrentUser ? 'bold' : 'normal'}>
-                          <HStack spacing={2}>
-                            <Text>{resolvedName}</Text>
-                            {isCurrentUser && (
-                              <Badge colorScheme='blue' fontSize='xs'>
-                                YOU
-                              </Badge>
-                            )}
-                          </HStack>
-                        </Td>
-                        <Td>
-                          {revealedRole === 'Impostor' ? (
-                            <Badge colorScheme='red' data-testid={`role-badge-${playerId}`}>
-                              IMPOSTOR
-                            </Badge>
-                          ) : revealedRole === 'Crewmate' ? (
-                            <Badge colorScheme='cyan' data-testid={`role-badge-${playerId}`}>
-                              CREWMATE
-                            </Badge>
-                          ) : (
-                            <Badge colorScheme='gray'>UNKNOWN</Badge>
-                          )}
-                        </Td>
-                        <Td>
-                          {isDead ? (
-                            <Badge colorScheme='gray'>Eliminated</Badge>
-                          ) : (
-                            <Badge colorScheme='green'>Alive</Badge>
-                          )}
-                        </Td>
+                  <Table
+                    size='sm'
+                    variant='simple'
+                    sx={{ 'th, td': { borderColor: kitColours.glass, px: 2 } }}>
+                    <Thead>
+                      <Tr>
+                        <Th color={kitColours.seafoam}>Player</Th>
+                        <Th color={kitColours.seafoam}>Role</Th>
+                        <Th color={kitColours.seafoam}>Status</Th>
                       </Tr>
-                    );
-                  })}
-                </Tbody>
-              </Table>
-            </Box>
-          </VStack>
-        </ModalBody>
+                    </Thead>
+                    <Tbody data-testid='game-over-roster-body'>
+                      {(finalRoles ? Object.keys(finalRoles) : players.map(p => p.id)).map(
+                        playerId => {
+                          const playerObj = players.find(p => p.id === playerId);
+                          const userName =
+                            controller.playerNames?.[playerId] ??
+                            playerObj?.userName ??
+                            townController.players.find(p => p.id === playerId)?.userName ??
+                            playerId;
+                          const resolvedName = crewProfiles.displayNameOf(playerId, userName);
+                          const isDead =
+                            deadPlayers.some(dp => dp.id === playerId) ||
+                            (controller.alivePlayerIDs.length > 0 &&
+                              !controller.alivePlayerIDs.includes(playerId));
+                          const revealedRole =
+                            finalRoles?.[playerId] ??
+                            (playerId === townController.ourPlayer.id ? myRole : undefined);
+                          const isCurrentUser = playerId === townController.ourPlayer.id;
 
-        <ModalFooter justifyContent='center' pt={2}>
-          <VStack spacing={2}>
-            <Text fontSize='sm' color='gray.400' fontStyle='italic'>
-              Auto-returning to Covey Town in {countdown}s
-            </Text>
-            <HStack spacing={4}>
-              <Button
-                colorScheme='blue'
-                size='md'
-                onClick={handleReturnToLobby}
-                data-testid='game-over-return-lobby-btn'>
-                Return to Lobby
-              </Button>
-              <Button
-                colorScheme='gray'
-                variant='outline'
-                size='md'
-                onClick={handleExitToTown}
-                data-testid='game-over-exit-town-btn'>
-                Exit to Town ({countdown}s)
-              </Button>
-            </HStack>
-          </VStack>
-        </ModalFooter>
+                          return (
+                            <Tr key={playerId}>
+                              <Td fontWeight={isCurrentUser ? 'bold' : 'normal'}>
+                                <HStack spacing={2}>
+                                  <Text>{resolvedName}</Text>
+                                  {isCurrentUser && <Badge {...kitChipProps('amber')}>YOU</Badge>}
+                                </HStack>
+                              </Td>
+                              <Td>
+                                {revealedRole === 'Impostor' ? (
+                                  <Badge
+                                    {...kitChipProps('coral')}
+                                    data-testid={`role-badge-${playerId}`}>
+                                    IMPOSTOR
+                                  </Badge>
+                                ) : revealedRole === 'Crewmate' ? (
+                                  <Badge
+                                    {...kitChipProps('seafoam')}
+                                    data-testid={`role-badge-${playerId}`}>
+                                    CREWMATE
+                                  </Badge>
+                                ) : (
+                                  <Badge {...kitChipProps('muted')}>UNKNOWN</Badge>
+                                )}
+                              </Td>
+                              <Td>
+                                {isDead ? (
+                                  <Badge {...kitChipProps('muted')}>Eliminated</Badge>
+                                ) : (
+                                  <Badge {...kitChipProps('seafoam')}>Alive</Badge>
+                                )}
+                              </Td>
+                            </Tr>
+                          );
+                        },
+                      )}
+                    </Tbody>
+                  </Table>
+                </Box>
+
+                <VStack spacing={2}>
+                  <Text fontSize='sm' color={kitColours.muted}>
+                    Auto-returning to Covey Town in {countdown}s
+                  </Text>
+                  <HStack spacing={3}>
+                    <Button
+                      {...kitButtonProps('amber', 46)}
+                      onClick={handleReturnToLobby}
+                      data-testid='game-over-return-lobby-btn'>
+                      Return to Lobby
+                    </Button>
+                    <Button
+                      {...kitButtonProps('quiet', 46)}
+                      onClick={handleExitToTown}
+                      data-testid='game-over-exit-town-btn'>
+                      Exit to Town ({countdown}s)
+                    </Button>
+                  </HStack>
+                </VStack>
+              </VStack>
+            </Flex>
+          </Flex>
+        </ModalBody>
       </ModalContent>
     </Modal>
   );

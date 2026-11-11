@@ -290,8 +290,9 @@ export default class TownGameScene extends Phaser.Scene {
 
       // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
       // A player who went into the Graveyard Shift arcade (its lobby or a match) is not in the
-      // town any more: hide their sprite and name here. They do not move in the town meanwhile,
-      // so when they leave the game they show up again exactly where they went in.
+      // town any more: hide their sprite and name here. Meanwhile their positions are ship
+      // positions; when they leave the game their browser sends their town position again (see
+      // resume), so they show up again where they went in.
       const inShip = new Set(
         this.coveyTownController.gameAreas
           .filter(area => isImpostorArea(area.toInteractableAreaModel()))
@@ -623,6 +624,14 @@ export default class TownGameScene extends Phaser.Scene {
         this.input.keyboard.addCapture(this._previouslyCapturedKeys);
       }
       this._previouslyCapturedKeys = [];
+    }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Back from the ship, where our position was a ship position: send the town one again, so the
+    // server and everyone in the town see us where we went in.
+    const shown = this.coveyTownController.ourPlayer?.location;
+    const last = this._lastLocation;
+    if (last && shown && (shown.x !== last.x || shown.y !== last.y)) {
+      this.coveyTownController.emitMovement({ ...last, moving: false });
     }
   }
 }

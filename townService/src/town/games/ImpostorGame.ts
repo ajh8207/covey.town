@@ -13,6 +13,7 @@ import {
   GameMove,
   ImpostorGameState,
   ImpostorMove,
+  ImpostorPlayerProfile,
   ImpostorPrivateState,
   ImpostorRole,
   ImpostorTask,
@@ -29,6 +30,9 @@ import KillValidator, {
   REPORT_DISTANCE_PX,
 } from '../impostor/kills/KillValidator';
 import MeetingManager from '../impostor/MeetingManager';
+import { TASK_EFFECT_NOT_SHOWN_MESSAGE, checkedTaskEffect } from '../impostor/VisualTasks';
+import GhostShields from '../impostor/kills/GhostShield';
+import { PROFILE_ONLY_IN_LOBBY_MESSAGE, checkedProfile } from '../impostor/PlayerProfile';
 import { assignRoles, RoleAssignment } from '../impostor/RoleAssigner';
 import SessionHost from '../impostor/SessionHost';
 import {
@@ -139,6 +143,7 @@ const noopHost: SessionHost = {
   resyncPositions() {},
   forceMove() {},
   sendPrivateState() {},
+  sendTaskEffect() {},
   estimatedLocationOf() {
     return undefined;
   },
@@ -146,6 +151,7 @@ const noopHost: SessionHost = {
     return false;
   },
   setPlayersInMatch() {},
+  setPlayersAboard() {},
   setMeetingActive() {},
 };
 
@@ -178,6 +184,19 @@ export default class ImpostorGame
   private readonly _killCooldowns = new Map<PlayerID, number>();
 
   private readonly _emergencyMeetingsRemaining = new Map<PlayerID, number>();
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Fake tasks for Impostors to pretend with. A second TaskManager, so they look just like real
+   * ones, but they never count towards the crew's task bar and cannot be completed.
+   */
+  private _fakeTasks = new TaskManager();
+
+  /** This match's ghost shields: who has used theirs, and who is shielded until when. */
+  private _shields = new GhostShields();
+
+  /** For each Impostor, their last kill a shield stopped: when, and who it was aimed at. */
+  private readonly _shieldBlocks = new Map<PlayerID, { atMs: number; victimID: PlayerID }>();
 
   private _roleAssignment?: RoleAssignment;
 
@@ -302,7 +321,41 @@ export default class ImpostorGame
    * @returns Readonly array of assigned ImpostorTasks
    */
   public tasksForPlayer(playerID: PlayerID): ReadonlyArray<ImpostorTask> {
+    if (this._assignedRoles?.[playerID] === 'Impostor') {
+      return this._fakeTasks.getPlayerTasks(playerID);
+    }
     return this._taskManager.getPlayerTasks(playerID) ?? [];
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Sets how a player appears to everyone: a display name and a suit colour. Only allowed in
+   * the lobby, so nobody can change their look in the middle of a match. The whole profile is
+   * replaced, and an empty one clears it. What is stored is public game state.
+   *
+   * @param player The player setting their own profile (must be in the game)
+   * @param profile What the player's browser sent; every part of it is checked
+   * @throws InvalidParametersError if the player is not in the game, the match has started, or
+   * the name or colour is not allowed (see checkedProfile)
+   */
+  public setProfile(player: Player, profile: ImpostorPlayerProfile): void {
+    if (!this._players.some(p => p.id === player.id)) {
+      throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
+    }
+    if (this.state.status === 'IN_PROGRESS' || this.state.status === 'OVER') {
+      throw new InvalidParametersError(PROFILE_ONLY_IN_LOBBY_MESSAGE);
+    }
+    const namesInUse = this._players
+      .filter(p => p.id !== player.id)
+      .flatMap(p => [p.userName, this.state.profiles?.[p.id]?.displayName ?? '']);
+    const checked = checkedProfile(profile, namesInUse);
+    const profiles: Record<PlayerID, ImpostorPlayerProfile> = { ...this.state.profiles };
+    if (Object.keys(checked).length === 0) {
+      delete profiles[player.id];
+    } else {
+      profiles[player.id] = checked;
+    }
+    this.state = { ...this.state, profiles };
   }
 
   /**
@@ -381,6 +434,35 @@ export default class ImpostorGame
     };
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Adds a player, then tells the Town that everyone in the game is aboard the ship, so their
+   * ship positions never put them in a town area.
+   *
+   * @param player The player joining
+   */
+  public override join(player: Player): void {
+    super.join(player);
+    this._syncAboard();
+  }
+
+  /**
+   * Removes a player, then tells the Town who is still aboard the ship.
+   *
+   * @param player The player leaving
+   */
+  public override leave(player: Player): void {
+    super.leave(player);
+    this._syncAboard();
+  }
+
+  /** Tells the Town who is aboard the ship: everyone in the game, until it is over. */
+  private _syncAboard(): void {
+    this._host.setPlayersAboard(
+      this.state.status === 'OVER' ? [] : this._players.map(eachPlayer => eachPlayer.id),
+    );
+  }
+
   /**
    * Joins a player to the lobby.
    *
@@ -422,6 +504,14 @@ export default class ImpostorGame
   protected _leave(player: Player): void {
     if (!this._players.some(p => p.id === player.id)) {
       throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
+    }
+    // A player who leaves the lobby takes their profile with them. One who leaves during a match
+    // keeps it, so the final roster still shows the name the others knew them by.
+    const inLobby = this.state.status !== 'IN_PROGRESS' && this.state.status !== 'OVER';
+    if (inLobby && this.state.profiles?.[player.id]) {
+      const profiles: Record<PlayerID, ImpostorPlayerProfile> = { ...this.state.profiles };
+      delete profiles[player.id];
+      this.state = { ...this.state, profiles };
     }
 
     const remainingCount = this._players.length - 1;
@@ -528,6 +618,14 @@ export default class ImpostorGame
     this._ghostIDs.clear();
     this._killCooldowns.clear();
     this._emergencyMeetingsRemaining.clear();
+    this._shields = new GhostShields();
+    this._shieldBlocks.clear();
+    this._fakeTasks.reset();
+    for (const p of this._players) {
+      if (finalRoles[p.id] === 'Impostor') {
+        this._fakeTasks.assignPlayerTasks(p.id, TASK_POOL, this.settings.tasksPerCrewmate);
+      }
+    }
 
     const nowMs = this._clock.now();
     const initialKillCooldownEndsAt = nowMs + this.settings.killCooldownSec * 1000;
@@ -615,6 +713,7 @@ export default class ImpostorGame
     this._host.setVisibilityPolicy(undefined);
     this._host.setMeetingActive(false);
     this._host.setPlayersInMatch([]);
+    this._host.setPlayersAboard([]);
     this._host.resyncPositions();
 
     const scores: { [playerName: string]: number } = {};
@@ -678,9 +777,34 @@ export default class ImpostorGame
         if (!this._killFlow) {
           this._initKillFlow();
         }
-        this._killFlow?.kill(move.playerID, moveData.victimID);
+        const kill = this._killFlow?.kill(move.playerID, moveData.victimID);
+        if (kill?.shielded) {
+          // Only this Impostor learns a shield was there; the victim and the rest never do.
+          this._shieldBlocks.set(move.playerID, {
+            atMs: this._clock.now(),
+            victimID: moveData.victimID,
+          });
+        }
         this._sendPrivateStateForPlayer(move.playerID);
         this._checkWinConditions();
+        break;
+      }
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      case 'ProtectCrewmate': {
+        const ghostID = move.playerID;
+        this._shields.protect({
+          inPlayPhase: this.inPlayPhase(),
+          ghostID,
+          targetID: moveData.targetID,
+          crewmateGhost:
+            this._assignedRoles?.[ghostID] === 'Crewmate' &&
+            !this.state.alivePlayers.includes(ghostID),
+          livingPlayerIDs: this.livingPlayerIDs(),
+          ghostLocation: this._host.estimatedLocationOf(ghostID),
+          targetLocation: this._host.estimatedLocationOf(moveData.targetID),
+          nowMs: this._clock.now(),
+        });
+        this._sendPrivateStateForPlayer(ghostID);
         break;
       }
       case 'CallMeeting': {
@@ -866,10 +990,52 @@ export default class ImpostorGame
     if (killCooldownEndsAt !== undefined) {
       privateState.killCooldownEndsAt = killCooldownEndsAt;
     }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    if (role === 'Crewmate') {
+      privateState.shieldUsed = this._shields.hasUsed(playerID);
+    }
+    const blocked = role === 'Impostor' ? this._shieldBlocks.get(playerID) : undefined;
+    if (blocked) {
+      privateState.shieldBlockedAt = blocked.atMs;
+      privateState.shieldBlockedVictim = blocked.victimID;
+    }
     if (emergencyMeetingsRemaining !== undefined) {
       privateState.emergencyMeetingsRemaining = emergencyMeetingsRemaining;
     }
     this._host.sendPrivateState(playerID, privateState);
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Shows a player's visual task to the others (a scan, asteroid shots, garbage leaving Storage),
+   * as in the genre. Only during a match, only for a living Crewmate, and only for a visual task
+   * that is one of their own (see VisualTasks): an Impostor cannot fake one.
+   *
+   * @param player the player doing the task
+   * @param kind which visual task, as their browser sent it
+   * @param station the station, as sent
+   * @param ending for a scan, whether it stopped, as sent
+   * @throws InvalidParametersError if the match is not running, the player is not a living
+   * Crewmate in it, or the effect is not allowed
+   */
+  public showTaskEffect(player: Player, kind: unknown, station: unknown, ending?: unknown): void {
+    if (this.state.status !== 'IN_PROGRESS') {
+      throw new InvalidParametersError(GAME_NOT_IN_PROGRESS_MESSAGE);
+    }
+    if (!this._players.some(eachPlayer => eachPlayer.id === player.id)) {
+      throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
+    }
+    const crewmate = this._assignedRoles?.[player.id] === 'Crewmate';
+    if (!crewmate || !this.state.alivePlayers.includes(player.id)) {
+      throw new InvalidParametersError(TASK_EFFECT_NOT_SHOWN_MESSAGE);
+    }
+    const effect = checkedTaskEffect(
+      kind,
+      station,
+      ending,
+      this._taskManager.getPlayerTasks(player.id),
+    );
+    this._host.sendTaskEffect({ playerID: player.id, ...effect });
   }
 
   private _initKillFlow(): void {
@@ -881,6 +1047,9 @@ export default class ImpostorGame
       this._clock,
       this.settings.killCooldownSec,
       new KillValidator([noImpostorVictims]),
+      undefined,
+      // Read through the session each time: a new match gets new shields.
+      { breakIfShielded: (victimID, nowMs) => this._shields.breakIfShielded(victimID, nowMs) },
     );
   }
 

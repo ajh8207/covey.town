@@ -1,3 +1,30 @@
+/* AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. */
+@font-face {
+  font-family: 'Bungee';
+  src: url('/assets/fonts/Bungee.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Space Grotesk';
+  font-weight: 500;
+  src: url('/assets/fonts/SpaceGrotesk-500.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Space Grotesk';
+  font-weight: 700;
+  src: url('/assets/fonts/SpaceGrotesk-700.ttf') format('truetype');
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'VT323';
+  src: url('/assets/fonts/VT323.ttf') format('truetype');
+  font-display: swap;
+}
+
 .App {
   text-align: center;
 }
@@ -46,6 +73,12 @@
 
 /* AI assistance: written with Claude Code, prompted by Kush. Full screen (F): only the game. */
 #app-container.game-fullscreen #social-container {
+  display: none;
+}
+
+/* AI assistance: written with Claude Code, prompted by Kush. Aboard the ship the town's player
+   list is hidden and the game fills the window (Kush, Nov 10). */
+#app-container.in-ship #social-container {
   display: none;
 }
 

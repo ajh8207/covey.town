@@ -132,7 +132,9 @@ describe('RoleRevealModal', () => {
     const title = screen.getByTestId('role-reveal-title');
     expect(title).toBeInTheDocument();
     expect(title).toHaveTextContent('CREWMATE');
-    expect(screen.getByText(/There is 1 Impostor/)).toBeInTheDocument();
+    expect(screen.getByTestId('role-reveal-impostor-count')).toHaveTextContent(
+      'There is 1 Impostor among us.',
+    );
     expect(
       screen.getByText(/Complete all assigned tasks or identify and vote out the Impostors/),
     ).toBeInTheDocument();
@@ -158,7 +160,9 @@ describe('RoleRevealModal', () => {
       </ChakraProvider>,
     );
 
-    expect(screen.getByText(/There are 2 Impostors/)).toBeInTheDocument();
+    expect(screen.getByTestId('role-reveal-impostor-count')).toHaveTextContent(
+      'There are 2 Impostors among us.',
+    );
   });
 
   it('renders 2 Impostors notice when host configures 2 impostors with 5 players', () => {
@@ -181,7 +185,9 @@ describe('RoleRevealModal', () => {
       </ChakraProvider>,
     );
 
-    expect(screen.getByText(/There are 2 Impostors/)).toBeInTheDocument();
+    expect(screen.getByTestId('role-reveal-impostor-count')).toHaveTextContent(
+      'There are 2 Impostors among us.',
+    );
   });
 
   it('renders 1 Impostor notice when host configures 1 impostor with 8 players', () => {
@@ -208,7 +214,9 @@ describe('RoleRevealModal', () => {
       </ChakraProvider>,
     );
 
-    expect(screen.getByText(/There is 1 Impostor/)).toBeInTheDocument();
+    expect(screen.getByTestId('role-reveal-impostor-count')).toHaveTextContent(
+      'There is 1 Impostor among us.',
+    );
   });
 
   it('renders solo Impostor reveal card when role is Impostor without teammates', () => {
@@ -239,8 +247,40 @@ describe('RoleRevealModal', () => {
 
     const title = screen.getByTestId('role-reveal-title');
     expect(title).toHaveTextContent('IMPOSTOR');
-    expect(screen.getByText('Fellow Impostor:')).toBeInTheDocument();
-    expect(screen.getByText('Player 2')).toBeInTheDocument();
+    expect(screen.getByText('Your fellow Impostor stands beside you.')).toBeInTheDocument();
+    expect(screen.getByTestId('role-reveal-lineup')).toHaveTextContent('Player 2');
+  });
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  it('stands the whole crew on a Crewmate poster, each with their name', () => {
+    controller.mockMyRole = 'Crewmate';
+
+    render(
+      <ChakraProvider>
+        <RoleRevealModal controller={controller} />
+      </ChakraProvider>,
+    );
+
+    const lineup = screen.getByTestId('role-reveal-lineup');
+    ['Player 1', 'Player 2', 'Player 3', 'Player 4'].forEach(name =>
+      expect(lineup).toHaveTextContent(name),
+    );
+  });
+
+  it('shows an Impostor only the Impostors on the poster', () => {
+    controller.mockMyRole = 'Impostor';
+    controller.mockTeammates = [player2];
+
+    render(
+      <ChakraProvider>
+        <RoleRevealModal controller={controller} />
+      </ChakraProvider>,
+    );
+
+    const lineup = screen.getByTestId('role-reveal-lineup');
+    expect(lineup).toHaveTextContent('Player 2');
+    expect(lineup).not.toHaveTextContent('Player 3');
+    expect(lineup).not.toHaveTextContent('Player 4');
   });
 
   it('does not render skip button or countdown text, ensuring constant time reveal', () => {

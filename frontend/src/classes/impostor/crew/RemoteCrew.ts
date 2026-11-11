@@ -1,0 +1,152 @@
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+// Draws the other crewmates in the ship: one crew figure each, gliding to the positions the server
+// sends, with their name floating above, as in Among Us. Which crewmates to draw, and how they
+// move, are the pure rules in ShipMotion.ts.
+import Phaser from 'phaser';
+import { PlayerID, PlayerLocation } from '../../../types/CoveyTownSocket';
+import { KIT_BODY_FONT } from '../hud/KitStyle';
+import CrewFigure from './CrewFigure';
+import { CrewTuning } from './CrewLook';
+import { followTarget } from './ShipMotion';
+
+/** How see-through a ghost is drawn, for a ghost who sees them. */
+export const REMOTE_GHOST_ALPHA = 0.5;
+
+/** One other crewmate, as this frame should show them. */
+export interface RemoteCrewmate {
+  id: PlayerID;
+  /** The newest position the server sent (the body's centre) */
+  location: PlayerLocation;
+  /** The suit colour */
+  colour: number;
+  /** The name to float above them */
+  name: string;
+  /** The name's colour, as CSS (see nameTagColour) */
+  nameColour: string;
+  /** Whether to draw them see-through, as a ghost */
+  ghost: boolean;
+}
+
+/** A crewmate on screen. */
+interface Drawn {
+  figure: CrewFigure;
+  tag: Phaser.GameObjects.Text;
+  x: number;
+  y: number;
+  colour: number;
+  name: string;
+  nameColour: string;
+}
+
+/**
+ * Adds a floating name tag, in the look of this player's own one.
+ *
+ * @param scene the scene to draw in
+ * @param resolution the text resolution, so it stays sharp at the ship's zoom
+ * @returns the tag, anchored at its bottom centre
+ */
+export function addNameTag(scene: Phaser.Scene, resolution: number): Phaser.GameObjects.Text {
+  return scene.add
+    .text(0, 0, '', {
+      fontFamily: KIT_BODY_FONT,
+      fontSize: '34px',
+      fontStyle: 'bold',
+      stroke: '#1b1730',
+      strokeThickness: 9,
+      resolution,
+    })
+    .setOrigin(0.5, 1)
+    .setDepth(20);
+}
+
+/** The other crewmates in the ship. */
+export default class RemoteCrew {
+  private readonly _scene: Phaser.Scene;
+
+  private readonly _textResolution: number;
+
+  private readonly _feetBelowBody: number;
+
+  private readonly _drawn = new Map<PlayerID, Drawn>();
+
+  /**
+   * @param scene the ship scene
+   * @param textResolution the text resolution for the name tags
+   * @param feetBelowBody how far below a position (the body's centre) the feet are, in map pixels
+   */
+  constructor(scene: Phaser.Scene, textResolution: number, feetBelowBody: number) {
+    this._scene = scene;
+    this._textResolution = textResolution;
+    this._feetBelowBody = feetBelowBody;
+  }
+
+  /**
+   * Draws this frame: adds crewmates who came aboard, removes those who left (or who must not be
+   * seen any more), and moves and poses the rest.
+   *
+   * @param crew the crewmates to show now
+   * @param dtMs milliseconds since the last frame
+   * @param tuning the live tuning (figure size and walk speed)
+   */
+  public update(crew: ReadonlyArray<RemoteCrewmate>, dtMs: number, tuning: CrewTuning): void {
+    const shown = new Set(crew.map(each => each.id));
+    this._drawn.forEach((drawn, id) => {
+      if (!shown.has(id)) {
+        this._remove(id, drawn);
+      }
+    });
+    crew.forEach(each => this._draw(each, dtMs, tuning));
+  }
+
+  /** Removes every crewmate from the scene. */
+  public destroy(): void {
+    this._drawn.forEach((drawn, id) => this._remove(id, drawn));
+  }
+
+  private _draw(crewmate: RemoteCrewmate, dtMs: number, tuning: CrewTuning): void {
+    const known = this._drawn.get(crewmate.id);
+    const pose = followTarget(known, crewmate.location, dtMs);
+    const drawn = known ?? this._add(crewmate);
+    drawn.x = pose.x;
+    drawn.y = pose.y;
+    if (crewmate.colour !== drawn.colour) {
+      drawn.colour = crewmate.colour;
+      drawn.figure.setColour(crewmate.colour);
+    }
+    const feetY = pose.y + this._feetBelowBody;
+    drawn.figure.setGhost(crewmate.ghost);
+    drawn.figure.update(pose.x, feetY, dtMs, pose.intentX, pose.walking, tuning);
+    drawn.figure.setAlpha(crewmate.ghost ? REMOTE_GHOST_ALPHA : 1);
+    if (crewmate.name !== drawn.name) {
+      drawn.name = crewmate.name;
+      drawn.tag.setText(crewmate.name);
+    }
+    if (crewmate.nameColour !== drawn.nameColour) {
+      drawn.nameColour = crewmate.nameColour;
+      drawn.tag.setColor(crewmate.nameColour);
+    }
+    drawn.tag
+      .setAlpha(crewmate.ghost ? 0.6 : 1)
+      .setPosition(pose.x, feetY - tuning.figureHeightMapPx - 10);
+  }
+
+  private _add(crewmate: RemoteCrewmate): Drawn {
+    const drawn: Drawn = {
+      figure: new CrewFigure(this._scene, crewmate.colour),
+      tag: addNameTag(this._scene, this._textResolution),
+      x: crewmate.location.x,
+      y: crewmate.location.y,
+      colour: crewmate.colour,
+      name: '',
+      nameColour: '',
+    };
+    this._drawn.set(crewmate.id, drawn);
+    return drawn;
+  }
+
+  private _remove(id: PlayerID, drawn: Drawn): void {
+    drawn.figure.destroy();
+    drawn.tag.destroy();
+    this._drawn.delete(id);
+  }
+}
