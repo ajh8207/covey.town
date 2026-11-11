@@ -184,6 +184,7 @@ export default class ImpostorGame
   private _assignedRoles?: Record<PlayerID, ImpostorRole>;
 
   private _taskManager = new TaskManager();
+
   /**
    * Creates a new ImpostorGame instance in WAITING_FOR_PLAYERS status.
    *
@@ -541,7 +542,13 @@ export default class ImpostorGame
 
     this._initKillFlow();
     this._initMeetingManager();
+    this._taskManager.reset();
 
+    for (const p of this._players) {
+      if (finalRoles[p.id] === 'Crewmate') {
+        this._taskManager.assignPlayerTasks(p.id, TASK_POOL, this.settings.tasksPerCrewmate);
+      }
+    }
     this.state = {
       ...this.state,
       status: 'IN_PROGRESS',

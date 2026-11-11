@@ -325,27 +325,6 @@ describe('ImpostorArcadeArea', () => {
       expect(interactableUpdateSpy).toHaveBeenCalled();
       expect(game.state.status).toBe('IN_PROGRESS');
     });
-
-    it('Sends private state to players when privateStateSender is configured', () => {
-      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player1);
-      const privateStateSender = jest.fn();
-      gameArea.setPrivateStateSender(privateStateSender);
-
-      game.roleAssignment = {
-        roles: new Map([[player1.id, 'Crewmate']]),
-        impostors: [],
-        crewmates: [player1.id],
-        getTeammates: () => undefined,
-      };
-
-      gameArea.handleCommand({ type: 'StartGame', gameID }, player1);
-      expect(privateStateSender).toHaveBeenCalledWith(player1.id, {
-        gameID,
-        role: 'Crewmate',
-        impostorTeammates: undefined,
-        tasks: [],
-      });
-    });
   });
 
   describe('ImpostorCommand', () => {

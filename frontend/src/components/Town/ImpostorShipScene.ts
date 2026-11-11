@@ -832,13 +832,14 @@ export default class ImpostorShipScene extends Phaser.Scene {
     // ready (see _isReady for the two pairs of tasks).
     const usable = usableStations(
       this._sessionController?.myRole,
-      this._tasks
-        .filter(task => this._mayUseStation(task.objectName) || sabotageFixes.has(task.objectName))
-        .map(task => ({
-          name: task.objectName,
-          completed: task.isCompleted,
-          ready: this._isReady(task) && this._isNextWiringStation(task),
-        })),
+      this._tasks.map(task => ({
+        name: task.objectName,
+        completed: task.isCompleted,
+        ready:
+          this._mayUseStation(task.objectName) &&
+          this._isReady(task) &&
+          this._isNextWiringStation(task),
+      })),
     );
     this._stationInReach = stationInReach(
       this._player,
@@ -1468,6 +1469,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const session = this._sessionController;
     const isInMatch = session?.status === 'IN_PROGRESS' && session.isPlayer;
 
+    if (!isInMatch || !session) {
+      return;
+    }
+
     this._tasks.forEach(task => {
       const station = task.objectName;
       if (
@@ -1479,9 +1484,6 @@ export default class ImpostorShipScene extends Phaser.Scene {
         return;
       }
       this._reportedTasks.add(station);
-      if (!isInMatch) {
-        return;
-      }
       session.completeTask(station).catch(err => {
         this._reportedTasks.delete(station);
         console.error('Error completing task:', err);
@@ -1611,7 +1613,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const width = 420;
     const tasks = session.myRole === 'Crewmate' ? session.tasks : [];
     const rows = Math.ceil(tasks.length / 2);
-    const height = Math.max(150, 110 + rows * 28);
+    const height = session.myRole === 'Crewmate' ? Math.max(150, 110 + rows * 28) : 95;
     const completed = session.tasksCompleted;
     const total = session.totalTasks;
     const percentage = total > 0 ? Math.min(1, completed / total) : 0;

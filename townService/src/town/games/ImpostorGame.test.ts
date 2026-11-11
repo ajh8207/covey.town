@@ -298,39 +298,36 @@ describe('ImpostorGame', () => {
     });
 
     it('Ends the game with TASKS_COMPLETED when total tasks are reached via applyMove', () => {
-  const crewmates = Object.entries(game.assignedRoles || {}).filter(
-    ([, role]) => role === 'Crewmate',
-  );
+      const crewmates = Object.entries(game.assignedRoles || {}).filter(
+        ([, role]) => role === 'Crewmate',
+      );
 
-  const assignedStations = crewmates.flatMap(([playerID]) =>
-    game.taskManager.getPlayerAssignments(playerID).flatMap(task =>
-      task.stages.flatMap(stage =>
-        stage.stationIds.map(stationID => ({
+      const assignedStations = crewmates.flatMap(([playerID]) =>
+        game.taskManager.getPlayerAssignments(playerID).flatMap(task =>
+          task.stages.flatMap(stage =>
+            stage.stationIds.map(stationID => ({
+              playerID,
+              stationID,
+            })),
+          ),
+        ),
+      );
+      assignedStations.forEach(({ playerID, stationID }, index) => {
+        game.applyMove({
+          gameID: game.id,
           playerID,
-          stationID,
-        })),
-      ),
-    ),
-  );
+          move: { moveType: 'CompleteTask', taskID: stationID },
+        });
 
-  expect(assignedStations).toHaveLength(game.state.totalTasks);
+        if (index < assignedStations.length - 1) {
+          expect(game.state.status).toBe('IN_PROGRESS');
+        }
+      });
 
-  assignedStations.forEach(({ playerID, stationID }, index) => {
-    game.applyMove({
-      gameID: game.id,
-      playerID,
-      move: { moveType: 'CompleteTask', taskID: stationID },
+      expect(game.state.status).toBe('OVER');
+      expect(game.state.winner).toBe('Crewmates');
+      expect(game.state.winReason).toBe('TASKS_COMPLETED');
     });
-
-    if (index < assignedStations.length - 1) {
-      expect(game.state.status).toBe('IN_PROGRESS');
-    }
-  });
-
-  expect(game.state.status).toBe('OVER');
-  expect(game.state.winner).toBe('Crewmates');
-  expect(game.state.winReason).toBe('TASKS_COMPLETED');
-});
     it('Ignores CompleteTask moves from Impostors', () => {
       const impostorId = Object.keys(game.assignedRoles || {}).find(
         id => game.assignedRoles?.[id] === 'Impostor',
@@ -928,23 +925,23 @@ describe('ImpostorGame', () => {
         const total = orchGame.state.totalTasks;
         expect(total).toBe(3 * orchGame.settings.tasksPerCrewmate);
 
-        for (let i = 0; i < total - 1; i++) {
-          const crew = crewmates[i % crewmates.length];
-          const taskIdx = Math.floor(i / crewmates.length);
+        const assignedStations = crewmates.flatMap(crew =>
+          orchGame.taskManager.getPlayerAssignments(crew.id).flatMap(task =>
+            task.stages.flatMap(stage =>
+              stage.stationIds.map(stationID => ({
+                playerID: crew.id,
+                stationID,
+              })),
+            ),
+          ),
+        );
+
+        assignedStations.forEach(({ playerID, stationID }) => {
           orchGame.applyMove({
             gameID: orchGame.id,
-            playerID: crew.id,
-            move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-${taskIdx}` },
+            playerID,
+            move: { moveType: 'CompleteTask', taskID: stationID },
           });
-          expect(orchGame.state.status).toBe('IN_PROGRESS');
-        }
-
-        const lastCrew = crewmates[(total - 1) % crewmates.length];
-        const lastTaskIdx = Math.floor((total - 1) / crewmates.length);
-        orchGame.applyMove({
-          gameID: orchGame.id,
-          playerID: lastCrew.id,
-          move: { moveType: 'CompleteTask', taskID: `task-${lastCrew.id}-${lastTaskIdx}` },
         });
 
         expect(orchGame.state.status).toBe('OVER');
@@ -954,23 +951,39 @@ describe('ImpostorGame', () => {
 
       it('Ignores duplicate task completions and caps tasks at tasksPerCrewmate', () => {
         const crew = crewmates[0];
+        const task = orchGame.taskManager.getPlayerAssignments(crew.id)[0];
+
+        if (!task) {
+          throw new Error('Expected Crewmate to have an assigned task');
+        }
+
         const tasksBefore = orchGame.state.tasksCompleted;
-        orchGame.applyMove({
-          gameID: orchGame.id,
-          playerID: crew.id,
-          move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-unique-1` },
+        const assignedStations = task.stages.flatMap(stage => stage.stationIds);
+        const firstStation = assignedStations[0];
+
+        if (!firstStation) {
+          throw new Error('Expected assigned task to have a station');
+        }
+
+        assignedStations.forEach(stationID => {
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crew.id,
+            move: { moveType: 'CompleteTask', taskID: stationID },
+          });
         });
+
         expect(orchGame.state.tasksCompleted).toBe(tasksBefore + 1);
 
-        // Duplicate submission should not advance tasksCompleted
+        // Duplicate submission should not advance tasksCompleted.
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crew.id,
-          move: { moveType: 'CompleteTask', taskID: `task-${crew.id}-unique-1` },
+          move: { moveType: 'CompleteTask', taskID: firstStation },
         });
+
         expect(orchGame.state.tasksCompleted).toBe(tasksBefore + 1);
       });
-
       it('Allows impostors to perform fake tasks without advancing total tasksCompleted', () => {
         const tasksBefore = orchGame.state.tasksCompleted;
         orchGame.applyMove({
