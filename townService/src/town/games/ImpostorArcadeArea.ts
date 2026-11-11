@@ -96,8 +96,8 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       } else if (typeof this._game.setConcluding === 'function') {
         this._game.setConcluding(false);
       }
-      this._emitAreaChanged();
     }
+    this._emitAreaChanged();
   }
 
   public handlePlayerDisconnect(player: Player): void {
@@ -117,6 +117,8 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       this._designatedHostID = undefined;
       if (this._isConcluding) {
         this._endConcludingPhase();
+      } else {
+        this._emitAreaChanged();
       }
     }
   }

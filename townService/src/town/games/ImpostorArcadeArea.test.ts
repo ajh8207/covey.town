@@ -554,9 +554,11 @@ describe('ImpostorArcadeArea', () => {
       gameArea.handleCommand({ type: 'StartGame', gameID: game.id }, player1);
 
       game.endGame('Crewmates');
+      interactableUpdateSpy.mockClear();
       // All 4 players close their tabs
       testPlayers.forEach(p => gameArea.handlePlayerDisconnect(p));
 
+      expect(interactableUpdateSpy).toHaveBeenCalled();
       expect(gameArea.game).toBeUndefined();
 
       // New player joins cleanly without error
