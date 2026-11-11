@@ -886,9 +886,6 @@ export default class Town implements SessionHost {
       eachInteractable.setAreaChangedNotifier(area => this._emitAreaUpdate(area));
       if (eachInteractable instanceof ImpostorArcadeArea) {
         eachInteractable.setSessionHost(this);
-        eachInteractable.setPrivateStateSender((playerID, state) =>
-          this.sendPrivateState(playerID, state),
-        );
       }
     });
     // Clients already connected start with these areas empty, as a new area from the map is

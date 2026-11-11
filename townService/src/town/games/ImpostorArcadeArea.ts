@@ -9,7 +9,6 @@ import Player from '../../lib/Player';
 import {
   GameInstance,
   ImpostorGameState,
-  ImpostorPrivateState,
   InteractableCommand,
   InteractableCommandReturnType,
   InteractableType,
@@ -27,8 +26,6 @@ import SessionHost from '../impostor/SessionHost';
 export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
   private _sessionHost?: SessionHost;
 
-  private _privateStateSender?: (playerID: PlayerID, state: ImpostorPrivateState) => void;
-
   private _designatedHostID?: PlayerID;
 
   private _isConcluding = false;
@@ -44,12 +41,6 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     if (this._game && typeof (this._game as ImpostorGame).setSessionHost === 'function') {
       (this._game as ImpostorGame).setSessionHost(host);
     }
-  }
-
-  public setPrivateStateSender(
-    sender: (playerID: PlayerID, state: ImpostorPrivateState) => void,
-  ): void {
-    this._privateStateSender = sender;
   }
 
   protected getType(): InteractableType {
@@ -232,43 +223,10 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       if (this._game?.id !== command.gameID) {
         throw new InvalidParametersError(GAME_ID_MISSMATCH_MESSAGE);
       }
+
       game.startGame(player);
+
       this._stateUpdated(game.toModel());
-      if (this._privateStateSender && 'roleAssignment' in game) {
-        const impostorGame = game as ImpostorGame;
-        const assignment = impostorGame.roleAssignment;
-        if (assignment) {
-          for (const p of impostorGame.players) {
-            const role = assignment.roles.get(p.id) || 'Crewmate';
-            const teammates = assignment.getTeammates(p.id);
-            const tasks =
-              typeof impostorGame.tasksForPlayer === 'function'
-                ? impostorGame.tasksForPlayer(p.id)
-                : [];
-            const killCooldownEndsAt =
-              typeof impostorGame.killCooldownEndsAtOf === 'function'
-                ? impostorGame.killCooldownEndsAtOf(p.id)
-                : undefined;
-            const emergencyMeetingsRemaining =
-              typeof impostorGame.emergencyMeetingsRemainingOf === 'function'
-                ? impostorGame.emergencyMeetingsRemainingOf(p.id)
-                : undefined;
-            const privateState: ImpostorPrivateState = {
-              gameID: game.id,
-              role,
-              impostorTeammates: teammates,
-              tasks,
-            };
-            if (killCooldownEndsAt !== undefined) {
-              privateState.killCooldownEndsAt = killCooldownEndsAt;
-            }
-            if (emergencyMeetingsRemaining !== undefined) {
-              privateState.emergencyMeetingsRemaining = emergencyMeetingsRemaining;
-            }
-            this._privateStateSender(p.id, privateState);
-          }
-        }
-      }
       return undefined as InteractableCommandReturnType<CommandType>;
     }
     if (command.type === 'ImpostorCommand') {
@@ -287,6 +245,7 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
       this._stateUpdated(game.toModel());
       return undefined as InteractableCommandReturnType<CommandType>;
     }
+
     if (command.type === 'UpdateSettings') {
       const game = this._game;
       if (!game) {

@@ -43,18 +43,81 @@ import SessionVisibilityPolicy, {
 } from '../impostor/visibility/SessionVisibilityPolicy';
 import { VoteOutcome } from '../impostor/VoteTally';
 import Game from './Game';
+import TaskManager, { TaskDefinition } from '../impostor/TaskManager';
 
 export const MIN_IMPOSTOR_PLAYERS = defaultSessionSettings.minPlayers;
 export const MAX_IMPOSTOR_PLAYERS = defaultSessionSettings.maxPlayers;
 export const TASKS_PER_PLAYER = defaultSessionSettings.tasksPerCrewmate;
-
-/** Default pool of tasks assigned to players */
-export const DEFAULT_TASK_POOL: ReadonlyArray<string> = [
-  'Unlock Manifolds',
-  'Wiring: Cafeteria',
-  'Wiring: Electrical',
-  'Wiring: Navigation',
-  'Swipe Card',
+const TASK_POOL: TaskDefinition[] = [
+  {
+    id: 'Wiring',
+    stages: [
+      {
+        // The order here determines the required Wiring sequence.
+        stationIds: [
+          'FixWiring1',
+          'FixWiring2',
+          'FixWiring3',
+          'FixWiring4',
+          'FixWiring5',
+          'FixWiring6',
+        ],
+        requiredCount: 3,
+        ordered: true,
+      },
+    ],
+  },
+  {
+    id: 'Download',
+    stages: [
+      {
+        stationIds: [
+          'DownloadData1',
+          'DownloadData2',
+          'DownloadData4',
+          'DownloadData5',
+          'DownloadData6',
+        ],
+        requiredCount: 1,
+      },
+      { stationIds: ['DownloadData3'], requiredCount: 1 },
+    ],
+  },
+  { id: 'SwipeCard', stages: [{ stationIds: ['SwipeCard'], requiredCount: 1 }] },
+  {
+    id: 'Fuel',
+    stages: [
+      { stationIds: ['Fuel'], requiredCount: 1 },
+      { stationIds: ['FuelEngine', 'FuelLowerEngine'], requiredCount: 2 },
+    ],
+  },
+  { id: 'Reactor', stages: [{ stationIds: ['StartReactor'], requiredCount: 1 }] },
+  { id: 'Shields', stages: [{ stationIds: ['PrimeShields'], requiredCount: 1 }] },
+  { id: 'Asteroids', stages: [{ stationIds: ['ClearAsteroids'], requiredCount: 1 }] },
+  { id: 'ChartCourse', stages: [{ stationIds: ['ChartCourse'], requiredCount: 1 }] },
+  { id: 'Steering', stages: [{ stationIds: ['StabilizeSteering'], requiredCount: 1 }] },
+  { id: 'O2Filter', stages: [{ stationIds: ['CleanO2Filter'], requiredCount: 1 }] },
+  {
+    id: 'Garbage',
+    stages: [
+      { stationIds: ['EmptyChute', 'EmptyGarbage'], requiredCount: 1 },
+      { stationIds: ['Leaves'], requiredCount: 1 },
+    ],
+  },
+  { id: 'Scan', stages: [{ stationIds: ['SubmitScan'], requiredCount: 1 }] },
+  { id: 'Sample', stages: [{ stationIds: ['InspectSample'], requiredCount: 1 }] },
+  {
+    id: 'Distributor',
+    stages: [{ stationIds: ['CalibrateDistributor'], requiredCount: 1 }],
+  },
+  {
+    id: 'DivertPower',
+    stages: [{ stationIds: ['DivertPower'], requiredCount: 1 }],
+  },
+  {
+    id: 'AlignEngines',
+    stages: [{ stationIds: ['AlignUpper', 'AlignLower'], requiredCount: 2 }],
+  },
 ];
 
 /** The 10 cafeteria meeting seat positions from skeld.json */
@@ -116,13 +179,11 @@ export default class ImpostorGame
 
   private readonly _emergencyMeetingsRemaining = new Map<PlayerID, number>();
 
-  private readonly _playerTasks = new Map<PlayerID, ImpostorTask[]>();
-
-  private readonly _completedTasksByPlayer = new Map<PlayerID, Set<string>>();
-
   private _roleAssignment?: RoleAssignment;
 
   private _assignedRoles?: Record<PlayerID, ImpostorRole>;
+
+  private _taskManager = new TaskManager();
 
   /**
    * Creates a new ImpostorGame instance in WAITING_FOR_PLAYERS status.
@@ -189,6 +250,14 @@ export default class ImpostorGame
   }
 
   /**
+   * Gets the TaskManager instance responsible
+   *  for managing player tasks in the game.
+   */
+  public get taskManager(): TaskManager {
+    return this._taskManager;
+  }
+
+  /**
    * Player role assignments indexed by PlayerID, if the match has started.
    */
   public get assignedRoles(): Record<PlayerID, ImpostorRole> | undefined {
@@ -233,7 +302,7 @@ export default class ImpostorGame
    * @returns Readonly array of assigned ImpostorTasks
    */
   public tasksForPlayer(playerID: PlayerID): ReadonlyArray<ImpostorTask> {
-    return this._playerTasks.get(playerID) ?? [];
+    return this._taskManager.getPlayerTasks(playerID) ?? [];
   }
 
   /**
@@ -367,20 +436,19 @@ export default class ImpostorGame
         status: 'WAITING_FOR_PLAYERS',
       };
     }
+    this._taskManager.removePlayer(player.id);
 
     if (this.state.status === 'IN_PROGRESS') {
       const alivePlayers = this.state.alivePlayers.filter(id => id !== player.id);
       const deadPlayers = this.state.deadPlayers.filter(id => id !== player.id);
-      const leavingPlayerRole = this._assignedRoles?.[player.id];
-      let newTotalTasks = this.state.totalTasks;
-      if (leavingPlayerRole === 'Crewmate') {
-        newTotalTasks = Math.max(0, this.state.totalTasks - this.settings.tasksPerCrewmate);
-      }
+      const taskProgress = this._taskManager.getOverallProgress();
+
       this.state = {
         ...this.state,
         alivePlayers,
         deadPlayers,
-        totalTasks: newTotalTasks,
+        tasksCompleted: taskProgress.completed,
+        totalTasks: taskProgress.total,
       };
 
       if (this._assignedRoles) {
@@ -391,7 +459,7 @@ export default class ImpostorGame
           this.endGame('Crewmates', 'OPPONENT_DISCONNECTED');
         } else if (aliveCrewmates.length === 0) {
           this.endGame('Impostors', 'CREWMATES_ELIMINATED');
-        } else if (newTotalTasks > 0 && this.state.tasksCompleted >= newTotalTasks) {
+        } else if (taskProgress.total > 0 && this.state.tasksCompleted >= taskProgress.total) {
           this.endGame('Crewmates', 'TASKS_COMPLETED');
         } else if (alivePlayers.length < 2) {
           this.endGame();
@@ -447,15 +515,19 @@ export default class ImpostorGame
     }
     this._assignedRoles = finalRoles;
 
-    const crewmateCount = Array.from(assignment.roles.values()).filter(
-      r => r === 'Crewmate',
-    ).length;
+    this._taskManager.reset();
+
+    for (const p of this._players) {
+      if (finalRoles[p.id] === 'Crewmate') {
+        this._taskManager.assignPlayerTasks(p.id, TASK_POOL, this.settings.tasksPerCrewmate);
+      }
+    }
+
+    const taskProgress = this._taskManager.getOverallProgress();
 
     this._ghostIDs.clear();
     this._killCooldowns.clear();
     this._emergencyMeetingsRemaining.clear();
-    this._playerTasks.clear();
-    this._completedTasksByPlayer.clear();
 
     const nowMs = this._clock.now();
     const initialKillCooldownEndsAt = nowMs + this.settings.killCooldownSec * 1000;
@@ -466,29 +538,25 @@ export default class ImpostorGame
       if (role === 'Impostor') {
         this._killCooldowns.set(p.id, initialKillCooldownEndsAt);
       }
-      const tasks: ImpostorTask[] = [];
-      for (let i = 0; i < this.settings.tasksPerCrewmate; i++) {
-        const taskName = DEFAULT_TASK_POOL[i % DEFAULT_TASK_POOL.length];
-        tasks.push({
-          taskID: `${role === 'Impostor' ? 'fake-task' : 'task'}-${p.id}-${i + 1}`,
-          name: taskName,
-          completed: false,
-        });
-      }
-      this._playerTasks.set(p.id, tasks);
     }
 
     this._initKillFlow();
     this._initMeetingManager();
+    this._taskManager.reset();
 
+    for (const p of this._players) {
+      if (finalRoles[p.id] === 'Crewmate') {
+        this._taskManager.assignPlayerTasks(p.id, TASK_POOL, this.settings.tasksPerCrewmate);
+      }
+    }
     this.state = {
       ...this.state,
       status: 'IN_PROGRESS',
       alivePlayers: this._players.map(p => p.id),
       deadPlayers: [],
       bodies: [],
-      tasksCompleted: 0,
-      totalTasks: crewmateCount * this.settings.tasksPerCrewmate,
+      tasksCompleted: taskProgress.completed,
+      totalTasks: taskProgress.total,
       isMeetingActive: false,
       meetingPhase: undefined,
       meetingCaller: undefined,
@@ -585,39 +653,25 @@ export default class ImpostorGame
     const moveData = move.move;
     switch (moveData.moveType) {
       case 'CompleteTask': {
-        const playerRole = this._assignedRoles?.[move.playerID];
-        const tasks = this._playerTasks.get(move.playerID);
-        if (tasks) {
-          const task = tasks.find(t => t.taskID === moveData.taskID);
-          if (task) {
-            task.completed = true;
-          }
-        }
-        let playerCompleted = this._completedTasksByPlayer.get(move.playerID);
-        if (!playerCompleted) {
-          playerCompleted = new Set<string>();
-          this._completedTasksByPlayer.set(move.playerID, playerCompleted);
+        if (this._assignedRoles?.[move.playerID] !== 'Crewmate') {
+          break;
         }
 
-        const alreadyCompleted = playerCompleted.has(moveData.taskID);
-        const quotaReached = playerCompleted.size >= this.settings.tasksPerCrewmate;
+        this._taskManager.markStationComplete(move.playerID, moveData.taskID);
 
-        if (!alreadyCompleted && !quotaReached) {
-          playerCompleted.add(moveData.taskID);
-          if (playerRole === 'Crewmate' || !this._assignedRoles) {
-            const newTasksCompleted = this.state.tasksCompleted + 1;
-            this.state = {
-              ...this.state,
-              tasksCompleted: newTasksCompleted,
-            };
-            this._sendPrivateStateForPlayer(move.playerID);
-            if (this.state.totalTasks > 0 && newTasksCompleted >= this.state.totalTasks) {
-              this.endGame('Crewmates', 'TASKS_COMPLETED');
-            }
-            break;
-          }
-        }
+        const progress = this._taskManager.getOverallProgress();
+
+        this.state = {
+          ...this.state,
+          tasksCompleted: progress.completed,
+          totalTasks: progress.total,
+        };
+
         this._sendPrivateStateForPlayer(move.playerID);
+
+        if (progress.total > 0 && progress.completed >= progress.total) {
+          this.endGame('Crewmates', 'TASKS_COMPLETED');
+        }
         break;
       }
       case 'KillPlayer': {
@@ -799,7 +853,7 @@ export default class ImpostorGame
     const role = this._assignedRoles?.[playerID] ?? 'Crewmate';
     const teammates =
       role === 'Impostor' ? this._roleAssignment?.getTeammates(playerID) : undefined;
-    const tasks = this._playerTasks.get(playerID) ?? [];
+    const tasks = this.tasksForPlayer(playerID);
     const killCooldownEndsAt = role === 'Impostor' ? this._killCooldowns.get(playerID) : undefined;
     const emergencyMeetingsRemaining = this._emergencyMeetingsRemaining.get(playerID);
 
