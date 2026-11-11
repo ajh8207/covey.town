@@ -85,9 +85,7 @@ class TestingImpostorGame extends Game<ImpostorGameState, ImpostorMove> {
     };
   }
 
-  protected _join(player: Player): void {
-    this._players.push(player);
-  }
+  protected _join(_player: Player): void {}
 
   public setHost(playerID: PlayerID): void {
     const idx = this._players.findIndex(p => p.id === playerID);
@@ -540,6 +538,126 @@ describe('ImpostorArcadeArea', () => {
       expect(area).toBeInstanceOf(ImpostorArcadeArea);
       expect(area.id).toBe('Graveyard Shift');
       expect(area.toModel().type).toBe('ImpostorArcade');
+    });
+  });
+
+  describe('Game Cleanup on Player Disconnect and Leave', () => {
+    let testPlayers: Player[];
+
+    beforeEach(() => {
+      testPlayers = [player1, player2, createPlayerForTesting(), createPlayerForTesting()];
+    });
+
+    it('Cleans up finished game when all players disconnect so new players can join', () => {
+      testPlayers.forEach(p => gameArea.handleCommand({ type: 'JoinGame' }, p));
+      expect(gameArea.game).toBeDefined();
+      gameArea.handleCommand({ type: 'StartGame', gameID: game.id }, player1);
+
+      game.endGame('Crewmates');
+      // All 4 players close their tabs
+      testPlayers.forEach(p => gameArea.handlePlayerDisconnect(p));
+
+      expect(gameArea.game).toBeUndefined();
+
+      // New player joins cleanly without error
+      const newPlayer = createPlayerForTesting();
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, newPlayer);
+      expect(gameID).toBeDefined();
+      expect(gameArea.game?.players).toHaveLength(1);
+      expect(gameArea.game?.players[0].id).toBe(newPlayer.id);
+    });
+
+    it('Cleans up game when all players disconnect mid-match', () => {
+      testPlayers.forEach(p => gameArea.handleCommand({ type: 'JoinGame' }, p));
+      gameArea.handleCommand({ type: 'StartGame', gameID: game.id }, player1);
+
+      testPlayers.forEach(p => gameArea.handlePlayerDisconnect(p));
+      expect(gameArea.game).toBeUndefined();
+
+      const newPlayer = createPlayerForTesting();
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, newPlayer);
+      expect(gameID).toBeDefined();
+      expect(gameArea.game?.players).toHaveLength(1);
+    });
+
+    it('Cleans up game when all players exit via LeaveGame and permits new join', () => {
+      testPlayers.forEach(p => gameArea.handleCommand({ type: 'JoinGame' }, p));
+
+      testPlayers.forEach(p => gameArea.handleCommand({ type: 'LeaveGame', gameID: game.id }, p));
+
+      const newPlayer = createPlayerForTesting();
+      const freshGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(freshGame);
+
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, newPlayer);
+      expect(gameID).toBe(freshGame.id);
+      expect(gameArea.game?.players).toHaveLength(1);
+    });
+
+    it('Permits new player to join after 1 player returned to lobby and then left', () => {
+      testPlayers.forEach(p => gameArea.handleCommand({ type: 'JoinGame' }, p));
+      gameArea.handleCommand({ type: 'StartGame', gameID: game.id }, player1);
+      game.endGame('Crewmates');
+
+      // player1 returns to lobby
+      const lobbyGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(lobbyGame);
+      gameArea.handleCommand({ type: 'JoinGame' }, player1);
+
+      // Other 3 disconnect
+      testPlayers.slice(1).forEach(p => gameArea.handlePlayerDisconnect(p));
+      // player1 then disconnects
+      gameArea.handlePlayerDisconnect(player1);
+
+      expect(gameArea.game).toBeUndefined();
+
+      const newPlayer = createPlayerForTesting();
+      const freshGame = new TestingImpostorGame();
+      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
+      // @ts-ignore
+      gameConstructorSpy.mockReturnValue(freshGame);
+
+      const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, newPlayer);
+      expect(gameID).toBe(freshGame.id);
+      expect(gameArea.game?.players).toHaveLength(1);
+    });
+
+    it('Handles real ImpostorGame match lifecycle with 4 tabs and post-game disconnects', () => {
+      gameConstructorSpy.mockRestore();
+      const realArea = new ImpostorArcadeArea(
+        'Graveyard Shift',
+        { x: 0, y: 0, width: 100, height: 100 },
+        mock<TownEmitter>(),
+      );
+      const players = [
+        createPlayerForTesting(),
+        createPlayerForTesting(),
+        createPlayerForTesting(),
+        createPlayerForTesting(),
+      ];
+      players.forEach(p => realArea.handleCommand({ type: 'JoinGame' }, p));
+      const realGame = realArea.game;
+      expect(realGame).toBeDefined();
+      if (!realGame) {
+        throw new Error('Expected realGame to be defined');
+      }
+      realArea.handleCommand({ type: 'StartGame', gameID: realGame.id }, players[0]);
+
+      realGame.endGame('Crewmates', 'TASKS_COMPLETED');
+      // All 4 players close tabs
+      players.forEach(p => realArea.handlePlayerDisconnect(p));
+
+      expect(realArea.game).toBeUndefined();
+
+      // New tab opens and joins
+      const newPlayer = createPlayerForTesting();
+      expect(() => realArea.handleCommand({ type: 'JoinGame' }, newPlayer)).not.toThrow();
+      expect(realArea.game?.players).toHaveLength(1);
+      expect(realArea.game?.players[0].id).toBe(newPlayer.id);
     });
   });
 });
