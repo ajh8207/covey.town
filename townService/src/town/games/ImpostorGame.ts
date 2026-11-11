@@ -424,6 +424,10 @@ export default class ImpostorGame
       throw new InvalidParametersError(PLAYER_NOT_IN_GAME_MESSAGE);
     }
 
+    if (this.state.status === 'OVER') {
+      return;
+    }
+
     const remainingCount = this._players.length - 1;
     if (this.state.status === 'WAITING_TO_START' && remainingCount < MIN_IMPOSTOR_PLAYERS) {
       this.state = {

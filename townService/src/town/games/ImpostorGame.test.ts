@@ -156,6 +156,19 @@ describe('ImpostorGame', () => {
       expect(game.host).toBeUndefined();
       expect(game.state.status).toBe('WAITING_FOR_PLAYERS');
     });
+
+    it('Preserves OVER status when the last player leaves a finished game', () => {
+      for (let i = 0; i < MIN_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+      game.endGame('Crewmates');
+      expect(game.state.status).toBe('OVER');
+      for (let i = 0; i < MIN_IMPOSTOR_PLAYERS; i++) {
+        game.leave(players[i]);
+      }
+      expect(game.players).toHaveLength(0);
+      expect(game.state.status).toBe('OVER');
+    });
   });
 
   describe('Starting the Game', () => {

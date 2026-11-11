@@ -81,13 +81,14 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     this._concludingParticipants.clear();
     this._concludingPending.clear();
     if (this._game) {
-      if (this._game.state.status === 'OVER') {
+      if (this._game.state.status === 'OVER' || this._game.players.length === 0) {
         this._game = undefined;
+        this._designatedHostID = undefined;
       } else if (typeof this._game.setConcluding === 'function') {
         this._game.setConcluding(false);
       }
-      this._emitAreaChanged();
     }
+    this._emitAreaChanged();
   }
 
   public handlePlayerDisconnect(player: Player): void {
@@ -102,6 +103,15 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     }
     super._removePlayerFromGame(player);
     super.remove(player);
+    if (!this._game || this._game.players.length === 0) {
+      this._game = undefined;
+      this._designatedHostID = undefined;
+      if (this._isConcluding) {
+        this._endConcludingPhase();
+      } else {
+        this._emitAreaChanged();
+      }
+    }
   }
 
   private _stateUpdated(updatedState: GameInstance<ImpostorGameState>) {
@@ -145,6 +155,13 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
     player: Player,
   ): InteractableCommandReturnType<CommandType> {
     if (command.type === 'JoinGame') {
+      if (this._game && this._game.players.length === 0) {
+        this._game = undefined;
+        this._designatedHostID = undefined;
+        if (this._isConcluding) {
+          this._endConcludingPhase();
+        }
+      }
       if (this._game?.state.status === 'OVER' && !this._isConcluding) {
         this._startConcludingPhase();
       }
@@ -152,7 +169,7 @@ export default class ImpostorArcadeArea extends GameArea<ImpostorGame> {
         throw new InvalidParametersError('Graveyard Shift match is concluding (Locked)');
       }
       let game = this._game;
-      if (!game || game.state.status === 'OVER') {
+      if (!game || game.state.status === 'OVER' || game.players.length === 0) {
         const newGame = new ImpostorGame(this._sessionHost);
         if (typeof (newGame as ImpostorGame).setOnStateChange === 'function') {
           (newGame as ImpostorGame).setOnStateChange(() => {
