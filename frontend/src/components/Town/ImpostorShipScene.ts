@@ -77,7 +77,7 @@ import {
 } from '../../classes/impostor/hud/ShipBlueprint';
 import TaskHud, { TaskHudView } from '../../classes/impostor/hud/TaskHud';
 import { taskBarShare, taskLines } from '../../classes/impostor/hud/TaskHudState';
-import { lobbyUi } from '../../classes/impostor/hud/LobbyUi';
+import { hasLeftLobby, isLobbyStatus, lobbyUi } from '../../classes/impostor/hud/LobbyUi';
 import { crewProfiles } from '../../classes/impostor/crew/CrewProfile';
 import { nameTagColour } from '../../classes/impostor/crew/NameTag';
 import RemoteCrew, { addNameTag } from '../../classes/impostor/crew/RemoteCrew';
@@ -274,6 +274,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _lobbySpawnArea?: LobbySpawnArea;
 
   private _lastGameStatus?: string;
+
+  /** Whether this player was in the lobby's crew at the last lobby update. */
+  private _wasLobbyPlayer = false;
 
   /**
    * The Matter body for the lobby doorway (Task DS-3: "Lobby door closes when a game
@@ -2907,6 +2910,18 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._syncLobbyDoor();
     if (!this._lobbyHUD) return;
 
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // A player who leaves the lobby (from the lobby screen or anywhere else) goes back to town
+    // at once, not when the others start the match (PR #37 review).
+    const lobbyStatus = this._sessionController?.status;
+    const isPlayer = !!this._sessionController?.isPlayer;
+    if (hasLeftLobby(this._wasLobbyPlayer, lobbyStatus, isPlayer)) {
+      this._wasLobbyPlayer = false;
+      this._leaveShip();
+      return;
+    }
+    this._wasLobbyPlayer = isLobbyStatus(lobbyStatus) && isPlayer;
+
     if (this._sessionController?.status === 'IN_PROGRESS') {
       if (!this._sessionController.isPlayer) {
         this._leaveShip();
@@ -3178,6 +3193,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
     this._isLeaving = true;
     this._townController.exitShipScene();
+    lobbyUi.close();
     this._closeLeaveConfirmDialog();
     if (this._toastNotice) {
       this._toastNotice.destroy();

@@ -61,12 +61,16 @@ class FakeSession extends EventEmitter {
 
 describe('LobbyScreen', () => {
   let session: FakeSession;
+  let town: { ourPlayer: { id: string; userName: string }; inShipScene: boolean };
+  let exitShipScene: jest.Mock;
 
   beforeEach(() => {
     session = new FakeSession();
-    const townController = {
-      ourPlayer: { id: OUR_ID, userName: 'user-ours' },
-    } as unknown as TownController;
+    exitShipScene = jest.fn(() => {
+      town.inShipScene = false;
+    });
+    town = { ourPlayer: { id: OUR_ID, userName: 'user-ours' }, inShipScene: true };
+    const townController = Object.assign(town, { exitShipScene }) as unknown as TownController;
     render(
       <ChakraProvider>
         <TownControllerContext.Provider value={townController}>
@@ -152,6 +156,35 @@ describe('LobbyScreen', () => {
     open();
     fireEvent.click(screen.getByTestId('lobby-join-btn'));
     await waitFor(() => expect(session.joinGame).toHaveBeenCalledTimes(1));
+  });
+
+  it('leaves the lobby, closes it and goes back to town at once', async () => {
+    open();
+    fireEvent.click(screen.getByTestId('lobby-leave-btn'));
+    await waitFor(() => expect(exitShipScene).toHaveBeenCalledTimes(1));
+    expect(session.leaveGame).toHaveBeenCalledTimes(1);
+    expect(lobbyUi.isOpen).toBe(false);
+  });
+
+  it('stays in the lobby, and says why, when the server refuses the leave', async () => {
+    session.leaveGame.mockImplementationOnce(() => Promise.reject(new Error('no')));
+    open();
+    fireEvent.click(screen.getByTestId('lobby-leave-btn'));
+    await waitFor(() => expect(screen.getByText('Could not leave the lobby')).toBeInTheDocument());
+    expect(exitShipScene).not.toHaveBeenCalled();
+    expect(lobbyUi.isOpen).toBe(true);
+  });
+
+  it('does not leave the ship twice when the ship already sent the player to town', async () => {
+    session.leaveGame.mockImplementationOnce(() => {
+      town.inShipScene = false;
+      return Promise.resolve();
+    });
+    open();
+    fireEvent.click(screen.getByTestId('lobby-leave-btn'));
+    await waitFor(() => expect(session.leaveGame).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(lobbyUi.isOpen).toBe(false));
+    expect(exitShipScene).not.toHaveBeenCalled();
   });
 
   it('closes by itself when the match starts', () => {

@@ -1,7 +1,37 @@
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
-import { LobbyUi, rosterChange } from './LobbyUi';
+import { hasLeftLobby, isLobbyStatus, LobbyUi, rosterChange } from './LobbyUi';
 
 describe('LobbyUi', () => {
+  describe('isLobbyStatus', () => {
+    it('is true only while the game waits in its lobby', () => {
+      expect(isLobbyStatus('WAITING_FOR_PLAYERS')).toBe(true);
+      expect(isLobbyStatus('WAITING_TO_START')).toBe(true);
+      expect(isLobbyStatus('IN_PROGRESS')).toBe(false);
+      expect(isLobbyStatus('OVER')).toBe(false);
+      expect(isLobbyStatus(undefined)).toBe(false);
+    });
+  });
+
+  describe('hasLeftLobby', () => {
+    it('sends a crewmate who left the lobby back to town', () => {
+      expect(hasLeftLobby(true, 'WAITING_FOR_PLAYERS', false)).toBe(true);
+      expect(hasLeftLobby(true, 'WAITING_TO_START', false)).toBe(true);
+    });
+
+    it('keeps a crewmate who is still in the lobby', () => {
+      expect(hasLeftLobby(true, 'WAITING_FOR_PLAYERS', true)).toBe(false);
+    });
+
+    it('keeps someone whose join has not arrived yet, or failed', () => {
+      expect(hasLeftLobby(false, 'WAITING_FOR_PLAYERS', false)).toBe(false);
+    });
+
+    it('leaves a match and its end to their own rules', () => {
+      expect(hasLeftLobby(true, 'IN_PROGRESS', false)).toBe(false);
+      expect(hasLeftLobby(true, 'OVER', false)).toBe(false);
+    });
+  });
+
   describe('rosterChange', () => {
     it('finds who joined', () => {
       expect(rosterChange(['a'], ['a', 'b', 'c'])).toEqual({ joined: ['b', 'c'], left: [] });

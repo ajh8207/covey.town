@@ -19,6 +19,34 @@ export function rosterChange(
   };
 }
 
+/**
+ * Whether the game is waiting in its lobby, before a match starts.
+ *
+ * @param status the game's status
+ * @returns true while players can still join or leave the lobby
+ */
+export function isLobbyStatus(status: string | undefined): boolean {
+  return status === 'WAITING_FOR_PLAYERS' || status === 'WAITING_TO_START';
+}
+
+/**
+ * Whether this player has just left the lobby, so the ship should send them back to town: they
+ * were in the lobby's crew, the game is still in its lobby, and they are no longer in the crew.
+ * Someone in the ship who never joined (their join is on its way, or failed) is not sent away.
+ *
+ * @param wasLobbyPlayer whether they were in the lobby's crew at the last update
+ * @param status the game's status now
+ * @param isPlayer whether they are in the crew now
+ * @returns true if they should leave the ship
+ */
+export function hasLeftLobby(
+  wasLobbyPlayer: boolean,
+  status: string | undefined,
+  isPlayer: boolean,
+): boolean {
+  return wasLobbyPlayer && isLobbyStatus(status) && !isPlayer;
+}
+
 /** Holds whether the lobby screen is open, and tells listeners when that changes. */
 export class LobbyUi {
   private _isOpen = false;

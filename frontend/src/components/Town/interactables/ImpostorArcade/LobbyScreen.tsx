@@ -214,6 +214,19 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
     }
   };
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Leaves the lobby and goes back to town at once (PR #37 review: the player used to stay in
+   * the ship until the match started). If the server refuses, the player stays in the lobby.
+   */
+  const leaveLobby = async () => {
+    await controller.leaveGame();
+    lobbyUi.close();
+    if (townController.inShipScene) {
+      townController.exitShipScene();
+    }
+  };
+
   const rules: ReadonlyArray<[string, string]> = [
     ['Tasks per crewmate', `${settings.tasksPerCrewmate}`],
     ['Impostors', settings.impostorCount ? `${settings.impostorCount}` : 'AUTO'],
@@ -457,7 +470,8 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
                   <Button
                     {...kitButtonProps('quiet', 44)}
                     isDisabled={isBusy}
-                    onClick={() => send(() => controller.leaveGame(), 'Could not leave the lobby')}>
+                    onClick={() => send(leaveLobby, 'Could not leave the lobby')}
+                    data-testid='lobby-leave-btn'>
                     Leave lobby
                   </Button>
                 )}
