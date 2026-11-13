@@ -1,7 +1,9 @@
 import {
   Badge,
+  Box,
   Heading,
   HStack,
+  Image,
   Modal,
   ModalBody,
   ModalContent,
@@ -15,7 +17,22 @@ import ImpostorSessionController, {
 } from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import useTownController from '../../../../hooks/useTownController';
+import { crewProfiles } from '../../../../classes/impostor/crew/CrewProfile';
+import { KIT_DISPLAY_FONT } from '../../../../classes/impostor/hud/KitStyle';
 import { GameStatus } from '../../../../types/CoveyTownSocket';
+import CrewPortrait from './CrewPortrait';
+import {
+  crewColourCss,
+  kitColours,
+  KIT_EXTRUDE,
+  kitRiseIn,
+  kitScreens,
+  kitTumble,
+  kitChipProps,
+  kitMotion,
+  kitPose,
+  kitScreenProps,
+} from './GraveyardKit';
 
 export interface EjectRevealProps {
   controller: ImpostorSessionController;
@@ -76,7 +93,7 @@ export default function EjectReveal({ controller }: EjectRevealProps): JSX.Eleme
   } else if (ejected === 'TIE') {
     headline = 'No one was ejected. (Tie)';
   } else if (ejected) {
-    headline = `${ejected.userName} was ejected.`;
+    headline = `${crewProfiles.displayNameOf(ejected.id, ejected.userName)} was ejected.`;
   } else {
     headline = 'No one was ejected.';
   }
@@ -88,26 +105,67 @@ export default function EjectReveal({ controller }: EjectRevealProps): JSX.Eleme
   const nameOf = (id: string) =>
     id === 'SKIP'
       ? 'Skipped'
-      : controller.players.find(p => p.id === id)?.userName ?? controller.playerNames?.[id] ?? id;
+      : crewProfiles.displayNameOf(
+          id,
+          controller.players.find(p => p.id === id)?.userName ?? controller.playerNames?.[id] ?? id,
+        );
 
   return (
-    <Modal isOpen={isOpen} onClose={() => {}} isCentered size='xl' closeOnOverlayClick={false}>
-      <ModalOverlay bg='black' />
-      <ModalContent bg='gray.900' color='white' borderRadius='xl' p={4} textAlign='center'>
-        <ModalBody py={8}>
-          <VStack spacing={5}>
-            <Heading as='h1' size='xl' letterSpacing='wider' data-testid='eject-reveal-headline'>
+    <Modal isOpen={isOpen} onClose={() => {}} size='full' closeOnOverlayClick={false}>
+      <ModalOverlay bg={kitColours.night} />
+      <ModalContent {...kitScreenProps(kitScreens.eject)} bgPosition='left center'>
+        <ModalBody p={0} position='relative' h='100vh' overflow='hidden'>
+          {ejected && ejected !== 'SKIP' && ejected !== 'TIE' ? (
+            // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+            // The ejected crewmate tumbles away in their own suit colour.
+            <Box
+              position='absolute'
+              left='11vw'
+              top='30vh'
+              pointerEvents='none'
+              data-testid='eject-reveal-tumble'
+              sx={kitMotion(`${kitTumble} 7s cubic-bezier(0.2, 0.5, 0.5, 1) both`)}>
+              <CrewPortrait colour={crewColourCss(ejected.id)} height='26vh' pose='tumble' />
+            </Box>
+          ) : (
+            <Image
+              src={kitPose('meeting_shrug')}
+              alt=''
+              position='absolute'
+              left='calc(50% - 16vh)'
+              top='16vh'
+              w='32vh'
+              h='36vh'
+              objectFit='contain'
+              pointerEvents='none'
+              sx={kitMotion(`${kitRiseIn} 520ms ease-out both`)}
+            />
+          )}
+          <VStack spacing={3} position='absolute' left={0} right={0} top='60vh' px={6}>
+            <Heading
+              as='h1'
+              fontFamily={KIT_DISPLAY_FONT}
+              fontWeight='normal'
+              fontSize='clamp(26px, 6.2vh, 64px)'
+              lineHeight={1.1}
+              color={kitColours.cream}
+              textShadow={KIT_EXTRUDE}
+              sx={kitMotion(`${kitRiseIn} 520ms 200ms ease-out both`)}
+              data-testid='eject-reveal-headline'>
               {headline}
             </Heading>
             <HStack justify='center' spacing={2} wrap='wrap' data-testid='eject-reveal-votes'>
               {[...voteCounts].map(([target, count]) => (
-                <Badge key={target} colorScheme={target === 'SKIP' ? 'blue' : 'orange'} px={2}>
+                <Badge
+                  key={target}
+                  {...kitChipProps(target === 'SKIP' ? 'seafoam' : 'amber')}
+                  fontSize='13px'>
                   {nameOf(target)}: {count}
                 </Badge>
               ))}
             </HStack>
             {voteCounts.size === 0 && (
-              <Text fontSize='sm' color='gray.400'>
+              <Text fontSize='md' fontWeight={700} color={kitColours.muted}>
                 No votes were cast.
               </Text>
             )}

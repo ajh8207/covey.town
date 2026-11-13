@@ -15,6 +15,13 @@ import Player from '../../lib/Player';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
 import FakeClock from '../impostor/FakeClock';
 import {
+  SHIELD_DURATION_MS,
+  SHIELD_NOT_ALLOWED_MESSAGE,
+  SHIELD_OUT_OF_REACH_MESSAGE,
+  SHIELD_USED_MESSAGE,
+  SHIELD_WRONG_PHASE_MESSAGE,
+} from '../impostor/kills/GhostShield';
+import {
   KILL_INVALID_TARGET,
   KILL_NOT_ALLOWED,
   KILL_ON_COOLDOWN,
@@ -673,6 +680,256 @@ describe('ImpostorGame', () => {
         expect(orchGame.state.winReason).toBe('CREWMATES_ELIMINATED');
         expect(mockHost.setVisibilityPolicy).toHaveBeenLastCalledWith(undefined);
         expect(mockHost.setPlayersInMatch).toHaveBeenLastCalledWith([]);
+      });
+    });
+
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    describe('Players aboard the ship (setPlayersAboard)', () => {
+      it('Lists everyone in the lobby as aboard after each join', () => {
+        expect(mockHost.setPlayersAboard).toHaveBeenLastCalledWith(
+          orchPlayers.slice(0, 4).map(p => p.id),
+        );
+      });
+      it('Lists who is left after someone leaves the lobby', () => {
+        orchGame.leave(orchPlayers[1]);
+        expect(mockHost.setPlayersAboard).toHaveBeenLastCalledWith(
+          [orchPlayers[0], orchPlayers[2], orchPlayers[3]].map(p => p.id),
+        );
+      });
+      it('Clears the list when the game ends', () => {
+        orchGame.startGame(orchPlayers[0]);
+        orchGame.endGame();
+        expect(mockHost.setPlayersAboard).toHaveBeenLastCalledWith([]);
+      });
+    });
+
+    describe('Visual task effects (showTaskEffect)', () => {
+      it('Refuses an effect outside a match', () => {
+        expect(() => orchGame.showTaskEffect(orchPlayers[0], 'scan', 'SubmitScan')).toThrow();
+      });
+      describe('During a match', () => {
+        let crewmate: Player;
+        let impostor: Player;
+
+        beforeEach(() => {
+          orchGame.startGame(orchPlayers[0]);
+          const inGame = orchPlayers.slice(0, 4);
+          crewmate = inGame.find(p => orchGame.assignedRoles?.[p.id] === 'Crewmate') as Player;
+          impostor = inGame.find(p => orchGame.assignedRoles?.[p.id] === 'Impostor') as Player;
+        });
+
+        /** Gives the crewmate exactly one task, the Medbay scan. */
+        const giveScanOnly = () =>
+          orchGame.taskManager.assignPlayerTasks(
+            crewmate.id,
+            [{ id: 'Scan', stages: [{ stationIds: ['SubmitScan'], requiredCount: 1 }] }],
+            1,
+          );
+
+        it('Passes a living crewmate own visual task on to the host', () => {
+          giveScanOnly();
+          orchGame.showTaskEffect(crewmate, 'scan', 'SubmitScan');
+          expect(mockHost.sendTaskEffect).toHaveBeenCalledWith({
+            playerID: crewmate.id,
+            kind: 'scan',
+            station: 'SubmitScan',
+            ending: false,
+          });
+        });
+        it('Refuses an Impostor, so a visual task cannot be faked', () => {
+          expect(() => orchGame.showTaskEffect(impostor, 'scan', 'SubmitScan')).toThrow();
+          expect(mockHost.sendTaskEffect).not.toHaveBeenCalled();
+        });
+        it('Refuses a visual task that is not one of the crewmate tasks', () => {
+          giveScanOnly();
+          expect(() => orchGame.showTaskEffect(crewmate, 'asteroids', 'ClearAsteroids')).toThrow();
+          expect(mockHost.sendTaskEffect).not.toHaveBeenCalled();
+        });
+        it('Refuses a player who is not in the game', () => {
+          expect(() => orchGame.showTaskEffect(orchPlayers[5], 'scan', 'SubmitScan')).toThrow();
+        });
+      });
+    });
+
+    describe('Station-based tasks', () => {
+      let crewmate: Player;
+
+      beforeEach(() => {
+        orchGame.startGame(orchPlayers[0]);
+        const crewID = orchPlayers
+          .slice(0, 4)
+          .map(p => p.id)
+          .find(id => orchGame.assignedRoles?.[id] === 'Crewmate');
+        crewmate = orchPlayers.find(p => p.id === crewID) as Player;
+      });
+
+      it('Gives an Impostor a fake list that never counts towards the task bar', () => {
+        const impostorID = orchPlayers
+          .slice(0, 4)
+          .map(p => p.id)
+          .find(id => orchGame.assignedRoles?.[id] === 'Impostor') as string;
+        const crewmates = orchPlayers
+          .slice(0, 4)
+          .filter(p => orchGame.assignedRoles?.[p.id] === 'Crewmate');
+        expect(orchGame.tasksForPlayer(impostorID)).toHaveLength(
+          orchGame.settings.tasksPerCrewmate,
+        );
+        expect(orchGame.state.totalTasks).toBe(
+          crewmates.length * orchGame.settings.tasksPerCrewmate,
+        );
+        const before = orchGame.state.tasksCompleted;
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostorID,
+          move: {
+            moveType: 'CompleteTask',
+            taskID: orchGame.tasksForPlayer(impostorID)[0].stationIds[0],
+          },
+        });
+        expect(orchGame.state.tasksCompleted).toBe(before);
+      });
+      it('Finishes a task only when all of its stations are done', () => {
+        const before = orchGame.state.tasksCompleted;
+        const stations = orchGame.tasksForPlayer(crewmate.id)[0].stationIds ?? [];
+        stations.forEach((station, index) => {
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmate.id,
+            move: { moveType: 'CompleteTask', taskID: station },
+          });
+          const finished = index === stations.length - 1;
+          expect(orchGame.state.tasksCompleted).toBe(before + (finished ? 1 : 0));
+        });
+        expect(orchGame.tasksForPlayer(crewmate.id)[0].completed).toBe(true);
+      });
+      it('Ignores a station that is not one of the crewmate tasks', () => {
+        const before = orchGame.state.tasksCompleted;
+        const theirs = orchGame.tasksForPlayer(crewmate.id).flatMap(task => task.stationIds ?? []);
+        const other = ['StartReactor', 'PrimeShields', 'ClearAsteroids', 'ChartCourse'].find(
+          station => !theirs.includes(station),
+        ) as string;
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: crewmate.id,
+          move: { moveType: 'CompleteTask', taskID: other },
+        });
+        expect(orchGame.state.tasksCompleted).toBe(before);
+      });
+      it('Takes the finished tasks of a leaving crewmate off the bar', () => {
+        orchGame.tasksForPlayer(crewmate.id)[0].stationIds.forEach(station =>
+          orchGame.applyMove({
+            gameID: orchGame.id,
+            playerID: crewmate.id,
+            move: { moveType: 'CompleteTask', taskID: station },
+          }),
+        );
+        const before = orchGame.state.tasksCompleted;
+        orchGame.leave(crewmate);
+        expect(orchGame.state.tasksCompleted).toBe(before - 1);
+        expect(orchGame.state.tasksCompleted).toBeLessThanOrEqual(orchGame.state.totalTasks);
+      });
+    });
+
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    describe('Ghost shields (ProtectCrewmate)', () => {
+      let impostor: Player;
+      let ghost: Player;
+      let target: Player;
+      let bystander: Player;
+
+      const protect = (by: Player, who: Player) =>
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: by.id,
+          move: { moveType: 'ProtectCrewmate', targetID: who.id },
+        });
+      const kill = (who: Player) =>
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: impostor.id,
+          move: { moveType: 'KillPlayer', victimID: who.id },
+        });
+      const lastPrivateStateOf = (player: Player) => {
+        const calls = (mockHost.sendPrivateState as jest.Mock).mock.calls.filter(
+          eachCall => eachCall[0] === player.id,
+        );
+        return calls[calls.length - 1]?.[1];
+      };
+
+      beforeEach(() => {
+        orchGame.startGame(orchPlayers[0]);
+        const inGame = orchPlayers.slice(0, 4);
+        impostor = inGame.find(p => orchGame.assignedRoles?.[p.id] === 'Impostor') as Player;
+        [ghost, target, bystander] = inGame.filter(p => p.id !== impostor.id);
+        locations.set(impostor.id, { x: 5000, y: 4000, moving: false, rotation: 'front' });
+        locations.set(ghost.id, { x: 5050, y: 4000, moving: false, rotation: 'front' });
+        locations.set(target.id, { x: 5100, y: 4000, moving: false, rotation: 'front' });
+        locations.set(bystander.id, { x: 9000, y: 9000, moving: false, rotation: 'front' });
+        // The first crewmate dies, so they are a ghost next to the target.
+        fakeClock.advance(orchGame.settings.killCooldownSec * 1000);
+        kill(ghost);
+        fakeClock.advance(orchGame.settings.killCooldownSec * 1000);
+      });
+
+      it('Stops a kill on the shielded player, but uses up the Impostor kill', () => {
+        protect(ghost, target);
+        kill(target);
+        expect(orchGame.livingPlayerIDs().has(target.id)).toBe(true);
+        expect(orchGame.state.bodies).toHaveLength(1);
+        expect(orchGame.killCooldownEndsAtOf(impostor.id)).toBe(
+          fakeClock.now() + orchGame.settings.killCooldownSec * 1000,
+        );
+      });
+      it('Tells only the Impostor that a shield stopped the kill', () => {
+        protect(ghost, target);
+        kill(target);
+        expect(lastPrivateStateOf(impostor)).toMatchObject({
+          shieldBlockedVictim: target.id,
+          shieldBlockedAt: fakeClock.now(),
+        });
+        [target, bystander, ghost].forEach(player => {
+          const state = lastPrivateStateOf(player);
+          expect(state?.shieldBlockedVictim).toBeUndefined();
+          expect(state?.shieldBlockedAt).toBeUndefined();
+        });
+        expect(JSON.stringify(orchGame.state)).not.toContain('shield');
+      });
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      it('Gives the shielded crewmate and the others nothing that hints at the shield', () => {
+        const before = JSON.stringify(orchGame.toModel());
+        (mockHost.sendPrivateState as jest.Mock).mockClear();
+        (mockHost.forceMove as jest.Mock).mockClear();
+        protect(ghost, target);
+        kill(target);
+        // The public game (what the whole town is sent) is exactly as it was, so the area sends
+        // no update; only the ghost and the Impostor are sent anything, and nobody is moved.
+        expect(JSON.stringify(orchGame.toModel())).toBe(before);
+        const told = (mockHost.sendPrivateState as jest.Mock).mock.calls.map(call => call[0]);
+        expect(new Set(told)).toEqual(new Set([ghost.id, impostor.id]));
+        expect(mockHost.forceMove).not.toHaveBeenCalled();
+      });
+      it('Marks the shield as used for the ghost, and refuses a second one', () => {
+        protect(ghost, target);
+        expect(lastPrivateStateOf(ghost)?.shieldUsed).toBe(true);
+        expect(() => protect(ghost, target)).toThrow(SHIELD_USED_MESSAGE);
+      });
+      it('Lets the kill through once the shield has run out', () => {
+        protect(ghost, target);
+        fakeClock.advance(SHIELD_DURATION_MS);
+        kill(target);
+        expect(orchGame.livingPlayerIDs().has(target.id)).toBe(false);
+      });
+      it('Refuses a living crewmate, and a target out of reach', () => {
+        expect(() => protect(target, bystander)).toThrow(SHIELD_NOT_ALLOWED_MESSAGE);
+        expect(() => protect(ghost, bystander)).toThrow(SHIELD_OUT_OF_REACH_MESSAGE);
+      });
+      it('Refuses during a meeting', () => {
+        orchGame.applyMove({
+          gameID: orchGame.id,
+          playerID: target.id,
+          move: { moveType: 'CallMeeting' },
+        });
+        expect(() => protect(ghost, target)).toThrow(SHIELD_WRONG_PHASE_MESSAGE);
       });
     });
 

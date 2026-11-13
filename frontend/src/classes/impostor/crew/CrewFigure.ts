@@ -5,7 +5,14 @@
 // shows the visor shut over the same frame when the figure blinks.
 import Phaser from 'phaser';
 import { CrewBlink, blinkFrameName } from './CrewBlink';
-import { CrewClock, CrewTuning, facesLeft, frameName } from './CrewLook';
+import {
+  CrewClock,
+  CrewTuning,
+  facesLeft,
+  frameName,
+  ghostFloatPx,
+  ghostFrameName,
+} from './CrewLook';
 
 /** Texture key of the full-character atlas. */
 export const CREW_FIGURE_KEY = 'crew3d';
@@ -15,6 +22,13 @@ export const CREW_SUIT_KEY = 'crew3d_suit';
 
 /** Texture key of the blink atlas: only the visor, half shut and shut, for every frame. */
 export const CREW_BLINK_KEY = 'crew3d_blink';
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/** Texture key of the floating ghost atlas (no legs, a tail; rendered from the same rig). */
+export const CREW_GHOST_KEY = 'crew3d_ghost';
+
+/** Texture key of the ghost's suit-only atlas, tinted like the living figure's. */
+export const CREW_GHOST_SUIT_KEY = 'crew3d_ghost_suit';
 
 const CREW_FIGURE_PATH = '/assets/ui/crew3d';
 
@@ -36,6 +50,16 @@ export function preloadCrewFigure(scene: Phaser.Scene): void {
     CREW_SUIT_KEY,
     `${CREW_FIGURE_PATH}/crew3d_suit.png`,
     `${CREW_FIGURE_PATH}/crew3d_suit.json`,
+  );
+  scene.load.atlas(
+    CREW_GHOST_KEY,
+    `${CREW_FIGURE_PATH}/crew3d_ghost.png`,
+    `${CREW_FIGURE_PATH}/crew3d_ghost.json`,
+  );
+  scene.load.atlas(
+    CREW_GHOST_SUIT_KEY,
+    `${CREW_FIGURE_PATH}/crew3d_ghost_suit.png`,
+    `${CREW_FIGURE_PATH}/crew3d_ghost_suit.json`,
   );
   scene.load.atlas(
     CREW_BLINK_KEY,
@@ -62,6 +86,13 @@ export default class CrewFigure {
 
   private _flipped = false;
 
+  private readonly _scene: Phaser.Scene;
+
+  /** Whether the figure is drawn as the floating ghost, and how long it has floated. */
+  private _ghost = false;
+
+  private _ghostS = 0;
+
   /**
    * Builds the figure. The atlases must already be loaded.
    *
@@ -69,6 +100,7 @@ export default class CrewFigure {
    * @param colour the suit colour
    */
   constructor(scene: Phaser.Scene, colour: number) {
+    this._scene = scene;
     const hasBlink = scene.textures.exists(CREW_BLINK_KEY);
     [CREW_FIGURE_KEY, CREW_SUIT_KEY, ...(hasBlink ? [CREW_BLINK_KEY] : [])].forEach(key =>
       scene.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR),
@@ -126,9 +158,33 @@ export default class CrewFigure {
     tuning: CrewTuning,
   ): void {
     this._flipped = facesLeft(intentX, this._flipped);
-    const name = frameName(this._clock.advance(dtMs, walking, tuning.walkCycleS));
-    this._base.setFrame(name, false, false);
-    this._suit.setFrame(name, false, false);
+    if (this._ghost) {
+      // The ghost floats the same way whether it drifts or not: its loop has no walk.
+      this._ghostS += dtMs / 1000;
+      const ghostName = ghostFrameName(this._ghostS);
+      this._base.setFrame(ghostName, false, false);
+      this._suit.setFrame(ghostName, false, false);
+    } else {
+      const name = frameName(this._clock.advance(dtMs, walking, tuning.walkCycleS));
+      this._base.setFrame(name, false, false);
+      this._suit.setFrame(name, false, false);
+      this._showBlink(name, dtMs);
+    }
+    const scale = tuning.figureHeightMapPx / this._figurePx;
+    // A ghost hovers above where it stands, bobbing up and down; its depth stays at its feet.
+    const lift = this._ghost ? ghostFloatPx(this._ghostS) : 0;
+    this._root.setPosition(x, y - lift);
+    this._root.setScale(this._flipped ? -scale : scale, scale);
+    this._root.setDepth(0.5 + y / 100000);
+  }
+
+  /**
+   * Draws the visor shut over the frame while the figure blinks.
+   *
+   * @param name the frame shown
+   * @param dtMs milliseconds since the last frame
+   */
+  private _showBlink(name: string, dtMs: number): void {
     const blink = this._blink.advance(dtMs);
     if (this._blinkSprite) {
       this._blinkSprite.setVisible(blink !== 0);
@@ -136,10 +192,41 @@ export default class CrewFigure {
         this._blinkSprite.setFrame(blinkFrameName(name, blink), false, false);
       }
     }
-    const scale = tuning.figureHeightMapPx / this._figurePx;
-    this._root.setPosition(x, y);
-    this._root.setScale(this._flipped ? -scale : scale, scale);
-    this._root.setDepth(0.5 + y / 100000);
+  }
+
+  /**
+   * Turns the figure into the floating ghost (no legs, a swaying tail, bobbing), or back into the
+   * walking crewmate. The suit keeps its colour either way. Without the ghost atlas loaded the
+   * figure stays as it is.
+   *
+   * @param ghost true for the ghost
+   */
+  public setGhost(ghost: boolean): void {
+    if (ghost === this._ghost || (ghost && !this._scene.textures.exists(CREW_GHOST_KEY))) {
+      return;
+    }
+    this._ghost = ghost;
+    this._ghostS = 0;
+    const [baseKey, suitKey, first] = ghost
+      ? [CREW_GHOST_KEY, CREW_GHOST_SUIT_KEY, ghostFrameName(0)]
+      : [CREW_FIGURE_KEY, CREW_SUIT_KEY, 'idle_00'];
+    [
+      [this._base, baseKey],
+      [this._suit, suitKey],
+    ].forEach(([sprite, key]) => {
+      const each = sprite as Phaser.GameObjects.Sprite;
+      this._scene.textures.get(key as string).setFilter(Phaser.Textures.FilterMode.LINEAR);
+      each.setTexture(key as string, first);
+      if (each.frame.customPivot) {
+        each.setOrigin(each.frame.pivotX, each.frame.pivotY);
+      }
+    });
+    this._blinkSprite?.setVisible(false);
+  }
+
+  /** True while the figure is drawn as the floating ghost. */
+  get isGhost(): boolean {
+    return this._ghost;
   }
 
   /** True while the figure faces left. */
@@ -154,6 +241,24 @@ export default class CrewFigure {
    */
   public setVisible(visible: boolean): void {
     this._root.setVisible(visible);
+  }
+
+  /**
+   * Makes the figure see-through (a ghost) or solid again.
+   *
+   * @param alpha from 0 (invisible) to 1 (solid)
+   */
+  public setAlpha(alpha: number): void {
+    this._root.setAlpha(alpha);
+  }
+
+  /**
+   * Changes the suit colour, at once.
+   *
+   * @param colour the new suit colour
+   */
+  public setColour(colour: number): void {
+    this._suit.setTint(colour);
   }
 
   /** Removes the figure from the scene. */

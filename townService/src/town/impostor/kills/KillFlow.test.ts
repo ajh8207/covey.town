@@ -103,6 +103,10 @@ class MockHost implements SessionHost {
     return true;
   }
 
+  public setPlayersAboard(): void {}
+
+  public sendTaskEffect(): void {}
+
   public setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void {
     this._calls.push({ name: 'host.setPlayersInMatch', args: [playerIDs] });
   }
@@ -213,6 +217,42 @@ describe('KillFlow', () => {
     flow = new KillFlow(host, roster, clock, COOLDOWN_SEC);
   });
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  describe('a legal kill on a player a ghost shielded', () => {
+    let shieldedFlow: KillFlow;
+    let shielded: Set<string>;
+
+    beforeEach(() => {
+      shielded = new Set([VICTIM_ID]);
+      shieldedFlow = new KillFlow(host, roster, clock, COOLDOWN_SEC, undefined, undefined, {
+        breakIfShielded: victimID => shielded.delete(victimID),
+      });
+    });
+
+    it('Kills nobody, adds no body and moves nobody, but starts the killer cooldown', () => {
+      const result = shieldedFlow.kill(KILLER_ID, VICTIM_ID);
+      expect(result).toEqual({
+        victimID: VICTIM_ID,
+        killerID: KILLER_ID,
+        killCooldownEndsAtMs: START_MS + COOLDOWN_SEC * 1000,
+        shielded: true,
+      });
+      expect(callsBeyondQuestions()).toEqual(['roster.setKillCooldownEndsAt']);
+      expect(roster.bodies).toHaveLength(0);
+    });
+    it('Lets the next kill on the same player through, as the shield broke', () => {
+      shieldedFlow.kill(KILLER_ID, VICTIM_ID);
+      clock.advance(COOLDOWN_SEC * 1000);
+      expect(shieldedFlow.kill(KILLER_ID, VICTIM_ID).shielded).toBe(false);
+      expect(argsOfOnly('roster.markDead')).toEqual([VICTIM_ID]);
+    });
+    it('Refuses an illegal kill first: a shield never makes a refusal a used kill', () => {
+      clock.advance(1);
+      shieldedFlow.kill(KILLER_ID, VICTIM_ID);
+      expect(() => shieldedFlow.kill(KILLER_ID, VICTIM_ID)).toThrow(InvalidParametersError);
+    });
+  });
+
   describe('a legal kill', () => {
     it('Makes the five changes in the agreed order and asks nothing else of anyone', () => {
       flow.kill(KILLER_ID, VICTIM_ID);
@@ -306,6 +346,7 @@ describe('KillFlow', () => {
         killerID: KILLER_ID,
         body: { playerID: VICTIM_ID, location: victimAt },
         killCooldownEndsAtMs: START_MS + COOLDOWN_SEC * 1000,
+        shielded: false,
       });
       expect(result.body).toEqual(roster.bodies[0]);
       expect(result.killCooldownEndsAtMs).toBe(roster.cooldowns.get(KILLER_ID));

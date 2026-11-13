@@ -1,6 +1,6 @@
 import React from 'react';
 import Phaser from 'phaser';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import useTownController from '../../hooks/useTownController';
 import SocialSidebar from '../SocialSidebar/SocialSidebar';
 import NewConversationModal from './interactables/NewCoversationModal';
@@ -50,6 +50,19 @@ export default function TownMap(): JSX.Element {
   const coveyTownController = useTownController();
   const { isChatWindowOpen } = useChatContext();
   const classes = useStyles();
+  // AI assistance: written with Claude Code, prompted by Kush. Aboard the ship, the town's player
+  // list is hidden and the game takes the whole window (see .in-ship in App.css).
+  const [inShip, setInShip] = useState<boolean>(coveyTownController.inShipScene);
+  useEffect(() => {
+    const boarded = () => setInShip(true);
+    const left = () => setInShip(false);
+    coveyTownController.addListener('launchImpostorShip', boarded);
+    coveyTownController.addListener('exitImpostorShip', left);
+    return () => {
+      coveyTownController.removeListener('launchImpostorShip', boarded);
+      coveyTownController.removeListener('exitImpostorShip', left);
+    };
+  }, [coveyTownController]);
 
   useEffect(() => {
     const config = {
@@ -69,7 +82,11 @@ export default function TownMap(): JSX.Element {
       },
       width: 800,
       height: VIEW_HEIGHT,
-      fps: { target: 30 },
+      // AI assistance: written with Claude Code, prompted by Kush. At most 90 frames a second
+      // (Kush's choice, Nov 10): a 144 or 165 Hz screen no longer draws every refresh, which
+      // saves the GPU on low-power laptops. The ship's physics runs in fixed steps, so walking
+      // speed does not change.
+      fps: { target: 30, limit: 90 },
       physics: {
         default: 'arcade',
         arcade: {
@@ -154,7 +171,7 @@ export default function TownMap(): JSX.Element {
   }, [coveyTownController]);
 
   return (
-    <div id='app-container'>
+    <div id='app-container' className={clsx({ 'in-ship': inShip })}>
       <NewConversationModal />
       <GameAreaWrapper />
       <ImpostorModals />

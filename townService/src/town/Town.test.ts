@@ -861,6 +861,53 @@ describe('Town', () => {
         playerTestData.moveTo(0, 0);
         expect(player.location.interactableID).toBeUndefined();
       });
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      describe('Players aboard the ship (setPlayersAboard)', () => {
+        it('Takes a listed player out of the town area they stand in', () => {
+          town.setPlayersAboard([player.id]);
+          expect(player.location.interactableID).toBeUndefined();
+          expect(town.getInteractable('Name1').occupantsByID).not.toContain(player.id);
+          expect(town.isAboard(player.id)).toBe(true);
+        });
+        it('Never puts a player aboard into a town area, whatever their ship position', () => {
+          playerTestData.moveTo(0, 0);
+          town.setPlayersAboard([player.id]);
+          playerTestData.moveTo(51, 121);
+          expect(player.location.interactableID).toBeUndefined();
+          expect(town.getInteractable('Name1').occupantsByID).not.toContain(player.id);
+        });
+        it('Still moves the player, so the rest of the crew sees them walk', () => {
+          town.setPlayersAboard([player.id]);
+          playerTestData.moveTo(300, 400);
+          expect(player.location.x).toBe(300);
+          expect(player.location.y).toBe(400);
+        });
+        it('Puts the player back into town areas once the list is cleared', async () => {
+          // A conversation area is open only while someone is in it (starter behaviour), so a
+          // second player keeps it open while the first is aboard.
+          const other = mockPlayer(town.townID);
+          await town.addPlayer(other.userName, other.socket);
+          other.moveTo(51, 121);
+          town.setPlayersAboard([player.id]);
+          town.setPlayersAboard([]);
+          expect(town.isAboard(player.id)).toBe(false);
+          playerTestData.moveTo(0, 0);
+          playerTestData.moveTo(51, 121);
+          expect(player.location.interactableID).toEqual('Name1');
+        });
+        it('Leaves players who are not listed alone', async () => {
+          const other = mockPlayer(town.townID);
+          const otherPlayer = await town.addPlayer(other.userName, other.socket);
+          town.setPlayersAboard([otherPlayer.id]);
+          expect(player.location.interactableID).toEqual('Name1');
+          expect(town.isAboard(player.id)).toBe(false);
+        });
+        it('Forgets a player who disconnects', () => {
+          town.setPlayersAboard([player.id]);
+          getEventListener(playerTestData.socket, 'disconnect')('unknown');
+          expect(town.isAboard(player.id)).toBe(false);
+        });
+      });
     });
   });
   describe('per-recipient playerMoved (visibility choke point)', () => {
@@ -914,6 +961,31 @@ describe('Town', () => {
         expect(movesSentTo(eachPlayer, idOf(alice))).toHaveLength(0);
       }
     });
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    describe('sendTaskEffect (visual tasks)', () => {
+      const effectsSentTo = (viewer: MockedPlayer) =>
+        viewer.socket.emit.mock.calls.filter(eachCall => eachCall[0] === 'impostorTaskEffect');
+
+      it('Sends only to the other players in the match who may see the crewmate', () => {
+        town.setPlayersInMatch([idOf(alice), idOf(bob), idOf(carol)]);
+        town.setVisibilityPolicy({
+          canSee: (viewerID, subjectID) => !(viewerID === idOf(carol) && subjectID === idOf(alice)),
+        });
+        town.sendTaskEffect({
+          playerID: idOf(alice),
+          kind: 'scan',
+          station: 'SubmitScan',
+          ending: false,
+        });
+        expect(effectsSentTo(bob)).toHaveLength(1);
+        expect(effectsSentTo(bob)[0][1]).toMatchObject({ playerID: idOf(alice), kind: 'scan' });
+        expect(effectsSentTo(carol)).toHaveLength(0);
+        expect(effectsSentTo(alice)).toHaveLength(0);
+        // The player still in the town is not in the match, so they get nothing.
+        expect(effectsSentTo(playerTestData)).toHaveLength(0);
+      });
+    });
+
     describe('With a policy that hides alice from carol', () => {
       beforeEach(() => {
         town.setVisibilityPolicy({

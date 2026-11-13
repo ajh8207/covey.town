@@ -1,10 +1,12 @@
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 import {
+  assignedPowerRoom,
   distanceToStation,
   EDGE_RANGE,
   INTERACTION_RANGE,
   KEEP_MARGIN,
   stationInReach,
+  stationsToDo,
   usableStations,
 } from './StationReach';
 
@@ -38,6 +40,77 @@ describe('StationReach', () => {
 
     it('never gives an impostor a task station, so their tasks never glow', () => {
       expect(usableStations('Impostor', playable).size).toBe(0);
+    });
+
+    it('in a match, gives only the stations this player is allowed', () => {
+      const open = [
+        { name: 'UnlockManifolds', completed: false },
+        { name: 'SwipeCard', completed: false },
+      ];
+      expect([...usableStations('Crewmate', open, new Set(['SwipeCard']))]).toEqual(['SwipeCard']);
+    });
+  });
+
+  describe('stationsToDo', () => {
+    const wiring = {
+      taskID: 'Wiring',
+      name: 'Wiring',
+      completed: false,
+      stationIds: ['FixWiring1', 'FixWiring4', 'FixWiring6'],
+      completedStations: ['FixWiring1'],
+      requiredCount: 3,
+    };
+    const swipe = {
+      taskID: 'SwipeCard',
+      name: 'SwipeCard',
+      completed: true,
+      stationIds: ['SwipeCard'],
+      completedStations: ['SwipeCard'],
+      requiredCount: 1,
+    };
+    const fuel = {
+      taskID: 'Fuel',
+      name: 'Fuel',
+      completed: false,
+      stationIds: ['Fuel', 'FuelEngine', 'FuelLowerEngine'],
+      completedStations: [],
+      requiredCount: 3,
+    };
+
+    it('opens only the next station of a task, in the order the server takes them', () => {
+      expect([...stationsToDo([wiring, swipe])]).toEqual(['FixWiring4']);
+      expect([...stationsToDo([fuel])]).toEqual(['Fuel']);
+    });
+
+    it('opens both engines at once once Fuel reaches its last stage', () => {
+      const fuelled = { ...fuel, completedStations: ['Fuel'] };
+      expect([...stationsToDo([fuelled])]).toEqual(['FuelEngine', 'FuelLowerEngine']);
+      const oneEngine = { ...fuel, completedStations: ['Fuel', 'FuelLowerEngine'] };
+      expect([...stationsToDo([oneEngine])]).toEqual(['FuelEngine']);
+    });
+
+    it('lists nothing for tasks with no stations, or no tasks', () => {
+      const empty = { ...swipe, completed: false, stationIds: [], completedStations: [] };
+      expect(stationsToDo([empty]).size).toBe(0);
+      expect(stationsToDo([]).size).toBe(0);
+    });
+  });
+
+  describe('assignedPowerRoom', () => {
+    it('reads the room from the outlet the server picked', () => {
+      const divert = {
+        taskID: 'task-me-1',
+        name: 'Divert Power',
+        completed: false,
+        stationIds: ['DivertPower', 'AcceptPowerShields'],
+        completedStations: [],
+        requiredCount: 2,
+      };
+      expect(assignedPowerRoom([divert])).toBe('Shields');
+    });
+
+    it('is undefined without a Divert Power task', () => {
+      expect(assignedPowerRoom([])).toBeUndefined();
     });
   });
 

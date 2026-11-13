@@ -1,15 +1,13 @@
 import {
-  Badge,
+  Box,
   Button,
   Heading,
   HStack,
+  Image,
   Modal,
   ModalBody,
   ModalContent,
-  ModalFooter,
-  ModalHeader,
   ModalOverlay,
-  SimpleGrid,
   Text,
   useToast,
 } from '@chakra-ui/react';
@@ -19,7 +17,62 @@ import ImpostorSessionController, {
 } from '../../../../classes/interactable/ImpostorSessionController';
 import PlayerController from '../../../../classes/PlayerController';
 import useTownController from '../../../../hooks/useTownController';
+import { crewProfiles } from '../../../../classes/impostor/crew/CrewProfile';
+import { KIT_DIGIT_FONT, KIT_DISPLAY_FONT } from '../../../../classes/impostor/hud/KitStyle';
 import { GameStatus, PlayerID } from '../../../../types/CoveyTownSocket';
+import {
+  kitColours,
+  kitSlideUp,
+  crewColourCss,
+  kitArt,
+  kitButtonProps,
+  kitMotion,
+  useFitScale,
+} from './GraveyardKit';
+import CrewPortrait from './CrewPortrait';
+
+/** The tablet art's size, in pixels. Everything on it is laid out in these pixels, then scaled. */
+const TABLET_WIDTH = 1280;
+const TABLET_HEIGHT = 720;
+
+/** Top left corner of each of the ten vote plates on the tablet (art kit nineslice.json). */
+const PLATE_SLOTS: ReadonlyArray<[number, number]> = [
+  [88, 140],
+  [640, 140],
+  [88, 225],
+  [640, 225],
+  [88, 310],
+  [640, 310],
+  [88, 395],
+  [640, 395],
+  [88, 480],
+  [640, 480],
+];
+
+/** Size of one vote plate on the tablet, in pixels. */
+const PLATE_WIDTH = 552;
+const PLATE_HEIGHT = 94;
+
+/** Radius and thickness of the timer dial's arc, in pixels of its 72 pixel box. */
+const DIAL_RADIUS = 24;
+const DIAL_THICKNESS = 5;
+
+/** The label shown under a name, and the status stamp's look. */
+const stampProps = {
+  as: 'span' as const,
+  position: 'absolute' as const,
+  left: '412px',
+  top: '31px',
+  px: '10px',
+  py: '3px',
+  fontFamily: KIT_DISPLAY_FONT,
+  fontSize: '19px',
+  fontWeight: 'normal',
+  lineHeight: 1.2,
+  borderWidth: '3px',
+  borderRadius: '8px',
+  transform: 'rotate(-5deg)',
+};
 
 export interface MeetingModalProps {
   controller: ImpostorSessionController;
@@ -38,6 +91,7 @@ export interface MeetingModalProps {
 export default function MeetingModal({ controller }: MeetingModalProps): JSX.Element {
   const townController = useTownController();
   const toast = useToast();
+  const tabletScale = useFitScale(TABLET_WIDTH, TABLET_HEIGHT);
   const phase = useImpostorPhase(controller);
   const [status, setStatus] = useState<GameStatus | undefined>(controller.status);
   const [players, setPlayers] = useState<PlayerController[]>(controller.players);
@@ -110,84 +164,311 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
     }
   };
 
+  const callerID = controller.meetingCaller?.id;
+  const phaseSeconds =
+    (phase === 'VOTING'
+      ? controller.settings?.votingDurationSec
+      : controller.settings?.discussionDurationSec) ?? 0;
+  const timeLeft = phaseSeconds > 0 ? Math.min(1, secondsLeft / phaseSeconds) : 0;
+  let dialColour = phase === 'VOTING' ? kitColours.amber : kitColours.seafoam;
+  if (secondsLeft <= 10) {
+    dialColour = kitColours.coral;
+  }
+  const dialLength = 2 * Math.PI * DIAL_RADIUS;
+
+  /** The name of the plate art that matches a player's state. */
+  const plateArt = (playerID: PlayerID, isDead: boolean, hasVoted: boolean) => {
+    if (isDead) {
+      return 'plate_eliminated';
+    }
+    if (pendingTarget === playerID) {
+      return 'plate_selected';
+    }
+    if (playerID === ourID) {
+      return 'plate_you';
+    }
+    if (hasVoted) {
+      return 'plate_voted';
+    }
+    return playerID === callerID ? 'plate_caller' : 'plate_alive';
+  };
+
+  /** The small line under a player's name. */
+  const plateNote = (playerID: PlayerID, isDead: boolean) => {
+    if (isDead) {
+      return 'NOT RESPONDING';
+    }
+    if (pendingTarget === playerID) {
+      return 'YOUR PICK?';
+    }
+    if (playerID === ourID) {
+      return 'YOU';
+    }
+    return playerID === callerID ? 'CALLED THE MEETING' : '';
+  };
+
   return (
-    <Modal isOpen={isOpen} onClose={() => {}} isCentered size='2xl' closeOnOverlayClick={false}>
-      <ModalOverlay bg='blackAlpha.800' backdropFilter='blur(6px)' />
+    <Modal isOpen={isOpen} onClose={() => {}} size='full' closeOnOverlayClick={false}>
+      <ModalOverlay bg='rgba(16, 19, 38, 0.74)' />
       <ModalContent
-        bg='gray.900'
-        color='white'
-        borderWidth='3px'
-        borderColor='orange.400'
-        borderRadius='xl'
-        p={4}
-        textAlign='center'>
-        <ModalHeader pb={0}>
-          <Heading as='h1' size='xl' letterSpacing='wider' color='orange.300'>
-            {phase === 'VOTING' ? 'WHO IS THE IMPOSTOR?' : 'DISCUSS!'}
-          </Heading>
-          <Text fontSize='md' color='gray.300' mt={2} data-testid='meeting-timer'>
-            {phase === 'VOTING' ? 'Voting ends' : 'Voting begins'} in {secondsLeft}s
-          </Text>
-        </ModalHeader>
+        bg='transparent'
+        boxShadow='none'
+        m={0}
+        minH='100vh'
+        maxW='100vw'
+        display='flex'
+        alignItems='center'
+        justifyContent='center'
+        overflow='hidden'>
+        <ModalBody
+          p={0}
+          flex='none'
+          w={`${TABLET_WIDTH * tabletScale}px`}
+          h={`${TABLET_HEIGHT * tabletScale}px`}>
+          <Box
+            w={`${TABLET_WIDTH}px`}
+            h={`${TABLET_HEIGHT}px`}
+            transform={`scale(${tabletScale})`}
+            transformOrigin='top left'>
+            <Box
+              position='relative'
+              w='100%'
+              h='100%'
+              bgImage={`url(${kitArt('tablet_frame.png')})`}
+              bgSize='100% 100%'
+              color={kitColours.cream}
+              sx={kitMotion(`${kitSlideUp} 450ms ease-out both`)}>
+              <Heading
+                as='h1'
+                position='absolute'
+                top='52px'
+                left={0}
+                right={0}
+                textAlign='center'
+                fontFamily={KIT_DISPLAY_FONT}
+                fontWeight='normal'
+                fontSize='42px'
+                color={kitColours.amber}>
+                {phase === 'VOTING' ? 'WHO IS THE IMPOSTOR?' : 'DISCUSS!'}
+              </Heading>
+              {controller.meetingCaller?.userName && (
+                <Text
+                  position='absolute'
+                  top='104px'
+                  left={0}
+                  right={0}
+                  textAlign='center'
+                  fontSize='20px'
+                  fontWeight={700}>
+                  <Text as='span' color={kitColours.seafoam}>
+                    {crewProfiles.displayNameOf(
+                      controller.meetingCaller.id,
+                      controller.meetingCaller.userName,
+                    )}
+                  </Text>{' '}
+                  called this meeting
+                </Text>
+              )}
 
-        <ModalBody py={4}>
-          <SimpleGrid columns={2} spacing={3} data-testid='meeting-voting-grid'>
-            {players.map(player => {
-              const isDead = !aliveIDs.includes(player.id);
-              const hasVoted = votedIDs.includes(player.id);
-              return (
-                <Button
-                  key={player.id}
-                  h='auto'
-                  py={3}
-                  justifyContent='space-between'
-                  colorScheme='gray'
-                  variant={pendingTarget === player.id ? 'solid' : 'outline'}
-                  color='white'
-                  isDisabled={!canVote || isDead}
-                  onClick={() => setPendingTarget(player.id)}
-                  data-testid={`vote-btn-${player.id}`}>
-                  <Text as={isDead ? 's' : 'span'}>{player.userName}</Text>
-                  {isDead ? (
-                    <Badge colorScheme='red'>DEAD</Badge>
-                  ) : (
-                    hasVoted && <Badge colorScheme='green'>VOTED</Badge>
-                  )}
-                </Button>
-              );
-            })}
-          </SimpleGrid>
-        </ModalBody>
+              <Box data-testid='meeting-voting-grid'>
+                {players.map((player, index) => {
+                  const isDead = !aliveIDs.includes(player.id);
+                  const hasVoted = votedIDs.includes(player.id);
+                  const [left, top] = PLATE_SLOTS[index % PLATE_SLOTS.length];
+                  const note = plateNote(player.id, isDead);
+                  return (
+                    <Button
+                      key={player.id}
+                      variant='unstyled'
+                      display='block'
+                      position='absolute'
+                      left={`${left}px`}
+                      top={`${top}px`}
+                      w={`${PLATE_WIDTH}px`}
+                      h={`${PLATE_HEIGHT}px`}
+                      textAlign='left'
+                      fontWeight='normal'
+                      bgImage={`url(${kitArt(`${plateArt(player.id, isDead, hasVoted)}.png`)})`}
+                      bgSize='100% 100%'
+                      transition='filter 120ms ease'
+                      _hover={{ filter: 'brightness(1.12)', _disabled: { filter: 'none' } }}
+                      _disabled={{ opacity: 1, cursor: 'default' }}
+                      _focus={{ boxShadow: 'none', filter: 'brightness(1.12)' }}
+                      isDisabled={!canVote || isDead}
+                      onClick={() => setPendingTarget(player.id)}
+                      data-testid={`vote-btn-${player.id}`}>
+                      <Box
+                        as='span'
+                        display='block'
+                        position='absolute'
+                        left='24px'
+                        top='21px'
+                        w='52px'
+                        h='52px'
+                        borderRadius='full'
+                        overflow='hidden'
+                        opacity={isDead ? 0.4 : 1}
+                        bg='rgba(12, 10, 26, 0.55)'
+                        data-testid={`vote-portrait-${player.id}`}>
+                        {/* AI assistance: written with Claude Code, prompted by Kush; see the PR
+                            discussion. The crewmate in their suit colour, head and chest. */}
+                        <Box as='span' display='block' position='absolute' left='6px' top='3px'>
+                          <CrewPortrait colour={crewColourCss(player.id)} height='64px' />
+                        </Box>
+                      </Box>
+                      <Text
+                        as={isDead ? 's' : 'span'}
+                        position='absolute'
+                        left='98px'
+                        top={note ? '17px' : '31px'}
+                        maxW='300px'
+                        overflow='hidden'
+                        textOverflow='ellipsis'
+                        whiteSpace='nowrap'
+                        fontSize='24px'
+                        fontWeight={700}
+                        lineHeight={1.2}
+                        color={isDead ? kitColours.muted : kitColours.cream}>
+                        {crewProfiles.displayNameOf(player.id, player.userName)}
+                      </Text>
+                      {note && (
+                        <Text
+                          as='span'
+                          position='absolute'
+                          left='98px'
+                          top='50px'
+                          fontFamily={KIT_DIGIT_FONT}
+                          fontSize='21px'
+                          lineHeight={1}
+                          color={kitColours.seafoam}>
+                          {note}
+                        </Text>
+                      )}
+                      {isDead ? (
+                        <Text
+                          {...stampProps}
+                          color={kitColours.coral}
+                          borderColor={kitColours.coral}>
+                          DEAD
+                        </Text>
+                      ) : (
+                        hasVoted && (
+                          <Text
+                            {...stampProps}
+                            color={kitColours.amber}
+                            borderColor={kitColours.amber}>
+                            VOTED
+                          </Text>
+                        )
+                      )}
+                    </Button>
+                  );
+                })}
+              </Box>
 
-        <ModalFooter justifyContent='center'>
-          {canVote && pendingTarget !== undefined ? (
-            <HStack spacing={3}>
-              <Text data-testid='vote-confirm-prompt'>
-                {pendingTarget === 'SKIP'
-                  ? 'Skip voting?'
-                  : `Vote for ${players.find(p => p.id === pendingTarget)?.userName}?`}
+              {canVote && pendingTarget !== undefined ? (
+                <HStack
+                  position='absolute'
+                  left='96px'
+                  top='588px'
+                  w='800px'
+                  spacing={4}
+                  justify='flex-start'>
+                  <Text fontSize='22px' fontWeight={700} data-testid='vote-confirm-prompt'>
+                    {pendingTarget === 'SKIP'
+                      ? 'Skip voting?'
+                      : `Vote for ${crewProfiles.displayNameOf(
+                          pendingTarget,
+                          players.find(p => p.id === pendingTarget)?.userName ?? pendingTarget,
+                        )}?`}
+                  </Text>
+                  <Button
+                    {...kitButtonProps('amber', 50)}
+                    onClick={confirmVote}
+                    data-testid='vote-confirm-btn'>
+                    Confirm
+                  </Button>
+                  <Button
+                    {...kitButtonProps('quiet', 50)}
+                    onClick={() => setPendingTarget(undefined)}
+                    data-testid='vote-cancel-btn'>
+                    Cancel
+                  </Button>
+                </HStack>
+              ) : (
+                <>
+                  <Button
+                    {...kitButtonProps('amber', 60)}
+                    position='absolute'
+                    left='96px'
+                    top='584px'
+                    w='200px'
+                    isDisabled={!canVote}
+                    onClick={() => setPendingTarget('SKIP')}
+                    data-testid='vote-skip-btn'>
+                    Skip Vote
+                  </Button>
+                  <Text
+                    position='absolute'
+                    left='320px'
+                    top='600px'
+                    fontFamily={KIT_DIGIT_FONT}
+                    fontSize='26px'
+                    color={kitColours.seafoam}>
+                    {phase === 'VOTING' ? 'PICK A PLATE TO VOTE, OR SKIP' : 'TALK IT OVER'}
+                  </Text>
+                </>
+              )}
+
+              <Text
+                position='absolute'
+                right={`${TABLET_WIDTH - 1100}px`}
+                top='598px'
+                fontFamily={KIT_DIGIT_FONT}
+                fontSize='32px'
+                lineHeight={1}
+                color={dialColour}
+                data-testid='meeting-timer'>
+                {phase === 'VOTING' ? 'Voting ends' : 'Voting begins'} in {secondsLeft}s
               </Text>
-              <Button colorScheme='green' onClick={confirmVote} data-testid='vote-confirm-btn'>
-                Confirm
-              </Button>
-              <Button
-                variant='outline'
-                color='white'
-                onClick={() => setPendingTarget(undefined)}
-                data-testid='vote-cancel-btn'>
-                Cancel
-              </Button>
-            </HStack>
-          ) : (
-            <Button
-              colorScheme='blue'
-              isDisabled={!canVote}
-              onClick={() => setPendingTarget('SKIP')}
-              data-testid='vote-skip-btn'>
-              Skip Vote
-            </Button>
-          )}
-        </ModalFooter>
+              <Box position='absolute' left='1116px' top='578px' w='72px' h='72px'>
+                <Image
+                  src={kitArt('timer_dial_ring.png')}
+                  alt=''
+                  position='absolute'
+                  inset={0}
+                  w='72px'
+                />
+                <svg
+                  width='72'
+                  height='72'
+                  viewBox='0 0 72 72'
+                  style={{ position: 'absolute', inset: 0 }}
+                  aria-hidden='true'>
+                  <circle
+                    cx='36'
+                    cy='36'
+                    r={DIAL_RADIUS}
+                    fill='none'
+                    stroke={dialColour}
+                    strokeWidth={DIAL_THICKNESS}
+                    strokeLinecap='round'
+                    strokeDasharray={`${dialLength * timeLeft} ${dialLength}`}
+                    transform='rotate(-90 36 36)'
+                    style={{ transition: 'stroke-dasharray 1s linear' }}
+                  />
+                </svg>
+                <Image
+                  src={kitArt('timer_dial_center.png')}
+                  alt=''
+                  position='absolute'
+                  inset={0}
+                  w='72px'
+                />
+              </Box>
+            </Box>
+          </Box>
+        </ModalBody>
       </ModalContent>
     </Modal>
   );

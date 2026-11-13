@@ -19,21 +19,24 @@ import ChartTask from '../../classes/impostor/tasks/ChartTask';
 import O2FilterTask from '../../classes/impostor/tasks/O2FilterTask';
 import DistributorTask from '../../classes/impostor/tasks/DistributorTask';
 import SampleTask from '../../classes/impostor/tasks/SampleTask';
-import ScanTask from '../../classes/impostor/tasks/ScanTask';
+import ScanTask, { SCAN_DURATION_MS, drawScanRings } from '../../classes/impostor/tasks/ScanTask';
 import O2KeypadTask from '../../classes/impostor/tasks/O2KeypadTask';
 import { newO2Code } from '../../classes/impostor/tasks/O2KeypadEngine';
 import { ShipTask } from '../../classes/impostor/tasks/ShipTask';
 import { preloadTaskPanelFrame } from '../../classes/impostor/tasks/TaskPanelFrame';
 import {
+  EDGE_RANGE,
   StationSpot,
+  assignedPowerRoom,
+  distanceToStation,
   stationInReach,
+  stationsToDo,
   usableStations,
 } from '../../classes/impostor/highlights/StationReach';
-import ImpostorSessionController, {
-  defaultImpostorSettings,
-} from '../../classes/interactable/ImpostorSessionController';
+import ImpostorSessionController from '../../classes/interactable/ImpostorSessionController';
 import { isImpostorArea } from '../../types/TypeUtils';
 import TownGameScene from './TownGameScene';
+import { isPageScrollKey } from './gameFullscreen';
 import CrewFigure, { preloadCrewFigure } from '../../classes/impostor/crew/CrewFigure';
 import { killGapMapPx, preloadCrewKills } from '../../classes/impostor/crew/CrewKill';
 import KillPopup, {
@@ -43,9 +46,73 @@ import KillPopup, {
 } from '../../classes/impostor/crew/KillPopup';
 import { RoomOutline, floorRoomOutlines, killRoom } from '../../classes/impostor/crew/KillRoom';
 import CrewDeath, { preloadCrewDeath } from '../../classes/impostor/crew/CrewDeath';
+import ActionHud, {
+  ACTION_BUTTON_GAP,
+  preloadActionHud,
+} from '../../classes/impostor/hud/ActionHud';
+import {
+  KILL_RANGE_PX,
+  PROTECT_RANGE_PX,
+  REPORT_RANGE_PX,
+  actionHudView,
+  nearestInRange,
+} from '../../classes/impostor/hud/ActionHudState';
+import {
+  KIT_BODY_FONT,
+  KIT_DISPLAY_FONT,
+  KIT_PILL_CAP,
+  KIT_STRIP_HEIGHT,
+  bakeTexture,
+  preloadKitFrames,
+  smoothKitFrames,
+} from '../../classes/impostor/hud/KitStyle';
+import LobbyCounter from '../../classes/impostor/hud/LobbyCounter';
+import ShipMap from '../../classes/impostor/hud/ShipMap';
+import {
+  BlueprintShape,
+  blueprintShapes,
+  roomHeadcounts,
+  roomOfPoint,
+  taskMarkers,
+} from '../../classes/impostor/hud/ShipBlueprint';
+import TaskHud, { TaskHudView } from '../../classes/impostor/hud/TaskHud';
+import { taskBarShare, taskLines } from '../../classes/impostor/hud/TaskHudState';
+import { hasLeftLobby, isLobbyStatus, lobbyUi } from '../../classes/impostor/hud/LobbyUi';
+import { crewProfiles } from '../../classes/impostor/crew/CrewProfile';
+import { nameTagColour } from '../../classes/impostor/crew/NameTag';
+import RemoteCrew, { addNameTag } from '../../classes/impostor/crew/RemoteCrew';
+import {
+  SHIELD_DURATION_MS,
+  showShieldBreak,
+  showShieldBubble,
+} from '../../classes/impostor/crew/ShieldEffects';
+import {
+  MapBox,
+  crewToDraw,
+  lobbyFloor,
+  lobbySpawnArea,
+  LobbySpawnArea,
+  randomLobbySpot,
+  shipLocation,
+  shouldSendShipLocation,
+} from '../../classes/impostor/crew/ShipMotion';
+import {
+  ghostFits,
+  ghostPosition,
+  MapPoint,
+  ShipInterior,
+} from '../../classes/impostor/crew/ShipInterior';
+import {
+  ImpostorTask,
+  ImpostorTaskEffect,
+  ImpostorVisualTask,
+  PlayerLocation,
+} from '../../types/CoveyTownSocket';
 import {
   CREW_COLOURS,
   CrewTuning,
+  GHOST_BOB_PX,
+  GHOST_HOVER_PX,
   KillName,
   TuningStep,
   crewColour,
@@ -80,9 +147,14 @@ export const SHIP_MOVEMENT_SPEED = SHIP_MOVEMENT_SPEED_PX_PER_S / PHYSICS_STEPS_
 /** How far below the physics body's centre the feet are: the bottom of the 72 x 78 collider. */
 const FEET_BELOW_BODY = 39;
 
-const HUD_FONT =
-  'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+/** Half the player's collider width (72 px): how far a ghost's drawing reaches to each side. */
+const GHOST_HALF_WIDTH_PX = 36;
+
+const HUD_FONT = KIT_BODY_FONT;
 const HUD_RES = 3;
+
+/** How see-through this player's figure is once they are a ghost. */
+const GHOST_ALPHA = 0.45;
 
 /** Camera zoom of the ship view: the whole 8842 px wide ship is shown at this scale. */
 const SHIP_ZOOM = 0.4;
@@ -93,11 +165,15 @@ const BASE_VIEW_HEIGHT = 600;
 /** Most pixels the sharp ship view may use, as a multiple of the base 600 px view height. */
 const MAX_RENDER_SCALE = 2;
 
-/** Width of the lobby card, in view units before the camera zoom. */
-const LOBBY_HUD_WIDTH = 900;
+/** The clock painted on the lobby's back wall, in map pixels: the lobby's punch clock. */
+const PUNCH_CLOCK_X = 4900;
+const PUNCH_CLOCK_Y = 160;
 
-/** Height of the lobby card, in view units before the camera zoom. */
-const LOBBY_HUD_HEIGHT = 550;
+/** How close the player must stand to use the punch clock, in map pixels. */
+const PUNCH_CLOCK_REACH = 240;
+
+/** The list of bodies outside a match: always this same empty list. */
+const NO_BODIES: ImpostorSessionController['bodies'] = [];
 
 const HIGHLIGHT_PATH = '/assets/ui/highlights';
 
@@ -149,6 +225,16 @@ const sabotageFixes: ReadonlySet<string> = new Set([
   'O2KeypadAdmin',
 ]);
 
+/** The light yellow glow of anything usable in reach: task stations and the admin table. */
+const USABLE_GLOW = 0xffff88;
+
+/** The leave button's size, in its own drawing pixels (scaled like the other HUD pieces). */
+const LEAVE_BUTTON_WIDTH = 330;
+const LEAVE_BUTTON_HEIGHT = 64;
+
+/** No sabotage is on, so no repair station may be used. */
+const noSabotageFixes: ReadonlySet<string> = new Set();
+
 /** Width and height of the E key hint, in map pixels. */
 const KEY_HINT_SIZE = 54;
 
@@ -194,7 +280,14 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _spawnY = 0;
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** Where a boarding crewmate may appear: the lobby's wooden floor, off the benches. */
+  private _lobbySpawnArea?: LobbySpawnArea;
+
   private _lastGameStatus?: string;
+
+  /** Whether this player was in the lobby's crew at the last lobby update. */
+  private _wasLobbyPlayer = false;
 
   /**
    * The Matter body for the lobby doorway (Task DS-3: "Lobby door closes when a game
@@ -217,6 +310,69 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   /** Whether the emergency button is popped up (the player is at the table). */
   private _emergencyButtonShown = false;
+
+  /** The Kill and Report buttons in the bottom right corner. */
+  private _actionHud!: ActionHud;
+
+  /** True while a kill or report is on its way to the server, so a double press sends one. */
+  private _actionPending = false;
+
+  /** The bodies the server says are on the floor, drawn by the dead player's ID. */
+  private readonly _bodies = new Map<string, CrewDeath>();
+
+  /** True once this player has died in the match (not a dev test): they walk as a ghost. */
+  private _isGhost = false;
+
+  /** The map's size in map pixels; a ghost drifting through walls stays inside it. */
+  private _mapSize = { width: 0, height: 0 };
+
+  /** The inside of the ship's outer line, which a ghost may not leave. */
+  private _shipInterior?: ShipInterior;
+
+  /** The ghost's last position inside the ship, to slide back to when a move takes it out. */
+  private _ghostSpot?: MapPoint;
+
+  /** Every room and hallway outline, for the M map and the rooms named in the task list. */
+  private _blueprint: BlueprintShape[] = [];
+
+  /** The task bar and this player's task list, in a match. */
+  private _taskHud?: TaskHud;
+
+  /** The task HUD's view, and what it was worked out from (so it is redone only on a change). */
+  private _taskHudView?: TaskHudView;
+
+  private _taskHudFrom: unknown[] = [];
+
+  /** The ship map opened with M. */
+  private _shipMap?: ShipMap;
+
+  /** The leave button always on screen, bottom left. */
+  private _leaveButton?: Phaser.GameObjects.Container;
+
+  /** The map table in Admin, which opens the admin map (its collider on the ship map). */
+  private _adminTable?: MapBox;
+
+  /** The last stopped kill whose shield this Impostor has seen shatter (see _showShieldBreaks). */
+  private _shieldBreakSeen?: number;
+
+  /** The admin table's light yellow glow, shown while this player can use it. */
+  private _adminGlow?: Phaser.GameObjects.Image;
+
+  /** Other crewmates' scans playing now: the light around each, and when it stops on its own. */
+  private readonly _othersScans = new Map<
+    string,
+    { beam: Phaser.GameObjects.Graphics; endsAt: number }
+  >();
+
+  /** True while the pop-up for this player's own death in the match is playing. */
+  private _realDeathPlaying = false;
+
+  /** This player's name, floating above their figure, with the text and colour it now shows. */
+  private _nameTag?: Phaser.GameObjects.Text;
+
+  private _nameTagText = '';
+
+  private _nameTagColour = '';
 
   /** The emergency button's pop animation, from 0 (hidden) to 1 (full size); tweened. */
   private readonly _emergencyPop = { value: 0 };
@@ -257,15 +413,6 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _lobbyHUD?: Phaser.GameObjects.Container;
 
-  /** In-game task progress HUD, separate from the lobby. */
-  private _taskHUD?: Phaser.GameObjects.Container;
-
-  /** Refreshes the private task list when assignments or progress change. */
-  private _tasksChangedListener?: () => void;
-
-  /** Refreshes the shared taskbar when overall progress changes. */
-  private _taskProgressChangedListener?: () => void;
-
   private _leaveConfirmDialog?: Phaser.GameObjects.Container;
 
   private _isPausedForDialog = false;
@@ -284,6 +431,20 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   /** The player drawn as the crew figure, over the invisible physics sprite. */
   private _crew?: CrewFigure;
+
+  /** The other crewmates aboard, drawn where the server says they are. */
+  private _remoteCrew?: RemoteCrew;
+
+  /** This player's ship position now, which the movement heartbeat resends while walking. */
+  private _shipLocation?: PlayerLocation;
+
+  /** The ship position sent last; undefined while this player is not aboard. */
+  private _lastSentShip?: PlayerLocation;
+
+  /** The stations allowed in the match (see _allowedStations), and the task list they came from. */
+  private _allowed: ReadonlySet<string> = new Set();
+
+  private _allowedFrom?: ReadonlyArray<ImpostorTask>;
 
   /** Walk animation, size and speed; dev keys can change them live. */
   private _tuning: CrewTuning = { ...defaultTuning };
@@ -311,15 +472,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _meetingSeats: { name: string; x: number; y: number }[] = [];
 
-  private _lobbyStatusText?: Phaser.GameObjects.Text;
+  /** The crew counter in the top left corner; its container is _lobbyHUD. */
+  private _lobbyCounter?: LobbyCounter;
 
-  private _lobbyRosterText?: Phaser.GameObjects.Text;
+  /** The glow around the punch clock and the label above it, shown while the lobby is. */
+  private _clockGlow?: Phaser.GameObjects.Image;
 
-  private _lobbySettingsSummaryText?: Phaser.GameObjects.Text;
+  /** The server's list of bodies that was drawn last, so an unchanged list is not gone over. */
+  private _bodiesSeen?: ImpostorSessionController['bodies'];
 
-  private _lobbySettingsBtnContainer?: Phaser.GameObjects.Container;
-
-  private _lobbyStartBtnContainer?: Phaser.GameObjects.Container;
+  private _clockLabel?: Phaser.GameObjects.Text;
 
   private _isSettingsModalOpen = false;
 
@@ -386,6 +548,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
     preloadKillFloors(this);
     this.load.image('hud-use', '/assets/ui/hud/btn_use.png');
     this.load.image('hud-use-disabled', '/assets/ui/hud/btn_use_disabled.png');
+    preloadActionHud(this);
+    preloadKitFrames(this);
   }
 
   /**
@@ -442,6 +606,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     // Use the image dimensions for the camera bounds.
     const mapWidth = background.width;
     const mapHeight = background.height;
+    this._mapSize = { width: mapWidth, height: mapHeight };
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Every task
     // station on the map; the one this player may use and is near glows (in this browser only),
     // instead of a "Press [E] to interact" label.
@@ -474,6 +639,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. The rooms
     // the kill pop-up can show the floor of; the pop-up is made ready now, so dying is smooth.
     this._killRooms = floorRoomOutlines(map.objects.flatMap(layer => layer.objects));
+    this._blueprint = blueprintShapes(map.objects.flatMap(layer => layer.objects));
     this._victimKill = pickKill(Math.random());
     prepareKillPopup(this, this._victimKill);
     this.events.once('shutdown', () => freeSharpKill(this, this._victimKill));
@@ -495,6 +661,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
       };
     }
     this._createEmergencyButton();
+    this._createActionHud();
+    smoothKitFrames(this, Phaser.Textures.FilterMode.LINEAR);
     this._createHullCannon();
     // Using the original Covey.Town character sprite
     this._player = this.matter.add.sprite(450, 300, 'atlas', 'misa-front');
@@ -525,6 +693,64 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     this._spawnX = spawnObject.x;
     this._spawnY = spawnObject.y;
+    // Boarding crewmates appear at random on the lobby's wooden floor, between the lockers and
+    // off the benches (Kush, Nov 11). Without those colliders they spawn on the spawn seat.
+    // The colliders are polygons (no width or height of their own), so measure their points.
+    const shapes = map.objects.flatMap(layer => layer.objects);
+    const pointsOf = (found: typeof shapes[number]): Array<{ x: number; y: number }> => {
+      const left = found.x ?? 0;
+      const top = found.y ?? 0;
+      return found.polygon?.length
+        ? found.polygon.map(point => ({ x: left + (point.x ?? 0), y: top + (point.y ?? 0) }))
+        : [
+            { x: left, y: top },
+            { x: left + (found.width ?? 0), y: top + (found.height ?? 0) },
+          ];
+    };
+    const boxOf = (found: typeof shapes[number]): MapBox | undefined => {
+      const points = pointsOf(found);
+      const xs = points.map(point => point.x);
+      const ys = points.map(point => point.y);
+      const box = {
+        x: Math.min(...xs),
+        y: Math.min(...ys),
+        width: Math.max(...xs) - Math.min(...xs),
+        height: Math.max(...ys) - Math.min(...ys),
+      };
+      return box.width > 0 && box.height > 0 ? box : undefined;
+    };
+    const collider = (name: string): MapBox | undefined => {
+      const found = shapes.find(o => o.name === name);
+      return found ? boxOf(found) : undefined;
+    };
+    const westLockers = collider('Lobby Lockers West');
+    const eastLockers = collider('Lobby Lockers East');
+    const benches = [collider('Lobby Bench West'), collider('Lobby Bench East')].filter(
+      (bench): bench is MapBox => bench !== undefined,
+    );
+    this._adminTable = collider('Admin Map Table');
+    // AI assistance: written with Claude Code, prompted by Kush. The ship's outer line, from its
+    // rooms, hallways and walls, so a ghost never floats out into space.
+    const collisionShapes = map.getObjectLayer('Collision')?.objects ?? [];
+    const hullShapes = [...collisionShapes, ...shapes.filter(o => o.type === 'ShipRoom')]
+      .filter(o => (o.polygon?.length ?? 0) >= 3)
+      .map(pointsOf);
+    this._shipInterior =
+      hullShapes.length > 0
+        ? new ShipInterior(hullShapes, this._mapSize.width, this._mapSize.height)
+        : undefined;
+    if (westLockers && eastLockers) {
+      const floor = lobbyFloor(
+        westLockers,
+        eastLockers,
+        shapes.filter(o => o.name === 'Wall Face').flatMap(pointsOf),
+        shapes
+          .filter(o => o.name === 'Wall')
+          .map(boxOf)
+          .filter((wall): wall is MapBox => wall !== undefined),
+      );
+      this._lobbySpawnArea = floor ? lobbySpawnArea(floor, benches) : undefined;
+    }
     this.resetPlayerToSpawn();
     this._createCrew();
 
@@ -627,7 +853,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
             x: body.position.x + (expectedCenterX - actualCenterX),
             y: body.position.y + (expectedCenterY - actualCenterY),
           },
-          true,
+          // AI assistance: Claude Code, prompted by Kush. Not true: that turns this shift into
+          // a velocity, and a wall with a velocity throws a player touching it ~140 px away
+          // every few steps (the snap-back at the top Cafeteria wall, Nov 11).
+          false,
         );
       }
     });
@@ -640,17 +869,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     this._createLobbyDoor(map);
     this._createLobbyHUD();
+    this._createTaskHudAndMap();
+    this._createLeaveButton();
+    this._listenForTaskEffects();
+    this._createPunchClock();
+    this._keepPageStill();
+    this._hideTownScene();
 
     this._gameUpdatedListener = () => {
       this._updateLobbyHUD();
-      this._updateTaskHUD();
-    };
-    this._tasksChangedListener = () => {
-      this._updateTaskHUD();
-    };
-
-    this._taskProgressChangedListener = () => {
-      this._updateTaskHUD();
     };
     const onExitShip = () => {
       this._leaveShip();
@@ -680,10 +907,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._townController?.addListener('exitImpostorShip', onExitShip);
     this._townController?.addListener('forceMove', onForceMove);
 
-    this._sessionController?.addListener('tasksChanged', this._tasksChangedListener);
-    this._sessionController?.addListener('taskProgressChanged', this._taskProgressChangedListener);
     this._updateLobbyHUD();
-    this._updateTaskHUD();
     this.events.once('shutdown', () => {
       this._sessionController?.removeListener('openSettings', onOpenSettings);
       this._sessionController?.removeListener('closeSettings', onCloseSettings);
@@ -707,22 +931,6 @@ export default class ImpostorShipScene extends Phaser.Scene {
         this._lobbyHUD.destroy();
         this._lobbyHUD = undefined;
       }
-      if (this._tasksChangedListener) {
-        this._sessionController?.removeListener('tasksChanged', this._tasksChangedListener);
-        this._tasksChangedListener = undefined;
-      }
-
-      if (this._taskProgressChangedListener) {
-        this._sessionController?.removeListener(
-          'taskProgressChanged',
-          this._taskProgressChangedListener,
-        );
-        this._taskProgressChangedListener = undefined;
-      }
-      if (this._taskHUD) {
-        this._taskHUD.destroy();
-        this._taskHUD = undefined;
-      }
       if (this._lobbyDoorGraphic) {
         this._lobbyDoorGraphic.destroy();
         this._lobbyDoorGraphic = undefined;
@@ -738,6 +946,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
       if (this._isSettingsModalOpen || this._townController.paused) {
         return;
       }
+      // The Escape that closes the map must not also leave the ship.
+      if (this._shipMap?.isOpen) {
+        this._shipMap.close();
+        return;
+      }
+      // The Escape that closes the lobby screen must not also leave the ship.
+      if (lobbyUi.isOpen || lobbyUi.closedWithin(300)) {
+        return;
+      }
       if (this._leaveConfirmDialog) {
         this._closeLeaveConfirmDialog();
         return;
@@ -749,40 +966,18 @@ export default class ImpostorShipScene extends Phaser.Scene {
         return;
       }
 
-      const status = this._sessionController?.status;
-      if (status === 'IN_PROGRESS') {
-        this._showLeaveConfirmDialog();
-      } else {
-        await this._leaveShip();
-      }
+      // A stray Escape must never end anyone's game: it always asks first (Kush, Nov 10).
+      this._showLeaveConfirmDialog();
     });
 
+    // Enter confirms the leave dialog (Escape cancels it). The dialog itself sets
+    // _isPausedForDialog, so that flag must not stop this.
     this.input.keyboard?.on('keydown-ENTER', async () => {
-      if (this._isPausedForDialog || this._townController.paused || this._isSettingsModalOpen) {
+      if (!this._leaveConfirmDialog || this._townController.paused || this._isSettingsModalOpen) {
         return;
       }
-      if (this._leaveConfirmDialog) {
-        this._closeLeaveConfirmDialog();
-        await this._leaveShip();
-        return;
-      }
-      if (!this._openTask() && this._lobbyHUD?.visible && this._sessionController?.isHost) {
-        if (this._sessionController.canStart) {
-          try {
-            await this._sessionController.startGame();
-          } catch (err) {
-            console.error('Failed to start game:', err);
-            this._showToastNotice(`Error starting match: ${(err as Error).message}`);
-          }
-        } else {
-          const players = this._sessionController.players;
-          const minPlayers = this._sessionController.minPlayers;
-          this._showToastNotice(
-            `Need at least ${minPlayers} players to start ` +
-              `(${players.length}/${minPlayers} joined)`,
-          );
-        }
-      }
+      this._closeLeaveConfirmDialog();
+      await this._leaveShip();
     });
   }
 
@@ -798,6 +993,384 @@ export default class ImpostorShipScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this._updateInput();
     this._stepPhysics(delta);
+    this._keepGhostInShip();
+    this._updateTaskHudAndMap();
+    this._placeLeaveButton();
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * The leave button that is always on screen, bottom left: "ESC  LEAVE GAME". Pressing Escape
+   * or clicking it asks first (the leave dialog), so a stray key never ends anyone's game.
+   */
+  private _createLeaveButton(): void {
+    const linear = Phaser.Textures.FilterMode.LINEAR;
+    const edge = 4;
+    const plateKey = bakeTexture(
+      this,
+      'leave-button-plate',
+      LEAVE_BUTTON_WIDTH + edge * 2,
+      LEAVE_BUTTON_HEIGHT + edge * 2,
+      linear,
+      pen => {
+        pen.fillStyle(0x2a1e35, 0.9);
+        pen.fillRoundedRect(edge, edge, LEAVE_BUTTON_WIDTH, LEAVE_BUTTON_HEIGHT, 32);
+        pen.lineStyle(4, 0xe8574a, 1);
+        pen.strokeRoundedRect(edge, edge, LEAVE_BUTTON_WIDTH, LEAVE_BUTTON_HEIGHT, 32);
+      },
+    );
+    const capKey = bakeTexture(this, 'leave-button-cap', 84, 46, linear, pen => {
+      pen.fillStyle(0x2a1e35, 1);
+      pen.fillRoundedRect(0, 0, 84, 46, 10);
+      pen.fillStyle(0xf4e6c8, 1);
+      pen.fillRoundedRect(3, 3, 78, 38, 8);
+    });
+    const middle = LEAVE_BUTTON_HEIGHT / 2;
+    const cap = this.add.image(16 + 42, middle, capKey);
+    const capText = this.add
+      .text(16 + 42, middle - 1, 'ESC', {
+        fontFamily: KIT_DISPLAY_FONT,
+        fontSize: '22px',
+        color: '#2a1e35',
+        resolution: 2,
+      })
+      .setOrigin(0.5);
+    const label = this.add
+      .text(116, middle, 'LEAVE GAME', {
+        fontFamily: KIT_DISPLAY_FONT,
+        fontSize: '24px',
+        color: '#f4e6c8',
+        resolution: 2,
+      })
+      .setOrigin(0, 0.5);
+    const hit = this.add
+      .zone(LEAVE_BUTTON_WIDTH / 2, middle, LEAVE_BUTTON_WIDTH, LEAVE_BUTTON_HEIGHT)
+      .setScrollFactor(0)
+      .setInteractive({ useHandCursor: true });
+    hit.on('pointerdown', () => {
+      if (!this._leaveConfirmDialog && !this._townController.paused) {
+        this._showLeaveConfirmDialog();
+      }
+    });
+    hit.on('pointerover', () => label.setColor('#ffffff'));
+    hit.on('pointerout', () => label.setColor('#f4e6c8'));
+    this._leaveButton = this.add
+      .container(0, 0, [
+        this.add.image(-edge, -edge, plateKey).setOrigin(0, 0),
+        cap,
+        capText,
+        label,
+        hit,
+      ])
+      .setScrollFactor(0)
+      .setDepth(890);
+    this.events.once('shutdown', () => {
+      this._leaveButton = undefined;
+    });
+  }
+
+  /** Keeps the leave button in the view's bottom left corner, at a fixed on-screen size. */
+  private _placeLeaveButton(): void {
+    const button = this._leaveButton;
+    if (!button) {
+      return;
+    }
+    const camera = this.cameras.main;
+    const { zoom } = camera;
+    const scale = 0.5 * this._renderScale;
+    const margin = 16 * this._renderScale;
+    const screenX = margin;
+    const screenY = camera.height - margin - LEAVE_BUTTON_HEIGHT * scale;
+    const middleX = camera.width / 2;
+    const middleY = camera.height / 2;
+    button
+      .setPosition(middleX + (screenX - middleX) / zoom, middleY + (screenY - middleY) / zoom)
+      .setScale(scale / zoom)
+      .setVisible(!this._leaveConfirmDialog);
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Builds the task HUD (the crew's task bar and this player's task list, shown in a match) and
+   * the ship map, which M opens and closes. M is ignored while typing in a text box, and while a
+   * task, the lobby screen or a meeting is open.
+   */
+  private _createTaskHudAndMap(): void {
+    this._taskHud = new TaskHud(this, this._renderScale);
+    this._createAdminGlow();
+    this._shipMap = new ShipMap(this, this._blueprint, this._mapSize);
+    const onMapKey = () => {
+      const active = typeof document === 'undefined' ? null : document.activeElement;
+      const typing = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+      if (typing || lobbyUi.isOpen || this._openTask() || this._townController.paused) {
+        return;
+      }
+      this._shipMap?.toggle();
+    };
+    this.input.keyboard?.on('keydown-M', onMapKey);
+    this.events.once('shutdown', () => {
+      this.input.keyboard?.off('keydown-M', onMapKey);
+      this._taskHud?.destroy();
+      this._taskHud = undefined;
+      this._shipMap?.destroy();
+      this._shipMap = undefined;
+      this._taskHudView = undefined;
+      this._taskHudFrom = [];
+    });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Tells the server this player's visual task is playing, so the others see it. Only a living
+   * Crewmate's real task in a match is shown (the server checks it too), so nothing is sent from
+   * the lobby's practice, by a ghost or by an Impostor.
+   *
+   * @param kind which visual task
+   * @param station its station
+   * @param ending for a scan, true once it has stopped
+   */
+  private _sendTaskEffect(kind: ImpostorVisualTask, station: string, ending?: boolean): void {
+    const session = this._sessionController;
+    const crewmate = session?.status === 'IN_PROGRESS' && session.myRole === 'Crewmate';
+    if (!session || !crewmate || !session.isPlayer || session.isGhost) {
+      return;
+    }
+    session.showTaskEffect(kind, station, ending).catch(() => {
+      // Refused (the task was not this player's): the others simply do not see it.
+    });
+  }
+
+  /**
+   * Shows the other crewmates' visual tasks as they play: the hull cannon fires for asteroid
+   * shots, garbage floats out of Storage, and scanner light rises around a crewmate on the pad.
+   */
+  private _listenForTaskEffects(): void {
+    const onEffect = (effect: ImpostorTaskEffect) => {
+      if (effect.kind === 'asteroids') {
+        this._fireHullCannon();
+      } else if (effect.kind === 'garbage') {
+        this._floatGarbageOut(effect.station);
+      } else if (effect.ending) {
+        this._othersScans.get(effect.playerID)?.beam.destroy();
+        this._othersScans.delete(effect.playerID);
+      } else {
+        const beam =
+          this._othersScans.get(effect.playerID)?.beam ?? this.add.graphics().setDepth(700);
+        // A scan that is never ended (a lost message) stops on its own soon after it would.
+        this._othersScans.set(effect.playerID, {
+          beam,
+          endsAt: this.time.now + SCAN_DURATION_MS + 1500,
+        });
+      }
+    };
+    this._townController.addListener('impostorTaskEffect', onEffect);
+    const draw = () => this._drawOthersScans();
+    this.events.on('postupdate', draw);
+    this.events.once('shutdown', () => {
+      this._townController.removeListener('impostorTaskEffect', onEffect);
+      this.events.off('postupdate', draw);
+      this._othersScans.forEach(scan => scan.beam.destroy());
+      this._othersScans.clear();
+    });
+  }
+
+  /** Draws each other crewmate's scan around where they stand, and ends the ones that are over. */
+  private _drawOthersScans(): void {
+    this._othersScans.forEach((scan, playerID) => {
+      const player = this._townController.players.find(each => each.id === playerID);
+      if (!player || this.time.now > scan.endsAt) {
+        scan.beam.destroy();
+        this._othersScans.delete(playerID);
+        return;
+      }
+      drawScanRings(scan.beam, player.location, this.time.now);
+    });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * The admin table's glow: a light yellow rounded outline around the table, pulsing like the
+   * task stations' outlines, shown only while this player is in reach of it.
+   */
+  private _createAdminGlow(): void {
+    const table = this._adminTable;
+    if (!table) {
+      return;
+    }
+    const pad = 22;
+    const width = Math.round(table.width + pad * 2);
+    const height = Math.round(table.height + pad * 2);
+    const key = bakeTexture(
+      this,
+      'admin-table-glow',
+      width,
+      height,
+      Phaser.Textures.FilterMode.LINEAR,
+      pen => {
+        pen.lineStyle(26, 0xffffff, 0.35);
+        pen.strokeRoundedRect(8, 8, width - 16, height - 16, 26);
+        pen.lineStyle(11, 0xffffff, 1);
+        pen.strokeRoundedRect(8, 8, width - 16, height - 16, 26);
+      },
+    );
+    this._adminGlow = this.add
+      .image(table.x - pad, table.y - pad, key)
+      .setOrigin(0, 0)
+      .setTint(USABLE_GLOW)
+      .setDepth(0.2)
+      .setVisible(false);
+    this.tweens.add({
+      targets: this._adminGlow,
+      alpha: { from: 1, to: 0.45 },
+      duration: 700,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.InOut',
+    });
+    this.events.once('shutdown', () => {
+      this._adminGlow = undefined;
+    });
+  }
+
+  /** Whether this player stands at the admin map table (a dead player lying down cannot). */
+  private _atAdminTable(): boolean {
+    const table = this._adminTable;
+    if (!table || this._selfDead) {
+      return false;
+    }
+    const spot = { name: 'AdminMapTable', x: table.x, y: table.y, bounds: table };
+    return distanceToStation(this._player, spot) <= EDGE_RANGE;
+  }
+
+  /**
+   * Where every living player in the game is now, for the admin map's headcount: this player
+   * (unless a ghost) and the others this browser knows about. Ghosts are never counted.
+   */
+  private _livingPositions(): Array<{ x: number; y: number }> {
+    const session = this._sessionController;
+    if (!session) {
+      return [];
+    }
+    const ourID = this._townController.ourPlayer.id;
+    const inMatch = session.status === 'IN_PROGRESS';
+    const dead = new Set(inMatch ? session.deadPlayers.map(each => each.id) : []);
+    const inGame = new Set(session.players.map(each => each.id));
+    const positions: Array<{ x: number; y: number }> = [];
+    if (!this._isGhost && !this._selfDead) {
+      positions.push({ x: this._player.x, y: this._player.y });
+    }
+    this._townController.players.forEach(each => {
+      if (each.id !== ourID && inGame.has(each.id) && !dead.has(each.id)) {
+        positions.push(each.location);
+      }
+    });
+    return positions;
+  }
+
+  /** The middle of a station on the map, for its mark on the ship map. */
+  private _stationAt(name: string): { x: number; y: number } | undefined {
+    const station = this._stations.find(each => each.name === name);
+    if (!station) {
+      return undefined;
+    }
+    const box = station.bounds;
+    return box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : station;
+  }
+
+  /**
+   * Shows the task HUD in a match (worked out again only when the tasks or the crew's count
+   * change) and keeps the map up to date while it is open. A meeting closes the map.
+   */
+  private _updateTaskHudAndMap(): void {
+    const session = this._sessionController;
+    const inMatch = !!session && session.status === 'IN_PROGRESS' && session.isPlayer;
+    const impostor = inMatch && session?.myRole === 'Impostor';
+    if (!inMatch || !session) {
+      this._taskHud?.update(undefined);
+    } else {
+      const from = [session.tasks, session.tasksCompleted, session.totalTasks, impostor];
+      if (!this._taskHudView || from.some((value, i) => value !== this._taskHudFrom[i])) {
+        this._taskHudFrom = from;
+        this._taskHudView = {
+          lines: taskLines(session.tasks, station => {
+            const at = this._stationAt(station);
+            return at ? roomOfPoint(at, this._blueprint) : undefined;
+          }),
+          impostor,
+          share: taskBarShare(session.tasksCompleted, session.totalTasks),
+        };
+      }
+      this._taskHud?.update(this._taskHudView);
+    }
+    this._taskHud?.place();
+    if (this._townController.paused) {
+      this._shipMap?.close();
+    }
+    if (this._shipMap?.isOpen) {
+      this._shipMap.update({
+        impostor,
+        markers: inMatch && session ? taskMarkers(session.tasks, s => this._stationAt(s)) : [],
+        headcounts:
+          this._shipMap.mode === 'admin'
+            ? roomHeadcounts(this._livingPositions(), this._blueprint)
+            : undefined,
+        me: {
+          x: this._player.x,
+          y: this._player.y,
+          colour: crewColour(this._townController.ourPlayer.id),
+        },
+      });
+    }
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Lets this player's ghost drift through walls (DS-13), or makes them solid again. The body
+   * becomes a sensor: the physics still moves it, but walls no longer stop it.
+   *
+   * @param through true for a ghost
+   */
+  private _passThroughWalls(through: boolean): void {
+    this._player?.setSensor(through);
+  }
+
+  /**
+   * A ghost going through walls must stay inside the ship's outer line (Kush, Nov 11): a move
+   * that would take it out slides along the hull or is undone. Without the ship's shape it is
+   * held at the map's edge instead.
+   */
+  private _keepGhostInShip(): void {
+    if (!this._isGhost || !this._player) {
+      this._ghostSpot = undefined;
+      return;
+    }
+    const here = { x: this._player.x, y: this._player.y };
+    if (this._shipInterior) {
+      // The drawn ghost stands on its feet below the collider's centre, floats up to its full
+      // hover, and is about as wide as the collider.
+      const reach = {
+        abovePx: this._tuning.figureHeightMapPx + GHOST_HOVER_PX + GHOST_BOB_PX - FEET_BELOW_BODY,
+        belowPx: FEET_BELOW_BODY,
+        sidePx: GHOST_HALF_WIDTH_PX,
+      };
+      if (ghostFits(here, this._shipInterior, reach) || !this._ghostSpot) {
+        this._ghostSpot = ghostFits(here, this._shipInterior, reach) ? here : undefined;
+        return;
+      }
+      const spot = ghostPosition(this._ghostSpot, here, this._shipInterior, reach);
+      this._player.setPosition(spot.x, spot.y);
+      this._ghostSpot = spot;
+      return;
+    }
+    if (this._mapSize.width === 0) {
+      return;
+    }
+    const margin = 60;
+    const x = Phaser.Math.Clamp(this._player.x, margin, this._mapSize.width - margin);
+    const y = Phaser.Math.Clamp(this._player.y, margin, this._mapSize.height - margin);
+    if (x !== this._player.x || y !== this._player.y) {
+      this._player.setPosition(x, y);
+    }
   }
 
   /**
@@ -832,8 +1405,28 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _updateInput(): void {
     this._syncLobbyDoor();
     this._reportFinishedTasks();
+    this._syncBodies();
+    this._updateGhost();
+    this._updateActionHud();
     this._placeLobbyHUD();
-    if (this._isPausedForDialog || this._openTask() || this._townController.paused) {
+    const atClock = this._atPunchClock();
+    // At the admin map the player stands still; E (or Escape) puts it away.
+    if (this._shipMap?.isOpen && this._shipMap.mode === 'admin') {
+      const still = this._player.body as MatterJS.BodyType;
+      this.matter.body.setVelocity(still, { x: 0, y: 0 });
+      this._showWalk(0, 0);
+      this._adminGlow?.setVisible(false);
+      if (Phaser.Input.Keyboard.JustDown(this._interactKey)) {
+        this._shipMap.close();
+      }
+      return;
+    }
+    if (
+      this._isPausedForDialog ||
+      this._openTask() ||
+      this._townController.paused ||
+      lobbyUi.isOpen
+    ) {
       const body = this._player.body as MatterJS.BodyType;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
       return;
@@ -853,17 +1446,20 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
 
     // Only stations this player may use can glow: those with a task screen, not finished yet, and
-    // ready (see _isReady for the two pairs of tasks).
+    // ready (see _isReady for the two pairs of tasks). In a match, also only the stations of this
+    // player's own tasks (the server hands them out) and the sabotage fixes; the lobby is practice.
+    // A sabotage repair station (O2 keypads, lights) glows only while its sabotage is on.
+    const activeFixes = this._activeSabotageFixes();
     const usable = usableStations(
       this._sessionController?.myRole,
-      this._tasks.map(task => ({
-        name: task.objectName,
-        completed: task.isCompleted,
-        ready:
-          this._mayUseStation(task.objectName) &&
-          this._isReady(task) &&
-          this._isNextWiringStation(task),
-      })),
+      this._tasks
+        .filter(task => !sabotageFixes.has(task.objectName) || activeFixes.has(task.objectName))
+        .map(task => ({
+          name: task.objectName,
+          completed: task.isCompleted,
+          ready: this._isReady(task),
+        })),
+      this._allowedStations(),
     );
     this._stationInReach = stationInReach(
       this._player,
@@ -883,9 +1479,32 @@ export default class ImpostorShipScene extends Phaser.Scene {
     );
     this._placeEmergencyButton();
 
-    if (this._stationInReach && Phaser.Input.Keyboard.JustDown(this._interactKey)) {
+    // Read every frame, so a press away from everything is not kept for the next thing reached.
+    const pressedUse = Phaser.Input.Keyboard.JustDown(this._interactKey);
+    if (this._stationInReach && pressedUse) {
       this._useStationInReach();
       return;
+    }
+    if (!this._stationInReach && atClock) {
+      this._keyHint
+        .setPosition(PUNCH_CLOCK_X + 46 + KEY_HINT_SIZE / 2, PUNCH_CLOCK_Y)
+        .setVisible(true);
+      if (pressedUse) {
+        this._openLobby();
+        return;
+      }
+    }
+    const table = this._adminTable;
+    const atTable = !this._stationInReach && !atClock && !!table && this._atAdminTable();
+    this._adminGlow?.setVisible(atTable);
+    if (atTable && table) {
+      this._keyHint
+        .setPosition(table.x + table.width + KEY_HINT_SIZE, table.y + table.height / 2)
+        .setVisible(true);
+      if (pressedUse) {
+        this._shipMap?.open('admin');
+        return;
+      }
     }
 
     const body = this._player.body as MatterJS.BodyType;
@@ -911,15 +1530,32 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._showWalk(dx, dy);
   }
 
-  /** Determines whether the player may use a given station.
-   *  Returns true if the station is usable by the player. */
-  private _mayUseStation(name: string): boolean {
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * The stations this player may use during a match: their own still to do and the sabotage
+   * fixes. Undefined outside a match, where every station is open for practice.
+   */
+  private _allowedStations(): ReadonlySet<string> | undefined {
     const session = this._sessionController;
-    return (
-      session?.status !== 'IN_PROGRESS' ||
-      sabotageFixes.has(name) ||
-      session.tasks.some(task => task.stationIds.includes(name))
-    );
+    if (session?.status !== 'IN_PROGRESS' || !session.isPlayer) {
+      return undefined;
+    }
+    const tasks = session.tasks;
+    if (tasks !== this._allowedFrom) {
+      this._allowedFrom = tasks;
+      this._allowed = new Set([...stationsToDo(tasks), ...this._activeSabotageFixes()]);
+    }
+    return this._allowed;
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * The sabotage repair stations to open now: those of a sabotage that is on. The game has no
+   * running sabotage yet (Nick's sabotage system will add it), so for now there are none, and the
+   * O2 keypads and the lights panel never glow, in the lobby or in a match (Kush, Nov 10).
+   */
+  private _activeSabotageFixes(): ReadonlySet<string> {
+    return noSabotageFixes;
   }
 
   /** Records the direction walked; the crew figure faces it and plays its walk while it is set. */
@@ -935,12 +1571,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _createCrew(): void {
     this._player.setVisible(false);
     this._crew = new CrewFigure(this, crewColour(this._townController.ourPlayer.id));
+    this._remoteCrew = new RemoteCrew(this, this._textResolution, FEET_BELOW_BODY);
     const draw = () => this._updateCrew();
     this.events.on('postupdate', draw);
     const devKeys = this._devCrewKeys();
     this.events.once('shutdown', () => {
       this.events.off('postupdate', draw);
       devKeys.forEach(([event, handler]) => this.input.keyboard?.off(event, handler));
+      this._stopSendingShipPosition();
+      this._remoteCrew?.destroy();
+      this._remoteCrew = undefined;
       this._crew?.destroy();
       this._crew = undefined;
       this._clearKillTests();
@@ -1002,6 +1642,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
     this._killPopup = undefined;
     popup.fadeOut();
+    if (this._realDeathPlaying) {
+      // In a real match the server's body is drawn by _syncBodies; this player walks on as a ghost.
+      this._realDeathPlaying = false;
+      this._becomeGhost();
+      return;
+    }
     this._selfDead = true;
     this._crew.setVisible(false);
     this._deaths.push(
@@ -1042,14 +1688,110 @@ export default class ImpostorShipScene extends Phaser.Scene {
       }
     }
     this._deaths.forEach(death => death.update(dtMs));
+    this._bodies.forEach(body => body.update(dtMs));
     const intent = this._walkIntent;
     const walking = intent.x !== 0 || intent.y !== 0;
+    const walkingNow = walking && !this._openTask() && !this._isPausedForDialog;
     this._crew?.update(
       this._player.x,
       this._player.y + FEET_BELOW_BODY,
       this.game.loop.delta,
       intent.x,
-      walking && !this._openTask() && !this._isPausedForDialog,
+      walkingNow,
+      this._tuning,
+    );
+    this._updateNameTag();
+    this._sendShipPosition(walkingNow && !lobbyUi.isOpen && !this._townController.paused);
+    this._drawRemoteCrew(dtMs);
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Tells the server where this player is in the ship, so the rest of the crew sees them walk.
+   * Only a player in the game sends (the server keeps their ship positions out of town areas):
+   * a start, a stop, a turn or a nudge at once, and while walking the movement heartbeat resends
+   * every 100 ms. Before, the ship sent nothing, so nobody saw anyone else move.
+   *
+   * @param walking whether this player is walking this frame
+   */
+  private _sendShipPosition(walking: boolean): void {
+    const session = this._sessionController;
+    if (!session || !session.isPlayer || session.status === 'OVER') {
+      this._stopSendingShipPosition();
+      return;
+    }
+    const intent = walking ? this._walkIntent : { x: 0, y: 0 };
+    const next = shipLocation(
+      this._player.x,
+      this._player.y,
+      intent.x,
+      intent.y,
+      this._lastSentShip?.rotation,
+    );
+    this._shipLocation = next;
+    if (!this._lastSentShip) {
+      this._townController.startMovementHeartbeat(() => this._shipLocation);
+    }
+    if (shouldSendShipLocation(this._lastSentShip, next)) {
+      this._townController.emitMovement(next);
+      this._lastSentShip = next;
+    }
+  }
+
+  /** Stops sending ship positions (leaving the ship, or the game ended). */
+  private _stopSendingShipPosition(): void {
+    if (this._lastSentShip) {
+      this._townController.stopMovementHeartbeat();
+    }
+    this._lastSentShip = undefined;
+    this._shipLocation = undefined;
+  }
+
+  /**
+   * Draws the other crewmates aboard where the server last said they were, with their names. A
+   * living player never sees a ghost; a ghost sees everyone, the other ghosts see-through. An
+   * Impostor sees their fellow Impostors' names in red; everyone else's are white.
+   *
+   * @param dtMs milliseconds since the last frame
+   */
+  private _drawRemoteCrew(dtMs: number): void {
+    const session = this._sessionController;
+    if (!this._remoteCrew) {
+      return;
+    }
+    if (!session) {
+      this._remoteCrew.update([], dtMs, this._tuning);
+      return;
+    }
+    const inMatch = session.status === 'IN_PROGRESS';
+    const known = new Map(this._townController.players.map(each => [each.id, each]));
+    const toDraw = crewToDraw({
+      ourID: this._townController.ourPlayer.id,
+      sessionPlayerIDs: session.players.map(each => each.id),
+      knownIDs: new Set(known.keys()),
+      inMatch,
+      deadIDs: new Set(inMatch ? session.deadPlayers.map(each => each.id) : []),
+      viewerIsGhost: inMatch && session.isGhost,
+    });
+    const role = inMatch ? session.myRole : undefined;
+    const teammates = new Set(session.impostorTeammates.map(each => each.id));
+    this._remoteCrew.update(
+      toDraw.flatMap(({ id, ghost }) => {
+        const player = known.get(id);
+        return player
+          ? [
+              {
+                id,
+                ghost,
+                location: player.location,
+                colour: crewColour(id),
+                name: crewProfiles.displayNameOf(id, player.userName),
+                nameColour: nameTagColour(role, teammates.has(id)),
+              },
+            ]
+          : [];
+      }),
+      dtMs,
       this._tuning,
     );
   }
@@ -1143,7 +1885,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
         return;
       }
       this.textures.get(key).setFilter(Phaser.Textures.FilterMode.LINEAR);
-      const outline = this.add.image(entry.x, entry.y, key).setOrigin(0, 0).setVisible(false);
+      // Light yellow, like every usable thing on the ship (Kush, Nov 10).
+      const outline = this.add
+        .image(entry.x, entry.y, key)
+        .setOrigin(0, 0)
+        .setTint(USABLE_GLOW)
+        .setVisible(false);
       this.tweens.add({
         targets: outline,
         alpha: { from: 1, to: 0.45 },
@@ -1235,6 +1982,297 @@ export default class ImpostorShipScene extends Phaser.Scene {
       .setDisplaySize((size * pop) / zoom, (size * pop) / zoom);
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** Adds the Kill and Report buttons (art kit Job A) and their Q and R keys. */
+  private _createActionHud(): void {
+    this._actionHud = new ActionHud(
+      this,
+      {
+        onKill: () => this._killNearest(),
+        onReport: () => this._reportNearest(),
+        onProtect: () => this._protectNearest(),
+      },
+      this._renderScale,
+    );
+    // Q is Kill for an Impostor and Protect for a Crewmate ghost; a hidden button does nothing.
+    const pressKill = () => {
+      this._actionHud.pressKill();
+      this._actionHud.pressProtect();
+    };
+    const pressReport = () => this._actionHud.pressReport();
+    this.input.keyboard?.on('keydown-Q', pressKill);
+    this.input.keyboard?.on('keydown-R', pressReport);
+    this.events.once('shutdown', () => {
+      this.input.keyboard?.off('keydown-Q', pressKill);
+      this.input.keyboard?.off('keydown-R', pressReport);
+      this._actionHud.destroy();
+    });
+  }
+
+  /** The closest living player this Impostor may kill, if one is in range. */
+  private get _killTarget() {
+    const session = this._sessionController;
+    if (!session) {
+      return undefined;
+    }
+    const ourId = this._townController.ourPlayer.id;
+    const teammates = new Set(session.impostorTeammates.map(player => player.id));
+    const targets = session.alivePlayers.filter(
+      player => player.id !== ourId && !teammates.has(player.id),
+    );
+    return nearestInRange(this._player, targets, KILL_RANGE_PX);
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** The closest living player this Crewmate ghost may shield, if one is in range. */
+  private get _protectTarget() {
+    const session = this._sessionController;
+    if (!session) {
+      return undefined;
+    }
+    const ourId = this._townController.ourPlayer.id;
+    const targets = session.alivePlayers.filter(player => player.id !== ourId);
+    return nearestInRange(this._player, targets, PROTECT_RANGE_PX);
+  }
+
+  /** Shields the closest living player, then shows this ghost the bubble while it lasts. */
+  private _protectNearest(): void {
+    const session = this._sessionController;
+    const target = this._protectTarget;
+    if (!session || !target) {
+      return;
+    }
+    this._sendAction(async () => {
+      await session.protectCrewmate(target.id);
+      showShieldBubble(
+        this,
+        () => this._townController.players.find(each => each.id === target.id)?.location,
+        SHIELD_DURATION_MS,
+      );
+    }, 'Cannot protect');
+  }
+
+  /**
+   * Shows this Impostor a shield shattering when a ghost shield stopped their kill. The server
+   * tells only this Impostor, through their private state, so nobody else ever sees it.
+   */
+  private _showShieldBreaks(): void {
+    const session = this._sessionController;
+    const blockedAt = session?.shieldBlockedAt;
+    if (blockedAt === undefined || blockedAt === this._shieldBreakSeen) {
+      return;
+    }
+    this._shieldBreakSeen = blockedAt;
+    const victim = this._townController.players.find(
+      each => each.id === session?.shieldBlockedVictim,
+    );
+    if (victim) {
+      showShieldBreak(this, victim.location, this._textResolution);
+    }
+  }
+
+  /** The closest body on the floor, if one is in range. */
+  private get _bodyInReach() {
+    return nearestInRange(this._player, this._sessionController?.bodies ?? [], REPORT_RANGE_PX);
+  }
+
+  /** Tells the Kill and Report buttons how to look this frame. */
+  private _updateActionHud(): void {
+    const session = this._sessionController;
+    const matchRunning =
+      session?.status === 'IN_PROGRESS' &&
+      session.isPlayer &&
+      !session.isConcluding &&
+      !session.isMeetingActive;
+    const covered =
+      this._isPausedForDialog ||
+      this._openTask() !== undefined ||
+      this._townController.paused ||
+      this._killPopup !== undefined;
+    const shipInView = matchRunning === true && !covered;
+    const view = actionHudView({
+      shipInView,
+      alive: session?.isAlive ?? false,
+      role: session?.myRole,
+      killCooldownEndsAt: session?.killCooldownEndsAt,
+      killCooldownSec: session?.settings.killCooldownSec ?? 0,
+      nowMs: Date.now(),
+      // No button can light up outside a running match, so nobody is searched for then.
+      killTargetInRange:
+        shipInView && session?.myRole === 'Impostor' && this._killTarget !== undefined,
+      bodyInRange: shipInView && this._bodyInReach !== undefined,
+      shieldUsed: session?.shieldUsed ?? false,
+      protectTargetInRange:
+        shipInView &&
+        session?.myRole === 'Crewmate' &&
+        session.isGhost &&
+        this._protectTarget !== undefined,
+    });
+    this._showShieldBreaks();
+    // The buttons slide aside, on the same spring, when the emergency button pops into the corner.
+    this._actionHud.update(
+      view,
+      this._emergencyPop.value * (EMERGENCY_BUTTON_SIZE + ACTION_BUTTON_GAP),
+    );
+  }
+
+  /**
+   * Keeps this player's name floating above their figure, as in Among Us. It is white, except
+   * that an Impostor sees their own name in red during a match (see nameTagColour): the role
+   * comes from this player's private state, so no other browser can colour it. The text is
+   * redrawn only when the name or the colour changes.
+   */
+  private _updateNameTag(): void {
+    const session = this._sessionController;
+    const us = this._townController.ourPlayer;
+    if (!this._nameTag) {
+      this._nameTag = addNameTag(this, this._textResolution);
+      this.events.once('shutdown', () => {
+        this._nameTag = undefined;
+        this._nameTagText = '';
+        this._nameTagColour = '';
+      });
+    }
+    const name = crewProfiles.displayNameOf(us.id, us.userName);
+    if (name !== this._nameTagText) {
+      this._nameTagText = name;
+      this._nameTag.setText(name);
+    }
+    const role = session?.status === 'IN_PROGRESS' ? session.myRole : undefined;
+    const colour = nameTagColour(role, true);
+    if (colour !== this._nameTagColour) {
+      this._nameTagColour = colour;
+      this._nameTag.setColor(colour);
+    }
+    this._nameTag
+      .setVisible(!this._killPopup && !this._selfDead)
+      .setAlpha(this._isGhost ? 0.6 : 1)
+      .setPosition(
+        this._player.x,
+        this._player.y + FEET_BELOW_BODY - this._tuning.figureHeightMapPx - 10,
+      );
+  }
+
+  /**
+   * Draws the server's bodies: a death drop for each new one, and removes the ones that are gone
+   * (a meeting clears them). Outside a running match there are none.
+   */
+  private _syncBodies(): void {
+    const session = this._sessionController;
+    const bodies = session?.status === 'IN_PROGRESS' ? session.bodies : NO_BODIES;
+    // The server sends a new list whenever it changes, so the same list means nothing to do.
+    if (bodies === this._bodiesSeen) {
+      return;
+    }
+    this._bodiesSeen = bodies;
+    const onFloor = new Set(bodies.map(body => body.playerID));
+    this._bodies.forEach((drawn, playerID) => {
+      if (!onFloor.has(playerID)) {
+        drawn.destroy();
+        this._bodies.delete(playerID);
+      }
+    });
+    bodies.forEach(({ playerID, location }) => {
+      if (this._bodies.has(playerID)) {
+        return;
+      }
+      this._bodies.set(
+        playerID,
+        new CrewDeath(
+          this,
+          { x: location.x, y: location.y + FEET_BELOW_BODY },
+          playerID.charCodeAt(0) % 2 === 0,
+          crewColour(playerID),
+          this._tuning.figureHeightMapPx,
+        ),
+      );
+    });
+  }
+
+  /**
+   * Turns this player into a ghost once the server says they are dead: a killed player first sees
+   * the kill pop-up, an ejected one does not. A new match makes them solid again.
+   */
+  private _updateGhost(): void {
+    const session = this._sessionController;
+    const dead = !!session && session.status === 'IN_PROGRESS' && session.isGhost;
+    if (!dead) {
+      if (this._isGhost) {
+        this._isGhost = false;
+        this._crew?.setGhost(false);
+        this._crew?.setAlpha(1);
+        this._passThroughWalls(false);
+      }
+      return;
+    }
+    if (this._isGhost || this._realDeathPlaying || this._killPopup || !this._crew) {
+      return;
+    }
+    const ourId = this._townController.ourPlayer.id;
+    if (!session.bodies.some(body => body.playerID === ourId)) {
+      this._becomeGhost();
+      return;
+    }
+    this._realDeathPlaying = true;
+    const feet = { x: this._player.x, y: this._player.y + FEET_BELOW_BODY };
+    this._killPopup = new KillPopup(this, {
+      kill: this._victimKill,
+      room: killRoom(feet, this._killRooms),
+      killerColour: this._otherColour(),
+      victimColour: crewColour(ourId),
+    });
+  }
+
+  /** Shows this player as a see-through ghost who can keep walking. */
+  private _becomeGhost(): void {
+    this._isGhost = true;
+    this._crew?.setVisible(true);
+    // The floating ghost from the Blender rig (no legs, a waving tail), see-through, and it
+    // drifts through walls.
+    this._crew?.setGhost(true);
+    this._crew?.setAlpha(GHOST_ALPHA);
+    this._passThroughWalls(true);
+  }
+
+  /** Asks the server to kill the closest target; it decides whether the kill is allowed. */
+  private _killNearest(): void {
+    const session = this._sessionController;
+    const target = this._killTarget;
+    if (session && target) {
+      this._sendAction(() => session.killPlayer(target.id), 'Cannot kill');
+    }
+  }
+
+  /** Asks the server to report the closest body; it decides whether the report is allowed. */
+  private _reportNearest(): void {
+    const session = this._sessionController;
+    const body = this._bodyInReach;
+    if (session && body) {
+      this._sendAction(() => session.reportBody(body.playerID), 'Cannot report');
+    }
+  }
+
+  /**
+   * Sends one kill or report to the server, ignoring presses while one is on its way, and shows
+   * the server's reason if it says no.
+   *
+   * @param send sends the request
+   * @param failure the start of the message shown if it is refused
+   */
+  private async _sendAction(send: () => Promise<void>, failure: string): Promise<void> {
+    if (this._actionPending) {
+      return;
+    }
+    this._actionPending = true;
+    try {
+      await send();
+    } catch (err) {
+      this._showToastNotice(`${failure}: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      this._actionPending = false;
+    }
+  }
+
   /** Asks the server for an emergency meeting; it decides whether this player may call one. */
   private async _callMeeting(): Promise<void> {
     if (this._isPausedForDialog || this._openTask() || !this._emergencyButtonShown) {
@@ -1262,11 +2300,15 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const station = this._stationInReach;
     const task = this._tasks.find(each => each.objectName === station?.name);
 
-    // Only allow stations this player may use.
-    if (!station || !this._mayUseStation(station.name)) {
+    // Only stations this player may use now: in a match, their own next stations (in the order
+    // the server accepts them) and the sabotage fixes.
+    const allowed = this._allowedStations();
+    if (!station || (allowed && !allowed.has(station.name))) {
       return;
     }
-    if (!task || !this._isReady(task) || !this._isNextWiringStation(task)) return;
+    if (!task || !this._isReady(task)) {
+      return;
+    }
     // The scan happens in the middle of the pad, so walk the player there first.
     if (task instanceof ScanTask && station?.bounds) {
       const pad = station.bounds;
@@ -1298,18 +2340,31 @@ export default class ImpostorShipScene extends Phaser.Scene {
       return new FuelTask(this, station, 'engine');
     }
     if (station === 'Leaves') {
-      return new GarbageTask(this, station, 'EMPTY GARBAGE', () => this._floatGarbageOut(station));
+      return new GarbageTask(this, station, 'EMPTY GARBAGE', () => {
+        this._floatGarbageOut(station);
+        this._sendTaskEffect('garbage', station);
+      });
     }
     if (station === 'SwipeCard') return new SwipeCardTask(this, station);
     if (station === 'SabotageLights') return new LightsTask(this, station);
     if (station === 'AlignUpper' || station === 'AlignLower') return new AlignTask(this, station);
     if (station === 'StabilizeSteering') return new GyroTask(this, station);
     if (station === 'PrimeShields') return new ShieldsTask(this, station);
-    if (station === 'DivertPower') return new DivertPowerTask(this, station);
+    if (station === 'DivertPower') {
+      // In a match the power goes to the room the server picked for this player.
+      return new DivertPowerTask(this, station, () =>
+        this._sessionController?.status === 'IN_PROGRESS'
+          ? assignedPowerRoom(this._sessionController.tasks)
+          : undefined,
+      );
+    }
     const outlet = /^AcceptPower(Weapons|Shields|Security)$/.exec(station);
     if (outlet) return new AcceptPowerTask(this, station, outlet[1]);
     if (station === 'ClearAsteroids') {
-      return new AsteroidsTask(this, station, () => this._fireHullCannon());
+      return new AsteroidsTask(this, station, () => {
+        this._fireHullCannon();
+        this._sendTaskEffect('asteroids', station);
+      });
     }
     if (station === 'ChartCourse') return new ChartTask(this, station);
     if (station === 'CleanO2Filter') return new O2FilterTask(this, station);
@@ -1320,7 +2375,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
       return new O2KeypadTask(this, station, () => this._o2Code);
     }
     if (station === 'SubmitScan') {
-      return new ScanTask(this, station, () => ({ x: this._player.x, y: this._player.y }));
+      return new ScanTask(
+        this,
+        station,
+        () => ({ x: this._player.x, y: this._player.y }),
+        scanning => this._sendTaskEffect('scan', station, !scanning),
+      );
     }
     if (station === 'EmptyGarbage') return new GarbageTask(this, station);
     if (station === 'EmptyChute') return new GarbageTask(this, station, 'EMPTY CHUTE');
@@ -1397,28 +2457,34 @@ export default class ImpostorShipScene extends Phaser.Scene {
    * (plum outline, teal barrels, cream muzzles). It fires when Clear Asteroids shoots.
    */
   private _createHullCannon(): void {
-    const g = this.add.graphics();
-    g.fillStyle(0x2a1e35, 1);
-    g.fillRoundedRect(-46, -78, 92, 156, 20);
-    g.fillStyle(0x3d2a4f, 1);
-    g.fillRoundedRect(-38, -70, 76, 140, 16);
-    [-28, 28].forEach(dy => {
+    // Drawn once into a texture. As a Graphics shape its thirteen rounded shapes were rebuilt on
+    // every frame, wherever the camera was. (ox, oy) is the cannon's pivot inside the texture.
+    const ox = 48;
+    const oy = 80;
+    const key = bakeTexture(this, 'hull-cannon', 234, 160, Phaser.Textures.FilterMode.LINEAR, g => {
       g.fillStyle(0x2a1e35, 1);
-      g.fillRoundedRect(8, dy - 18, 158, 36, 12);
+      g.fillRoundedRect(ox - 46, oy - 78, 92, 156, 20);
+      g.fillStyle(0x3d2a4f, 1);
+      g.fillRoundedRect(ox - 38, oy - 70, 76, 140, 16);
+      [-28, 28].forEach(dy => {
+        g.fillStyle(0x2a1e35, 1);
+        g.fillRoundedRect(ox + 8, oy + dy - 18, 158, 36, 12);
+        g.fillStyle(0x2f6f73, 1);
+        g.fillRoundedRect(ox + 14, oy + dy - 12, 140, 24, 9);
+        g.fillStyle(0x2a1e35, 1);
+        g.fillRoundedRect(ox + 146, oy + dy - 21, 38, 42, 10);
+        g.fillStyle(0xf4e6c8, 1);
+        g.fillRoundedRect(ox + 151, oy + dy - 15, 28, 30, 8);
+      });
+      g.fillStyle(0x2a1e35, 1);
+      g.fillCircle(ox, oy, 42);
       g.fillStyle(0x2f6f73, 1);
-      g.fillRoundedRect(14, dy - 12, 140, 24, 9);
-      g.fillStyle(0x2a1e35, 1);
-      g.fillRoundedRect(146, dy - 21, 38, 42, 10);
-      g.fillStyle(0xf4e6c8, 1);
-      g.fillRoundedRect(151, dy - 15, 28, 30, 8);
+      g.fillCircle(ox, oy, 34);
+      g.fillStyle(0x7fc8b8, 1);
+      g.fillCircle(ox - 9, oy - 11, 9);
     });
-    g.fillStyle(0x2a1e35, 1);
-    g.fillCircle(0, 0, 42);
-    g.fillStyle(0x2f6f73, 1);
-    g.fillCircle(0, 0, 34);
-    g.fillStyle(0x7fc8b8, 1);
-    g.fillCircle(-9, -11, 9);
-    this._hullCannon = this.add.container(hullCannon.x, hullCannon.y, [g]).setDepth(5);
+    const art = this.add.image(-ox, -oy, key).setOrigin(0, 0);
+    this._hullCannon = this.add.container(hullCannon.x, hullCannon.y, [art]).setDepth(5);
   }
 
   /**
@@ -1555,7 +2621,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
    */
   public resetPlayerToSpawn(): void {
     if (this._player && this._spawnX !== undefined && this._spawnY !== undefined) {
-      this._player.setPosition(this._spawnX, this._spawnY);
+      // A random spot on the lobby floor, kept apart from the crew already there (Kush, Nov 11).
+      const ourId = this._townController?.ourPlayer?.id;
+      const inGame = new Set(this._sessionController?.players.map(p => p.id) ?? []);
+      const others = (this._townController?.players ?? [])
+        .filter(p => p.id !== ourId && inGame.has(p.id))
+        .map(p => p.location);
+      const spot = this._lobbySpawnArea
+        ? randomLobbySpot(this._lobbySpawnArea, others)
+        : { x: this._spawnX, y: this._spawnY };
+      this._player.setPosition(spot.x, spot.y);
       const body = this._player.body as MatterJS.BodyType;
       if (body) {
         this.matter.body.setVelocity(body, { x: 0, y: 0 });
@@ -1584,153 +2659,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
   }
 
-  /**
-   * Centres the lobby card in the view. Objects that ignore scrolling are scaled by the camera zoom
-   * around the view's centre, so a card centred before the zoom stays centred after it. update()
-   * calls this every frame because the view's width follows the window.
-   * AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
-   */
+  /** Keeps the crew counter in the view's top left corner; update() calls this every frame. */
   private _placeLobbyHUD(): void {
-    const camera = this.cameras.main;
-    this._lobbyHUD?.setPosition(
-      Math.round((camera.width - LOBBY_HUD_WIDTH) / 2),
-      Math.round((camera.height - LOBBY_HUD_HEIGHT) / 2),
-    );
-    this._placeTaskHUD();
-  }
-
-  /** Repositions the task HUD when the camera dimensions change. */
-  private _placeTaskHUD(): void {
-    const camera = this.cameras.main;
-    this._taskHUD?.setPosition(
-      camera.width / 2 - camera.width / (2 * camera.zoom) + 20,
-      camera.height / 2 - camera.height / (2 * camera.zoom) + 20,
-    );
-  }
-
-  /**
-   * Refreshes the in-game task HUD.
-   * Everyone in the match sees overall progress; only Crewmates see their assignments.
-   */
-  private _updateTaskHUD(): void {
-    const session = this._sessionController;
-
-    if (!session || session.status !== 'IN_PROGRESS' || !session.isPlayer) {
-      this._taskHUD?.setVisible(false);
-      return;
+    if (this._lobbyHUD) {
+      this._lobbyCounter?.place();
     }
-
-    if (!this._taskHUD) {
-      const camera = this.cameras.main;
-
-      this._taskHUD = this.add
-        .container(0, 0)
-        .setDepth(850)
-        .setScrollFactor(0)
-        .setScale(1 / camera.zoom);
-      this._placeTaskHUD();
-    }
-
-    this._taskHUD.removeAll(true);
-    this._taskHUD.setVisible(true);
-
-    const width = 420;
-    const tasks = session.myRole === 'Crewmate' ? session.tasks : [];
-    const rows = Math.ceil(tasks.length / 2);
-    const height = session.myRole === 'Crewmate' ? Math.max(150, 110 + rows * 28) : 95;
-    const completed = session.tasksCompleted;
-    const total = session.totalTasks;
-    const percentage = total > 0 ? Math.min(1, completed / total) : 0;
-
-    // Background panel
-    const background = this.add.graphics();
-    background.fillStyle(0x2a1e35, 0.92);
-    background.fillRoundedRect(0, 0, width, height, 12);
-    background.lineStyle(3, 0xf5a54a, 1);
-    background.strokeRoundedRect(0, 0, width, height, 12);
-    this._taskHUD.add(background);
-
-    // Shared task progress
-    const title = this.add.text(16, 12, 'CREW TASKS', {
-      fontFamily: HUD_FONT,
-      fontSize: '24px',
-      fontStyle: 'bold',
-      color: '#f4e6c8',
-      resolution: this._textResolution * 2,
-    });
-
-    const count = this.add
-      .text(width - 16, 12, `${completed} / ${total}`, {
-        fontFamily: HUD_FONT,
-        fontSize: '24px',
-        fontStyle: 'bold',
-        color: '#f5a54a',
-        resolution: this._textResolution * 2,
-      })
-      .setOrigin(1, 0);
-
-    this._taskHUD.add([title, count]);
-
-    // Progress bar
-    const bar = this.add.graphics();
-    bar.fillStyle(0x51445c, 1);
-    bar.fillRoundedRect(16, 55, width - 32, 24, 8);
-
-    if (percentage > 0) {
-      bar.fillStyle(0x22a06b, 1);
-      bar.fillRoundedRect(16, 55, (width - 32) * percentage, 24, 8);
-    }
-
-    this._taskHUD.add(bar);
-
-    // Personal task list is private to Crewmates.
-    if (session.myRole === 'Crewmate') {
-      const taskLines = tasks.map(task => {
-        const marker = task.completed ? '[✓]' : '[ ]';
-        const requiredStationCount = task.requiredCount ?? task.stationIds.length;
-
-        const progress =
-          requiredStationCount > 1
-            ? `  ${task.completedStations?.length ?? 0}/${requiredStationCount}`
-            : '';
-
-        return `${marker} ${task.name}${progress}`;
-      });
-      const columns = 2;
-      for (let column = 0; column < columns; column++) {
-        const columnLines = taskLines.slice(column * rows, (column + 1) * rows);
-
-        const taskList = this.add.text(
-          16 + column * ((width - 32) / columns),
-          95,
-          columnLines.join('\n'),
-          {
-            fontFamily: HUD_FONT,
-            fontSize: '18px',
-            color: '#f4e6c8',
-            lineSpacing: 7,
-            resolution: this._textResolution * 2,
-            wordWrap: { width: (width - 32) / columns - 8 },
-          },
-        );
-
-        this._taskHUD.add(taskList);
-      }
-    }
-  }
-
-  private _isNextWiringStation(task: ShipTask): boolean {
-    if (this._sessionController?.status !== 'IN_PROGRESS') return true;
-    if (!(task instanceof FixWiringTask)) return true;
-
-    const assignment = this._sessionController?.tasks.find(each => each.taskID === 'Wiring');
-
-    const nextStation = assignment?.stationIds.find(stationId => {
-      const assignedTask = this._tasks.find(each => each.objectName === stationId);
-      return assignedTask && !assignedTask.isCompleted;
-    });
-
-    return task.objectName === nextStation;
   }
 
   /**
@@ -1881,114 +2814,169 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._setLobbyDoorClosed(isGameInProgress);
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Adds the crew counter. The lobby itself is a React screen (LobbyScreen) that stays closed
+   * until the player opens it from the counter or the punch clock. The counter's container is
+   * visible exactly while the lobby is showing, which the match start and end logic relies on.
+   */
   private _createLobbyHUD(): void {
     if (this._sessionController?.status === 'IN_PROGRESS') {
       return;
     }
-
-    const hud = this.add.container(0, 0).setDepth(900).setScrollFactor(0);
-    this._lobbyHUD = hud;
+    this._lobbyCounter = new LobbyCounter(this, this._renderScale, () => this._openLobby());
+    this._lobbyHUD = this._lobbyCounter.root;
     this._placeLobbyHUD();
-
-    const bg = this.add.graphics();
-    bg.fillStyle(0x0f172a, 0.88);
-    bg.fillRoundedRect(0, 0, LOBBY_HUD_WIDTH, LOBBY_HUD_HEIGHT, 16);
-    bg.lineStyle(3, 0x3b82f6, 0.9);
-    bg.strokeRoundedRect(0, 0, LOBBY_HUD_WIDTH, LOBBY_HUD_HEIGHT, 16);
-    hud.add(bg);
-
-    const title = this.add
-      .text(450, 40, 'GRAVEYARD SHIFT LOBBY', {
-        fontFamily: HUD_FONT,
-        fontSize: '34px',
-        fontStyle: 'bold',
-        color: '#60a5fa',
-        resolution: this._textResolution,
-      })
-      .setOrigin(0.5);
-    hud.add(title);
-
-    const statusText = this.add
-      .text(450, 85, '', {
-        fontFamily: HUD_FONT,
-        fontSize: '22px',
-        fontStyle: 'bold',
-        color: '#facc15',
-        resolution: this._textResolution,
-      })
-      .setOrigin(0.5);
-    hud.add(statusText);
-    this._lobbyStatusText = statusText;
-
-    const divider = this.add.graphics();
-    divider.lineStyle(2, 0x334155, 0.8);
-    divider.lineBetween(40, 115, LOBBY_HUD_WIDTH - 40, 115);
-    divider.lineBetween(450, 125, 450, 390);
-    hud.add(divider);
-
-    const rosterHeader = this.add.text(50, 130, 'PLAYERS IN LOBBY:', {
-      fontFamily: HUD_FONT,
-      fontSize: '20px',
-      fontStyle: 'bold',
-      color: '#94a3b8',
-      resolution: this._textResolution,
-    });
-    hud.add(rosterHeader);
-
-    const rosterText = this.add.text(50, 165, '', {
-      fontFamily: HUD_FONT,
-      fontSize: '22px',
-      color: '#e2e8f0',
-      lineSpacing: 10,
-      resolution: this._textResolution,
-    });
-    hud.add(rosterText);
-    this._lobbyRosterText = rosterText;
-
-    const settingsHeader = this.add.text(480, 130, 'MATCH SETTINGS:', {
-      fontFamily: HUD_FONT,
-      fontSize: '20px',
-      fontStyle: 'bold',
-      color: '#60a5fa',
-      resolution: this._textResolution,
-    });
-    hud.add(settingsHeader);
-
-    const settingsSummaryText = this.add.text(480, 165, '', {
-      fontFamily: HUD_FONT,
-      fontSize: '19px',
-      color: '#93c5fd',
-      lineSpacing: 8,
-      resolution: this._textResolution,
-    });
-    hud.add(settingsSummaryText);
-    this._lobbySettingsSummaryText = settingsSummaryText;
-
-    const settingsBtnContainer = this.add.container(665, 360).setScrollFactor(0);
-    hud.add(settingsBtnContainer);
-    this._lobbySettingsBtnContainer = settingsBtnContainer;
-
-    const startBtnContainer = this.add.container(450, 445).setScrollFactor(0);
-    hud.add(startBtnContainer);
-    this._lobbyStartBtnContainer = startBtnContainer;
-
-    const leavePrompt = this.add
-      .text(450, 515, 'Press [ESC] to Leave Lobby', {
-        fontFamily: HUD_FONT,
-        fontSize: '20px',
-        color: '#94a3b8',
-        fontStyle: 'italic',
-        resolution: this._textResolution,
-      })
-      .setOrigin(0.5);
-    hud.add(leavePrompt);
-
     this._updateLobbyHUD();
+  }
+
+  /**
+   * Makes the clock painted on the lobby's back wall a punch clock: it glows while the lobby is
+   * showing, and E beside it opens the lobby screen. Also keeps this scene's keys out of the way
+   * while that screen is open, and repaints this player when they pick a new suit colour.
+   */
+  private _createPunchClock(): void {
+    // Drawn once into a texture: a Graphics shape would be rebuilt on every frame.
+    const glowKey = bakeTexture(
+      this,
+      'punch-clock-glow',
+      116,
+      128,
+      Phaser.Textures.FilterMode.LINEAR,
+      pen => {
+        pen.lineStyle(20, 0xf5a54a, 0.28);
+        pen.strokeRoundedRect(12, 12, 92, 104, 18);
+        pen.lineStyle(7, 0xf5a54a, 1);
+        pen.strokeRoundedRect(18, 18, 80, 92, 12);
+      },
+    );
+    const glow = this.add.image(PUNCH_CLOCK_X, PUNCH_CLOCK_Y, glowKey).setDepth(0.4);
+    this.tweens.add({
+      targets: glow,
+      alpha: { from: 1, to: 0.3 },
+      duration: 800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.InOut',
+    });
+    this._clockGlow = glow;
+    this._clockLabel = this.add
+      .text(PUNCH_CLOCK_X, PUNCH_CLOCK_Y - 84, 'CLOCK IN', {
+        fontFamily: KIT_DISPLAY_FONT,
+        fontSize: '32px',
+        color: '#f4e6c8',
+        stroke: '#2a1e35',
+        strokeThickness: 9,
+        resolution: this._textResolution,
+      })
+      .setOrigin(0.5)
+      .setDepth(600);
+    this.tweens.add({
+      targets: this._clockLabel,
+      y: PUNCH_CLOCK_Y - 96,
+      duration: 900,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.InOut',
+    });
+
+    const stopLobbyUi = lobbyUi.subscribe(() => {
+      // The lobby screen has a name box, which needs the letter keys this scene normally keeps.
+      if (lobbyUi.isOpen) {
+        this.input.keyboard?.disableGlobalCapture();
+      } else {
+        this.input.keyboard?.enableGlobalCapture();
+        // An E typed into the name box must not count as "use" once the screen is closed.
+        this._interactKey?.reset();
+      }
+    });
+    const stopProfiles = crewProfiles.subscribe(() => {
+      this._crew?.setColour(crewColour(this._townController.ourPlayer.id));
+      this._updateLobbyHUD();
+    });
+    this.events.once('shutdown', () => {
+      stopLobbyUi();
+      stopProfiles();
+      lobbyUi.close();
+      this.input.keyboard?.enableGlobalCapture();
+    });
+    if (this._lobbyHUD?.visible) {
+      this._showToastNotice('Press E at the wall clock to clock in');
+    }
+  }
+
+  /**
+   * Shows the punch clock's glow while the lobby is showing.
+   *
+   * @returns whether the lobby is showing and the player stands at the clock
+   */
+  private _atPunchClock(): boolean {
+    const showing = this._lobbyHUD?.visible === true;
+    this._clockGlow?.setVisible(showing);
+    this._clockLabel?.setVisible(showing);
+    return (
+      showing &&
+      Math.hypot(this._player.x - PUNCH_CLOCK_X, this._player.y - PUNCH_CLOCK_Y) <=
+        PUNCH_CLOCK_REACH
+    );
+  }
+
+  /**
+   * Stops the scroll keys (arrows, Space, Page Up and Down, Home, End) from moving the page while
+   * the ship is open. The page is a little taller than the window, so they would push the game up
+   * out of view. Text boxes and focused buttons keep their keys (see isPageScrollKey).
+   */
+  private _keepPageStill(): void {
+    window.scrollTo(0, 0);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (isPageScrollKey(event)) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    this.events.once('shutdown', () => window.removeEventListener('keydown', onKeyDown));
+  }
+
+  /**
+   * Stops the town scene from being drawn while the ship is open. It keeps running under the
+   * ship and was still drawn, tile by tile, on every frame, although the ship's map covers all
+   * of it. Only the drawing stops; it is drawn again as soon as the ship closes.
+   *
+   * The scene is found by its class: it is added as 'coveyBoard', but Phaser registers a scene
+   * object under the key from its own constructor, so that name does not find it.
+   */
+  private _hideTownScene(): void {
+    const town = this.scene.manager.getScenes(false).find(each => each instanceof TownGameScene);
+    if (!town) {
+      return;
+    }
+    town.sys.setVisible(false);
+    this.events.once('shutdown', () => town.sys.setVisible(true));
+  }
+
+  /** Opens the lobby screen, unless something else already covers the ship. */
+  private _openLobby(): void {
+    if (this._isPausedForDialog || this._openTask() || this._isSettingsModalOpen) {
+      return;
+    }
+    lobbyUi.open();
   }
 
   private _updateLobbyHUD(): void {
     this._syncLobbyDoor();
     if (!this._lobbyHUD) return;
+
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // A player who leaves the lobby (from the lobby screen or anywhere else) goes back to town
+    // at once, not when the others start the match (PR #37 review).
+    const lobbyStatus = this._sessionController?.status;
+    const isPlayer = !!this._sessionController?.isPlayer;
+    if (hasLeftLobby(this._wasLobbyPlayer, lobbyStatus, isPlayer)) {
+      this._wasLobbyPlayer = false;
+      this._leaveShip();
+      return;
+    }
+    this._wasLobbyPlayer = isLobbyStatus(lobbyStatus) && isPlayer;
 
     if (this._sessionController?.status === 'IN_PROGRESS') {
       if (!this._sessionController.isPlayer) {
@@ -2042,191 +3030,14 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
 
     const controller = this._sessionController;
-    const players = controller?.players ?? [];
-    const minPlayers = controller?.minPlayers ?? 4;
-    const maxPlayers = controller?.maxPlayers ?? 10;
-    const isHost = controller?.isHost ?? false;
-    const canStart = controller?.canStart ?? false;
-
-    const statusText = this._lobbyStatusText;
-    const canStartStatus = canStart ? 'Ready to Start' : 'Waiting for Players';
-    statusText?.setText(`${players.length} / ${maxPlayers} Players (${canStartStatus})`);
-    statusText?.setColor(canStart ? '#4ade80' : '#facc15');
-
-    const rosterText = this._lobbyRosterText;
-    const ourPlayerId = this._townController?.ourPlayer?.id;
-    const hostId = controller?.host?.id;
-
-    if (players.length === 0) {
-      rosterText?.setText('Waiting for players to join...');
-    } else {
-      const names = players.slice(0, 5).map(p => {
-        let tag = p.userName;
-        if (p.id === hostId) tag += ' [HOST]';
-        if (p.id === ourPlayerId) tag += ' [YOU]';
-        return tag;
-      });
-      if (players.length > 5) {
-        names.push(`...and ${players.length - 5} more`);
-      }
-      rosterText?.setText(names.join('\n'));
-    }
-
-    const settings = controller?.settings ?? defaultImpostorSettings;
-    if (this._lobbySettingsSummaryText) {
-      const impostorLabel =
-        settings.impostorCount !== undefined ? `${settings.impostorCount}` : 'Auto (1-2)';
-      const lines = [
-        `• Tasks / Crew: ${settings.tasksPerCrewmate}`,
-        `• Impostors: ${impostorLabel}`,
-        `• Kill Cooldown: ${settings.killCooldownSec}s`,
-        `• Sabotage Cooldown: ${settings.sabotageCooldownSec}s`,
-        `• Meetings / Player: ${settings.emergencyMeetingsPerPlayer}`,
-        `• Voting Duration: ${settings.votingDurationSec}s`,
-      ];
-      this._lobbySettingsSummaryText.setText(lines.join('\n'));
-    }
-
-    if (this._lobbySettingsBtnContainer) {
-      this._lobbySettingsBtnContainer.removeAll(true);
-      const sBtnW = 260;
-      const sBtnH = 44;
-      const sBtn = this.add
-        .rectangle(0, 0, sBtnW, sBtnH, isHost ? 0x2563eb : 0x334155)
-        .setScrollFactor(0)
-        .setInteractive({ useHandCursor: true });
-
-      const sBtnText = this.add
-        .text(0, 0, isHost ? '⚙️ CONFIGURE SETTINGS' : '⚙️ VIEW SETTINGS', {
-          fontFamily: HUD_FONT,
-          fontSize: '17px',
-          fontStyle: 'bold',
-          color: '#ffffff',
-          resolution: this._textResolution,
-        })
-        .setOrigin(0.5);
-
-      sBtn.on('pointerdown', () => {
-        if (this._isPausedForDialog || this._townController?.paused || this._isSettingsModalOpen) {
-          return;
-        }
-        this._sessionController?.emit('openSettings');
-      });
-      sBtn.on('pointerover', () => {
-        sBtn.setFillStyle(isHost ? 0x3b82f6 : 0x475569);
-      });
-      sBtn.on('pointerout', () => {
-        sBtn.setFillStyle(isHost ? 0x2563eb : 0x334155);
-      });
-
-      this._lobbySettingsBtnContainer.add([sBtn, sBtnText]);
-    }
-
-    const startBtnContainer = this._lobbyStartBtnContainer;
-    if (!startBtnContainer) return;
-    startBtnContainer.removeAll(true);
-
-    if (isHost) {
-      const btnW = 360;
-      const btnH = 62;
-
-      if (canStart) {
-        const startBtn = this.add
-          .rectangle(0, 0, btnW, btnH, 0x16a34a)
-          .setScrollFactor(0)
-          .setInteractive({ useHandCursor: true });
-
-        const btnText = this.add
-          .text(0, -9, 'START GAME', {
-            fontFamily: HUD_FONT,
-            fontSize: '24px',
-            fontStyle: 'bold',
-            color: '#ffffff',
-            resolution: this._textResolution,
-          })
-          .setOrigin(0.5);
-
-        const subText = this.add
-          .text(0, 16, '(Click or Press ENTER)', {
-            fontFamily: HUD_FONT,
-            fontSize: '15px',
-            color: '#bbf7d0',
-            resolution: this._textResolution,
-          })
-          .setOrigin(0.5);
-
-        startBtn.on('pointerdown', async () => {
-          if (
-            this._isPausedForDialog ||
-            this._townController?.paused ||
-            this._isSettingsModalOpen
-          ) {
-            return;
-          }
-          try {
-            await this._sessionController?.startGame();
-          } catch (err) {
-            console.error('Failed to start game:', err);
-            this._showToastNotice(`Error starting match: ${(err as Error).message}`);
-          }
-        });
-        startBtn.on('pointerover', () => {
-          startBtn.setFillStyle(0x22c55e);
-        });
-        startBtn.on('pointerout', () => {
-          startBtn.setFillStyle(0x16a34a);
-        });
-
-        startBtnContainer.add([startBtn, btnText, subText]);
-      } else {
-        const waitingBtn = this.add
-          .rectangle(0, 0, btnW, btnH, 0x475569, 0.85)
-          .setScrollFactor(0)
-          .setInteractive({ useHandCursor: true });
-
-        const btnText = this.add
-          .text(0, 0, `START GAME (${players.length}/${minPlayers} Players)`, {
-            fontFamily: HUD_FONT,
-            fontSize: '20px',
-            fontStyle: 'bold',
-            color: '#cbd5e1',
-            resolution: this._textResolution,
-          })
-          .setOrigin(0.5);
-
-        waitingBtn.on('pointerdown', () => {
-          if (
-            this._isPausedForDialog ||
-            this._townController?.paused ||
-            this._isSettingsModalOpen
-          ) {
-            return;
-          }
-          this._showToastNotice(
-            `Need at least ${minPlayers} players to start ` +
-              `(${players.length}/${minPlayers} joined)`,
-          );
-        });
-        waitingBtn.on('pointerover', () => {
-          waitingBtn.setFillStyle(0x64748b, 0.95);
-        });
-        waitingBtn.on('pointerout', () => {
-          waitingBtn.setFillStyle(0x475569, 0.85);
-        });
-
-        startBtnContainer.add([waitingBtn, btnText]);
-      }
-    } else {
-      const waitingNotice = this.add
-        .text(0, 0, 'Waiting for host to start match...', {
-          fontFamily: HUD_FONT,
-          fontSize: '22px',
-          color: '#94a3b8',
-          resolution: this._textResolution,
-        })
-        .setOrigin(0.5);
-      startBtnContainer.add(waitingNotice);
-    }
+    this._lobbyCounter?.setRoster(
+      (controller?.players ?? []).map(player => ({
+        id: player.id,
+        name: crewProfiles.displayNameOf(player.id, player.userName),
+      })),
+      controller?.maxPlayers ?? 10,
+      controller?.canStart ?? false,
+    );
   }
 
   private _showLeaveConfirmDialog(): void {
@@ -2249,19 +3060,28 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const cardW = 900;
     const cardH = 460;
 
-    const cardBg = this.add.graphics();
-    cardBg.fillStyle(0x1e293b, 0.98);
-    cardBg.fillRoundedRect(centerX - cardW / 2, centerY - cardH / 2, cardW, cardH, 20);
-    cardBg.lineStyle(4, 0xef4444, 1);
-    cardBg.strokeRoundedRect(centerX - cardW / 2, centerY - cardH / 2, cardW, cardH, 20);
+    const cardBg = this.add
+      .nineslice(
+        centerX,
+        centerY,
+        'kit-panel-lg',
+        undefined,
+        cardW + 60,
+        cardH + 70,
+        80,
+        80,
+        80,
+        112,
+      )
+      .setScrollFactor(0);
     dialog.add(cardBg);
 
+    const inMatch = this._sessionController?.status === 'IN_PROGRESS';
     const title = this.add
-      .text(centerX, centerY - 140, 'LEAVE MATCH?', {
-        fontFamily: HUD_FONT,
+      .text(centerX, centerY - 140, inMatch ? 'LEAVE MATCH?' : 'LEAVE THE SHIP?', {
+        fontFamily: KIT_DISPLAY_FONT,
         fontSize: '48px',
-        fontStyle: 'bold',
-        color: '#ef4444',
+        color: '#e8574a',
         resolution: this._textResolution,
       })
       .setOrigin(0.5);
@@ -2271,11 +3091,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
       .text(
         centerX,
         centerY - 40,
-        'Are you sure you want to leave the game in progress?\nYou will forfeit this match.',
+        inMatch
+          ? 'Are you sure you want to leave the game in progress?\nYou will forfeit this match.'
+          : 'Are you sure you want to leave the lobby?\nYou will go back to the town.',
         {
           fontFamily: HUD_FONT,
           fontSize: '28px',
-          color: '#cbd5e1',
+          color: '#f4e6c8',
           align: 'center',
           lineSpacing: 10,
           resolution: this._textResolution,
@@ -2289,17 +3111,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const leaveBtnX = centerX - 190;
     const leaveBtnY = centerY + 100;
 
-    const leaveBtn = this.add
-      .rectangle(leaveBtnX, leaveBtnY, btnW, btnH, 0xdc2626)
-      .setScrollFactor(0)
-      .setInteractive({ useHandCursor: true });
+    const leaveBtn = this._kitPill(leaveBtnX, leaveBtnY, btnW, btnH, 'danger');
 
     const leaveBtnText = this.add
-      .text(leaveBtnX, leaveBtnY, 'Leave Match', {
-        fontFamily: HUD_FONT,
-        fontSize: '30px',
-        fontStyle: 'bold',
-        color: '#ffffff',
+      .text(leaveBtnX, leaveBtnY - 2, inMatch ? 'LEAVE MATCH' : 'LEAVE', {
+        fontFamily: KIT_DISPLAY_FONT,
+        fontSize: '28px',
+        color: '#fff4e0',
         resolution: this._textResolution,
       })
       .setOrigin(0.5);
@@ -2308,27 +3126,18 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._closeLeaveConfirmDialog();
       await this._leaveShip();
     });
-    leaveBtn.on('pointerover', () => {
-      leaveBtn.setFillStyle(0xef4444);
-    });
-    leaveBtn.on('pointerout', () => {
-      leaveBtn.setFillStyle(0xdc2626);
-    });
+    this._kitPillHover(leaveBtn);
 
     const cancelBtnX = centerX + 190;
     const cancelBtnY = centerY + 100;
 
-    const cancelBtn = this.add
-      .rectangle(cancelBtnX, cancelBtnY, btnW, btnH, 0x475569)
-      .setScrollFactor(0)
-      .setInteractive({ useHandCursor: true });
+    const cancelBtn = this._kitPill(cancelBtnX, cancelBtnY, btnW, btnH, 'idle');
 
     const cancelBtnText = this.add
-      .text(cancelBtnX, cancelBtnY, 'Cancel', {
-        fontFamily: HUD_FONT,
-        fontSize: '30px',
-        fontStyle: 'bold',
-        color: '#ffffff',
+      .text(cancelBtnX, cancelBtnY - 2, 'CANCEL', {
+        fontFamily: KIT_DISPLAY_FONT,
+        fontSize: '28px',
+        color: '#2a1e35',
         resolution: this._textResolution,
       })
       .setOrigin(0.5);
@@ -2336,14 +3145,56 @@ export default class ImpostorShipScene extends Phaser.Scene {
     cancelBtn.on('pointerdown', () => {
       this._closeLeaveConfirmDialog();
     });
-    cancelBtn.on('pointerover', () => {
-      cancelBtn.setFillStyle(0x64748b);
-    });
-    cancelBtn.on('pointerout', () => {
-      cancelBtn.setFillStyle(0x475569);
-    });
+    this._kitPillHover(cancelBtn);
 
     dialog.add([leaveBtn, leaveBtnText, cancelBtn, cancelBtnText]);
+  }
+
+  /**
+   * A pill button from the art kit (Job B), centred on its position, at an on-screen size.
+   *
+   * @param x where its centre goes
+   * @param y where its centre goes
+   * @param width its width
+   * @param height its height
+   * @param kind idle for an action, danger for leaving, disabled for one that cannot be used yet
+   * @returns the clickable button
+   */
+  private _kitPill(
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    kind: 'idle' | 'danger' | 'disabled',
+  ): Phaser.GameObjects.NineSlice {
+    const scale = height / KIT_STRIP_HEIGHT;
+    return this.add
+      .nineslice(
+        x,
+        y,
+        `kit-pill-${kind}`,
+        undefined,
+        width / scale,
+        KIT_STRIP_HEIGHT,
+        KIT_PILL_CAP,
+        KIT_PILL_CAP,
+        0,
+        0,
+      )
+      .setScale(scale)
+      .setScrollFactor(0)
+      .setInteractive({ useHandCursor: true });
+  }
+
+  /**
+   * Grows a kit pill a little while the pointer is over it.
+   *
+   * @param pill the button
+   */
+  private _kitPillHover(pill: Phaser.GameObjects.NineSlice): void {
+    const { scaleX } = pill;
+    pill.on('pointerover', () => pill.setScale(scaleX * 1.04));
+    pill.on('pointerout', () => pill.setScale(scaleX));
   }
 
   private _closeLeaveConfirmDialog(): void {
@@ -2364,21 +3215,23 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const toast = this.add.container(centerX, 80).setDepth(2100).setScrollFactor(0);
     this._toastNotice = toast;
 
-    const bg = this.add.graphics();
-    bg.fillStyle(0x1e293b, 0.95);
-    bg.fillRoundedRect(-280, -25, 560, 50, 10);
-    bg.lineStyle(2, 0xeab308, 1);
-    bg.strokeRoundedRect(-280, -25, 560, 50, 10);
-
     const txt = this.add
-      .text(0, 0, message, {
+      .text(16, -1, message, {
         fontFamily: HUD_FONT,
         fontSize: '20px',
-        color: '#fef08a',
+        color: '#2a1e35',
         fontStyle: 'bold',
         resolution: this._textResolution,
       })
       .setOrigin(0.5);
+
+    // The cream toast banner (art kit Job B) grows with the message; its lamp sits on the left.
+    const height = 56;
+    const scale = height / KIT_STRIP_HEIGHT;
+    const width = Math.max(560, txt.width + 130);
+    const bg = this.add
+      .nineslice(0, 0, 'kit-toast', undefined, width / scale, KIT_STRIP_HEIGHT, 120, 68, 0, 0)
+      .setScale(scale);
 
     toast.add([bg, txt]);
 
@@ -2396,6 +3249,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
     this._isLeaving = true;
     this._townController.exitShipScene();
+    lobbyUi.close();
     this._closeLeaveConfirmDialog();
     if (this._toastNotice) {
       this._toastNotice.destroy();

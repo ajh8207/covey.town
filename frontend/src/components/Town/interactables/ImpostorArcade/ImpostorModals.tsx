@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
 import useTownController from '../../../../hooks/useTownController';
+import { crewProfiles } from '../../../../classes/impostor/crew/CrewProfile';
 import { isImpostorArea } from '../../../../types/TypeUtils';
 import EjectReveal from './EjectReveal';
 import GameOverModal from './GameOverModal';
 import HostSettingsModal from './HostSettingsModal';
+import LobbyScreen from './LobbyScreen';
 import MeetingModal from './MeetingModal';
+import MeetingSplash from './MeetingSplash';
 import RoleRevealModal from './RoleRevealModal';
 
 /**
@@ -34,6 +37,22 @@ export default function ImpostorModals(): JSX.Element {
       townController.removeListener('interactableAreasChanged', updateController);
     };
   }, [townController]);
+
+  // Every player's chosen name and suit colour comes in the public game state. Mirroring it
+  // here, where the controller is always known, lets the ship and every screen show the same.
+  useEffect(() => {
+    if (!controller) {
+      return undefined;
+    }
+    const mirror = () => crewProfiles.applyShared(controller.profiles);
+    mirror();
+    controller.addListener('gameUpdated', mirror);
+    controller.addListener('profilesChanged', mirror);
+    return () => {
+      controller.removeListener('gameUpdated', mirror);
+      controller.removeListener('profilesChanged', mirror);
+    };
+  }, [controller]);
 
   if (!controller) {
     return <></>;
@@ -65,12 +84,14 @@ export default function ImpostorModals(): JSX.Element {
     <>
       <RoleRevealModal controller={controller} />
       <MeetingModal controller={controller} />
+      <MeetingSplash controller={controller} />
       <EjectReveal controller={controller} />
       <GameOverModal
         controller={controller}
         onReturnToLobby={handleReturnToLobby}
         onExitToTown={handleExitToTown}
       />
+      <LobbyScreen controller={controller} />
       <HostSettingsModal controller={controller} />
     </>
   );

@@ -277,6 +277,7 @@ describe('KillFlow with the real Town as its host (3.B2)', () => {
         killerID: idOf(killer),
         body: session.bodies[0],
         killCooldownEndsAtMs: START_MS + COOLDOWN_SEC * 1000,
+        shielded: false,
       });
     });
     it('Judges the range with the Town estimate: a victim walking away is still found', () => {
@@ -285,7 +286,7 @@ describe('KillFlow with the real Town as its host (3.B2)', () => {
       clock.advance(150);
       clearSentEvents();
       const result = flow.kill(idOf(killer), idOf(victim));
-      expect(result.body.location.x).toBeCloseTo(victimSpot.x + 60, 5);
+      expect(result.body?.location.x).toBeCloseTo(victimSpot.x + 60, 5);
       expect(forceMovesReceivedBy(killer)[0].location.x).toBeCloseTo(victimSpot.x + 60, 5);
     });
   });

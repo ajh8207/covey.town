@@ -2,6 +2,7 @@
 import {
   FULLSCREEN_CLASS,
   isFullscreenKey,
+  isPageScrollKey,
   isTypingTarget,
   syncFullscreenLayout,
   toggleGameFullscreen,
@@ -21,6 +22,44 @@ const press = (key: string, more: Partial<KeyboardEvent> = {}) => ({
 function setFullscreenElement(element: Element | null): void {
   Object.defineProperty(document, 'fullscreenElement', { configurable: true, value: element });
 }
+
+describe('isPageScrollKey', () => {
+  const scrollKeys = [
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    ' ',
+    'PageUp',
+    'PageDown',
+    'Home',
+    'End',
+  ];
+
+  it.each(scrollKeys)('Stops %p while nothing is focused', key => {
+    expect(isPageScrollKey(press(key))).toBe(true);
+  });
+
+  it.each(['w', 'e', 'Enter', 'Tab', 'Escape', 'f'])('Leaves %p alone', key => {
+    expect(isPageScrollKey(press(key))).toBe(false);
+  });
+
+  it('Leaves every key to a text box', () => {
+    const input = document.createElement('input');
+    scrollKeys.forEach(key => expect(isPageScrollKey(press(key, { target: input }))).toBe(false));
+  });
+
+  it('Leaves Space to a focused button, but still stops the arrows there', () => {
+    const button = document.createElement('button');
+    expect(isPageScrollKey(press(' ', { target: button }))).toBe(false);
+    expect(isPageScrollKey(press('ArrowDown', { target: button }))).toBe(true);
+  });
+
+  it('Leaves browser shortcuts alone', () => {
+    expect(isPageScrollKey(press('ArrowLeft', { altKey: true }))).toBe(false);
+    expect(isPageScrollKey(press('Home', { ctrlKey: true }))).toBe(false);
+  });
+});
 
 describe('isFullscreenKey', () => {
   it('Takes a plain F, either case', () => {

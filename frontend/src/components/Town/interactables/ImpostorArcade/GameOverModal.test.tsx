@@ -1,5 +1,5 @@
 import { ChakraProvider } from '@chakra-ui/react';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { mock } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
 import React from 'react';
@@ -247,10 +247,12 @@ describe('GameOverModal', () => {
     renderComponent();
 
     // Player names
-    expect(screen.getByText('Our Player')).toBeInTheDocument();
-    expect(screen.getByText('Teammate Bob')).toBeInTheDocument();
-    expect(screen.getByText('Enemy Alice')).toBeInTheDocument();
-    expect(screen.getByText('Enemy Charlie')).toBeInTheDocument();
+    // The winners also stand on the stage with their names, so look in the roster table.
+    const roster = within(screen.getByTestId('game-over-roster-body'));
+    expect(roster.getByText('Our Player')).toBeInTheDocument();
+    expect(roster.getByText('Teammate Bob')).toBeInTheDocument();
+    expect(roster.getByText('Enemy Alice')).toBeInTheDocument();
+    expect(roster.getByText('Enemy Charlie')).toBeInTheDocument();
 
     // Revealed roles
     expect(screen.getByTestId('role-badge-our-id')).toHaveTextContent('CREWMATE');

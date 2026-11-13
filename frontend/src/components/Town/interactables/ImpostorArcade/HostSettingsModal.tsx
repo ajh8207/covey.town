@@ -25,6 +25,17 @@ import ImpostorSessionController, {
 } from '../../../../classes/interactable/ImpostorSessionController';
 import useTownController from '../../../../hooks/useTownController';
 import { ImpostorGameSettings } from '../../../../types/CoveyTownSocket';
+import {
+  kitColours,
+  kitField,
+  kitLabel,
+  kitOverlay,
+  kitTitle,
+  kitButtonProps,
+  kitChipProps,
+  kitPanelProps,
+  KitStepper,
+} from './GraveyardKit';
 
 export interface HostSettingsModalProps {
   controller: ImpostorSessionController;
@@ -136,68 +147,80 @@ export default function HostSettingsModal({
     }
   };
 
+  /** Moves one number setting by a step, kept within the limits of its box. */
+  const stepSetting = (
+    key: keyof ImpostorGameSettings,
+    change: number,
+    lowest: number,
+    highest: number,
+  ) =>
+    setSettings(prev => ({
+      ...prev,
+      [key]: Math.min(highest, Math.max(lowest, Number(prev[key]) + change)),
+    }));
+
   const handleResetDefaults = () => {
     setSettings({ ...defaultImpostorSettings });
   };
 
   return (
     <Modal isOpen={isOpen} onClose={closeModal} size='xl' isCentered>
-      <ModalOverlay bg='blackAlpha.700' backdropFilter='blur(4px)' />
-      <ModalContent bg='gray.900' color='white' borderColor='blue.600' borderWidth='2px'>
-        <ModalHeader borderBottomWidth='1px' borderColor='gray.700'>
+      <ModalOverlay {...kitOverlay} />
+      <ModalContent {...kitPanelProps('lg')} maxW='780px'>
+        <ModalHeader py={2} px={3}>
           <HStack justify='space-between' pr={8}>
-            <Text fontSize='xl' fontWeight='bold' color='blue.300'>
-              ⚙️ Lobby Match Settings
-            </Text>
+            <Text {...kitTitle}>⚙️ Lobby Match Settings</Text>
             {isHost ? (
-              <Badge colorScheme='green' px={2} py={1}>
-                HOST (EDITABLE)
-              </Badge>
+              <Badge {...kitChipProps('seafoam')}>HOST (EDITABLE)</Badge>
             ) : (
-              <Badge colorScheme='yellow' px={2} py={1}>
-                READ-ONLY
-              </Badge>
+              <Badge {...kitChipProps('amber')}>READ-ONLY</Badge>
             )}
           </HStack>
         </ModalHeader>
         <ModalCloseButton />
 
-        <ModalBody py={5}>
+        <ModalBody py={1} px={3}>
           <VStack spacing={4} align='stretch'>
             {!isHost && (
-              <Text fontSize='sm' color='yellow.300' bg='yellow.900' p={2} borderRadius='md'>
+              <Text
+                fontSize='sm'
+                color={kitColours.amber}
+                bg='rgba(245, 165, 74, 0.12)'
+                p={2}
+                borderRadius='md'>
                 Only the host can modify match settings. These are the active rules for this match.
               </Text>
             )}
 
             <SimpleGrid columns={2} spacing={4}>
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Tasks Per Crewmate
-                </FormLabel>
-                <Input
-                  type='number'
-                  min={1}
-                  max={10}
-                  value={settings.tasksPerCrewmate}
-                  onChange={e =>
-                    setSettings(prev => ({
-                      ...prev,
-                      tasksPerCrewmate: Math.max(1, parseInt(e.target.value, 10) || 1),
-                    }))
-                  }
-                  bg='gray.800'
-                  borderColor='gray.600'
-                />
-                <FormHelperText color='gray.400' fontSize='xs'>
+                <FormLabel {...kitLabel}>Tasks Per Crewmate</FormLabel>
+                <KitStepper
+                  label='task count'
+                  isDisabled={!isHost}
+                  onStep={direction => stepSetting('tasksPerCrewmate', direction * 1, 1, 10)}>
+                  <Input
+                    type='number'
+                    min={1}
+                    max={10}
+                    value={settings.tasksPerCrewmate}
+                    onChange={e =>
+                      setSettings(prev => ({
+                        ...prev,
+                        tasksPerCrewmate: Math.max(1, parseInt(e.target.value, 10) || 1),
+                      }))
+                    }
+                    {...kitField}
+                    borderColor={kitColours.glass}
+                  />
+                </KitStepper>
+                <FormHelperText color={kitColours.muted} fontSize='xs'>
                   Total tasks = crewmates × tasks
                 </FormHelperText>
               </FormControl>
 
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Impostors Count
-                </FormLabel>
+                <FormLabel {...kitLabel}>Impostors Count</FormLabel>
                 <Select
                   value={settings.impostorCount ?? 'auto'}
                   onChange={e =>
@@ -207,160 +230,176 @@ export default function HostSettingsModal({
                         e.target.value === 'auto' ? undefined : parseInt(e.target.value, 10),
                     }))
                   }
-                  bg='gray.800'
-                  borderColor='gray.600'>
+                  {...kitField}
+                  borderColor={kitColours.glass}>
                   <option value='auto'>Auto (1 for 4-6, 2 for 7-10)</option>
                   <option value='1'>1 Impostor</option>
                   <option value='2'>2 Impostors</option>
                 </Select>
-                <FormHelperText color='gray.400' fontSize='xs'>
+                <FormHelperText color={kitColours.muted} fontSize='xs'>
                   Override team partition
                 </FormHelperText>
               </FormControl>
 
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Kill Cooldown (sec)
-                </FormLabel>
-                <Input
-                  type='number'
-                  min={5}
-                  max={60}
-                  value={settings.killCooldownSec}
-                  onChange={e =>
-                    setSettings(prev => ({
-                      ...prev,
-                      killCooldownSec: Math.max(0, parseInt(e.target.value, 10) || 0),
-                    }))
-                  }
-                  bg='gray.800'
-                  borderColor='gray.600'
-                />
+                <FormLabel {...kitLabel}>Kill Cooldown (sec)</FormLabel>
+                <KitStepper
+                  label='kill wait'
+                  isDisabled={!isHost}
+                  onStep={direction => stepSetting('killCooldownSec', direction * 5, 5, 60)}>
+                  <Input
+                    type='number'
+                    min={5}
+                    max={60}
+                    value={settings.killCooldownSec}
+                    onChange={e =>
+                      setSettings(prev => ({
+                        ...prev,
+                        killCooldownSec: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      }))
+                    }
+                    {...kitField}
+                    borderColor={kitColours.glass}
+                  />
+                </KitStepper>
               </FormControl>
 
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Sabotage Cooldown (sec)
-                </FormLabel>
-                <Input
-                  type='number'
-                  min={10}
-                  max={60}
-                  value={settings.sabotageCooldownSec}
-                  onChange={e =>
-                    setSettings(prev => ({
-                      ...prev,
-                      sabotageCooldownSec: Math.max(0, parseInt(e.target.value, 10) || 0),
-                    }))
-                  }
-                  bg='gray.800'
-                  borderColor='gray.600'
-                />
+                <FormLabel {...kitLabel}>Sabotage Cooldown (sec)</FormLabel>
+                <KitStepper
+                  label='sabotage wait'
+                  isDisabled={!isHost}
+                  onStep={direction => stepSetting('sabotageCooldownSec', direction * 5, 10, 60)}>
+                  <Input
+                    type='number'
+                    min={10}
+                    max={60}
+                    value={settings.sabotageCooldownSec}
+                    onChange={e =>
+                      setSettings(prev => ({
+                        ...prev,
+                        sabotageCooldownSec: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      }))
+                    }
+                    {...kitField}
+                    borderColor={kitColours.glass}
+                  />
+                </KitStepper>
               </FormControl>
 
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Emergency Meetings / Player
-                </FormLabel>
-                <Input
-                  type='number'
-                  min={0}
-                  max={5}
-                  value={settings.emergencyMeetingsPerPlayer}
-                  onChange={e =>
-                    setSettings(prev => ({
-                      ...prev,
-                      emergencyMeetingsPerPlayer: Math.max(0, parseInt(e.target.value, 10) || 0),
-                    }))
-                  }
-                  bg='gray.800'
-                  borderColor='gray.600'
-                />
+                <FormLabel {...kitLabel}>Emergency Meetings / Player</FormLabel>
+                <KitStepper
+                  label='meeting count'
+                  isDisabled={!isHost}
+                  onStep={direction =>
+                    stepSetting('emergencyMeetingsPerPlayer', direction * 1, 0, 5)
+                  }>
+                  <Input
+                    type='number'
+                    min={0}
+                    max={5}
+                    value={settings.emergencyMeetingsPerPlayer}
+                    onChange={e =>
+                      setSettings(prev => ({
+                        ...prev,
+                        emergencyMeetingsPerPlayer: Math.max(0, parseInt(e.target.value, 10) || 0),
+                      }))
+                    }
+                    {...kitField}
+                    borderColor={kitColours.glass}
+                  />
+                </KitStepper>
               </FormControl>
 
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Voting Duration (sec)
-                </FormLabel>
-                <Input
-                  type='number'
-                  min={10}
-                  max={120}
-                  value={settings.votingDurationSec}
-                  onChange={e =>
-                    setSettings(prev => ({
-                      ...prev,
-                      votingDurationSec: Math.max(1, parseInt(e.target.value, 10) || 1),
-                    }))
-                  }
-                  bg='gray.800'
-                  borderColor='gray.600'
-                />
+                <FormLabel {...kitLabel}>Voting Duration (sec)</FormLabel>
+                <KitStepper
+                  label='voting time'
+                  isDisabled={!isHost}
+                  onStep={direction => stepSetting('votingDurationSec', direction * 5, 10, 120)}>
+                  <Input
+                    type='number'
+                    min={10}
+                    max={120}
+                    value={settings.votingDurationSec}
+                    onChange={e =>
+                      setSettings(prev => ({
+                        ...prev,
+                        votingDurationSec: Math.max(1, parseInt(e.target.value, 10) || 1),
+                      }))
+                    }
+                    {...kitField}
+                    borderColor={kitColours.glass}
+                  />
+                </KitStepper>
               </FormControl>
 
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Discussion Duration (sec)
-                </FormLabel>
-                <Input
-                  type='number'
-                  min={0}
-                  max={120}
-                  value={settings.discussionDurationSec}
-                  onChange={e =>
-                    setSettings(prev => ({
-                      ...prev,
-                      discussionDurationSec: Math.max(
-                        0,
-                        Math.min(120, parseInt(e.target.value, 10) || 0),
-                      ),
-                    }))
-                  }
-                  bg='gray.800'
-                  borderColor='gray.600'
-                />
+                <FormLabel {...kitLabel}>Discussion Duration (sec)</FormLabel>
+                <KitStepper
+                  label='discussion time'
+                  isDisabled={!isHost}
+                  onStep={direction => stepSetting('discussionDurationSec', direction * 5, 0, 120)}>
+                  <Input
+                    type='number'
+                    min={0}
+                    max={120}
+                    value={settings.discussionDurationSec}
+                    onChange={e =>
+                      setSettings(prev => ({
+                        ...prev,
+                        discussionDurationSec: Math.max(
+                          0,
+                          Math.min(120, parseInt(e.target.value, 10) || 0),
+                        ),
+                      }))
+                    }
+                    {...kitField}
+                    borderColor={kitColours.glass}
+                  />
+                </KitStepper>
               </FormControl>
 
               <FormControl isDisabled={!isHost}>
-                <FormLabel fontSize='sm' color='gray.300'>
-                  Results Reveal (sec)
-                </FormLabel>
-                <Input
-                  type='number'
-                  min={5}
-                  max={30}
-                  value={settings.resultsDurationSec}
-                  onChange={e =>
-                    setSettings(prev => ({
-                      ...prev,
-                      resultsDurationSec: Math.max(
-                        5,
-                        Math.min(30, parseInt(e.target.value, 10) || 5),
-                      ),
-                    }))
-                  }
-                  bg='gray.800'
-                  borderColor='gray.600'
-                />
+                <FormLabel {...kitLabel}>Results Reveal (sec)</FormLabel>
+                <KitStepper
+                  label='results time'
+                  isDisabled={!isHost}
+                  onStep={direction => stepSetting('resultsDurationSec', direction * 5, 5, 30)}>
+                  <Input
+                    type='number'
+                    min={5}
+                    max={30}
+                    value={settings.resultsDurationSec}
+                    onChange={e =>
+                      setSettings(prev => ({
+                        ...prev,
+                        resultsDurationSec: Math.max(
+                          5,
+                          Math.min(30, parseInt(e.target.value, 10) || 5),
+                        ),
+                      }))
+                    }
+                    {...kitField}
+                    borderColor={kitColours.glass}
+                  />
+                </KitStepper>
               </FormControl>
             </SimpleGrid>
           </VStack>
         </ModalBody>
 
-        <ModalFooter borderTopWidth='1px' borderColor='gray.700'>
+        <ModalFooter py={2} px={3}>
           <HStack spacing={3}>
             {isHost && (
               <>
-                <Button
-                  variant='outline'
-                  colorScheme='gray'
-                  size='sm'
-                  onClick={handleResetDefaults}>
+                <Button {...kitButtonProps('quiet', 40)} onClick={handleResetDefaults}>
                   Reset Defaults
                 </Button>
                 <Button
-                  colorScheme='blue'
-                  size='sm'
+                  {...kitButtonProps('amber', 40)}
+                  px={1}
                   onClick={handleSave}
                   isLoading={isSaving}
                   loadingText='Saving'>
@@ -368,7 +407,7 @@ export default function HostSettingsModal({
                 </Button>
               </>
             )}
-            <Button variant='ghost' size='sm' onClick={closeModal}>
+            <Button {...kitButtonProps('quiet', 40)} onClick={closeModal}>
               {isHost ? 'Cancel' : 'Close'}
             </Button>
           </HStack>

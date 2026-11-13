@@ -24,6 +24,40 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+/** The keys a browser scrolls the page with. */
+const SCROLL_KEYS: readonly string[] = [
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  ' ',
+  'PageUp',
+  'PageDown',
+  'Home',
+  'End',
+];
+
+/**
+ * True if this key press would scroll the page and move the game out of view, so it should be
+ * stopped: a scroll key pressed while nothing that needs it has the focus. A text box keeps every
+ * key, and a focused button or link keeps Space, which presses it.
+ *
+ * @param event the key press
+ * @returns whether to stop the browser's own handling of it
+ */
+export function isPageScrollKey(
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'target'>,
+): boolean {
+  if (!SCROLL_KEYS.includes(event.key) || event.ctrlKey || event.metaKey || event.altKey) {
+    return false;
+  }
+  if (isTypingTarget(event.target)) {
+    return false;
+  }
+  const tag = ((event.target as HTMLElement | null)?.tagName ?? '').toUpperCase();
+  return !(event.key === ' ' && (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY'));
+}
+
 /**
  * True if this key press should toggle full screen: a plain F, not held down, not typed.
  *

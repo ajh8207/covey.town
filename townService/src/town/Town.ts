@@ -12,6 +12,7 @@ import {
   CoveyTownSocket,
   ForceMoveReason,
   ImpostorPrivateState,
+  ImpostorTaskEffect,
   Interactable,
   InteractableCommand,
   InteractableCommandBase,
@@ -138,6 +139,9 @@ export default class Town implements SessionHost {
   /** The players the session marked as taking part in the match (see `setPlayersInMatch`) */
   private readonly _playersInMatch = new Set<PlayerID>();
 
+  /** The players aboard the ship, in the lobby or the match (see `setPlayersAboard`) */
+  private readonly _playersAboard = new Set<PlayerID>();
+
   /** Whether the session said a meeting is active (see `setMeetingActive`) */
   private _meetingActive = false;
 
@@ -162,7 +166,7 @@ export default class Town implements SessionHost {
     this._forceMoves = new ForceMoveTracker(clock);
     this._clock = clock;
     this._positions = new PositionTracker(playerID =>
-      this.isInMatch(playerID) ? SHIP_MOVEMENT_SPEED_PX_PER_S : TOWN_MOVEMENT_SPEED_PX_PER_S,
+      this._isOnShip(playerID) ? SHIP_MOVEMENT_SPEED_PX_PER_S : TOWN_MOVEMENT_SPEED_PX_PER_S,
     );
     this._townID = townID;
     this._capacity = 50;
@@ -331,6 +335,7 @@ export default class Town implements SessionHost {
     this._forceMoves.forget(player.id);
     this._positions.forget(player.id);
     this._playersInMatch.delete(player.id);
+    this._playersAboard.delete(player.id);
     if (player.location.interactableID) {
       try {
         this._removePlayerFromInteractable(player);
@@ -381,7 +386,7 @@ export default class Town implements SessionHost {
       conv => conv.id === player.location.interactableID,
     );
 
-    if (this.isInMatch(player.id)) {
+    if (this._isOnShip(player.id)) {
       // Ship coordinates (the ship is 9888 x 7264, the town 3840 x 1440) say nothing about town
       // areas, so a ship position can never add the player to one.
       prevInteractable?.remove(player);
@@ -481,6 +486,25 @@ export default class Town implements SessionHost {
     this._socketByPlayer.get(playerID)?.emit('impostorPrivateUpdate', state);
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Sends a visual task effect to every other player in the match who may see the crewmate doing
+   * it (see SessionHost). Players in the town never get it.
+   *
+   * @param effect the effect, already checked by the session
+   */
+  public sendTaskEffect(effect: ImpostorTaskEffect): void {
+    for (const [viewerID, socket] of this._socketByPlayer) {
+      if (
+        viewerID !== effect.playerID &&
+        this._playersInMatch.has(viewerID) &&
+        this._mayReceive(viewerID, effect.playerID)
+      ) {
+        socket.emit('impostorTaskEffect', effect);
+      }
+    }
+  }
+
   /**
    * @param playerID the player to check
    * @returns true if the session marked the player as taking part in the match; a set lookup,
@@ -505,6 +529,37 @@ export default class Town implements SessionHost {
         this._removePlayerFromInteractable(player);
       }
     }
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * @param playerID the player to check
+   * @returns true if the session marked the player as aboard the ship (in its lobby or match)
+   */
+  public isAboard(playerID: PlayerID): boolean {
+    return this._playersAboard.has(playerID);
+  }
+
+  /**
+   * Replaces the list of players aboard the ship (see SessionHost). A listed player who stands in
+   * a town area is taken out of it right away, as for `setPlayersInMatch`. The arcade keeps them
+   * in its game: walking off the cabinet never ejects anyone from an Impostor game.
+   *
+   * @param playerIDs everyone in the game, or [] when the game is over
+   */
+  public setPlayersAboard(playerIDs: ReadonlyArray<PlayerID>): void {
+    this._playersAboard.clear();
+    playerIDs.forEach(eachID => this._playersAboard.add(eachID));
+    for (const player of this._players) {
+      if (this._playersAboard.has(player.id) && player.location.interactableID) {
+        this._removePlayerFromInteractable(player);
+      }
+    }
+  }
+
+  /** @returns true if the player's positions are ship coordinates: in the match or aboard */
+  private _isOnShip(playerID: PlayerID): boolean {
+    return this._playersInMatch.has(playerID) || this._playersAboard.has(playerID);
   }
 
   // AI assistance: written with Claude Code, prompted by Nick; see the PR discussion.

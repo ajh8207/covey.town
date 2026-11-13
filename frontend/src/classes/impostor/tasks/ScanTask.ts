@@ -19,10 +19,38 @@ const RING_HEIGHT = 195;
 
 const LABEL_FONT = 'Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/** How long a scan lasts, for drawing another crewmate's scan. */
+export const SCAN_DURATION_MS = SCAN_MS;
+
+/**
+ * Draws one frame of the scanner's light around a player: a fixed ring on the floor and rings
+ * rising from the feet to above the head. Used for this player's scan and for the scans of the
+ * other crewmates.
+ *
+ * @param beam the graphics to draw in (cleared first)
+ * @param at the player's position, in map pixels
+ * @param time the scene time, in milliseconds
+ */
+export function drawScanRings(
+  beam: Phaser.GameObjects.Graphics,
+  at: { x: number; y: number },
+  time: number,
+): void {
+  beam.clear();
+  beam.lineStyle(8, 0x7fc8b8, 0.9);
+  beam.strokeEllipse(at.x, at.y + RING_FLOOR, 230, 80);
+  for (let ring = 0; ring < RINGS; ring += 1) {
+    const rise = (time / RING_RISE_MS + ring / RINGS) % 1;
+    beam.lineStyle(10, 0x7fc8b8, 1 - rise * 0.75);
+    beam.strokeEllipse(at.x, at.y + RING_FLOOR - rise * RING_HEIGHT, 190, 62);
+  }
+}
+
 /**
  * Submit Scan (MedBay scanner pad): the ship scene walks the player to the middle of the pad,
- * then rings of light rise around them for eight seconds. For now only this player sees it;
- * showing it to everyone needs other players in the ship scene and a server event.
+ * then rings of light rise around them for eight seconds. The other crewmates see it too: the
+ * scene tells the server when the scan starts and stops (a visual task).
  */
 export default class ScanTask implements ShipTask {
   /** The map station this task belongs to. */
@@ -44,15 +72,25 @@ export default class ScanTask implements ShipTask {
 
   private _stopListening?: () => void;
 
+  private readonly _onScan?: (scanning: boolean) => void;
+
   /**
    * @param scene the ship scene
    * @param stationName the map station this task belongs to
    * @param player where the player is now (the beam follows the player's position)
+   * @param onScan optional: called with true when the scan starts and false when it stops, so
+   * the others can see it
    */
-  constructor(scene: Phaser.Scene, stationName: string, player: () => { x: number; y: number }) {
+  constructor(
+    scene: Phaser.Scene,
+    stationName: string,
+    player: () => { x: number; y: number },
+    onScan?: (scanning: boolean) => void,
+  ) {
     this._scene = scene;
     this.objectName = stationName;
     this._player = player;
+    this._onScan = onScan;
   }
 
   public get isOpen(): boolean {
@@ -89,15 +127,7 @@ export default class ScanTask implements ShipTask {
       // listener still fires once.
       if (!this._beam) return;
       const at = this._player();
-      beam.clear();
-      // A fixed ring on the floor, and rings that rise from the feet to above the head.
-      beam.lineStyle(8, 0x7fc8b8, 0.9);
-      beam.strokeEllipse(at.x, at.y + RING_FLOOR, 230, 80);
-      for (let ring = 0; ring < RINGS; ring += 1) {
-        const rise = (time / RING_RISE_MS + ring / RINGS) % 1;
-        beam.lineStyle(10, 0x7fc8b8, 1 - rise * 0.75);
-        beam.strokeEllipse(at.x, at.y + RING_FLOOR - rise * RING_HEIGHT, 190, 62);
-      }
+      drawScanRings(beam, at, time);
       label.setPosition(at.x, at.y - 230);
       const done = this._engine.isComplete();
       label.setText(
@@ -110,6 +140,7 @@ export default class ScanTask implements ShipTask {
     };
     scene.events.on(Phaser.Scenes.Events.UPDATE, onUpdate);
     this._stopListening = () => scene.events.off(Phaser.Scenes.Events.UPDATE, onUpdate);
+    this._onScan?.(true);
   }
 
   /** Stops the scan; a scan that did not finish starts over next time. */
@@ -124,5 +155,6 @@ export default class ScanTask implements ShipTask {
     this._label?.destroy();
     this._beam = undefined;
     this._label = undefined;
+    this._onScan?.(false);
   }
 }

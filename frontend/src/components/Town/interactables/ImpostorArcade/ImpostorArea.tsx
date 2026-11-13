@@ -5,6 +5,7 @@ import {
   Flex,
   Heading,
   HStack,
+  Image,
   List,
   ListItem,
   Text,
@@ -16,7 +17,28 @@ import ImpostorSessionController from '../../../../classes/interactable/Impostor
 import PlayerController from '../../../../classes/PlayerController';
 import { useInteractableAreaController } from '../../../../classes/TownController';
 import useTownController from '../../../../hooks/useTownController';
+import { KIT_BODY_FONT, KIT_DISPLAY_FONT } from '../../../../classes/impostor/hud/KitStyle';
 import { GameStatus, InteractableID } from '../../../../types/CoveyTownSocket';
+import { kitColours, kitTitle, kitArt, kitButtonProps, kitChipProps } from './GraveyardKit';
+
+/** The dark glass behind each list in the panel. */
+const wellProps = {
+  borderWidth: '2px',
+  borderColor: kitColours.glass,
+  borderRadius: 'md',
+  p: 3,
+  bg: 'rgba(12, 10, 26, 0.55)',
+};
+
+/** The small heading above each list in the panel. */
+const wellTitleProps = {
+  as: 'h3' as const,
+  fontFamily: KIT_DISPLAY_FONT,
+  fontWeight: 'normal',
+  fontSize: '13px',
+  color: kitColours.seafoam,
+  mb: 2,
+};
 
 /**
  * The ImpostorArea component renders the lobby panel for the Graveyard Shift arcade machine.
@@ -115,39 +137,45 @@ export default function ImpostorArea({
   const getStatusBadge = () => {
     switch (status) {
       case 'WAITING_FOR_PLAYERS':
-        return <Badge colorScheme='yellow'>Waiting for players</Badge>;
+        return <Badge {...kitChipProps('amber')}>Waiting for players</Badge>;
       case 'WAITING_TO_START':
-        return <Badge colorScheme='green'>Ready to start</Badge>;
+        return <Badge {...kitChipProps('seafoam')}>Ready to start</Badge>;
       case 'IN_PROGRESS':
-        return <Badge colorScheme='blue'>Match in progress</Badge>;
+        return <Badge {...kitChipProps('cream')}>Match in progress</Badge>;
       case 'OVER':
-        return <Badge colorScheme='purple'>Match concluded</Badge>;
+        return <Badge {...kitChipProps('muted')}>Match concluded</Badge>;
       default:
-        return <Badge>Unknown</Badge>;
+        return <Badge {...kitChipProps('muted')}>Unknown</Badge>;
     }
   };
 
   return (
-    <VStack align='stretch' spacing={4} p={2}>
+    <VStack
+      align='stretch'
+      spacing={4}
+      p={4}
+      bg={kitColours.night}
+      color={kitColours.cream}
+      fontFamily={KIT_BODY_FONT}
+      borderRadius='lg'>
+      <Image src={kitArt('logo.webp')} alt='Graveyard Shift' h='92px' objectFit='contain' />
       <Box>
         <HStack justify='space-between' align='center'>
-          <Heading as='h2' size='md'>
+          <Heading as='h2' {...kitTitle} fontSize='18px'>
             Graveyard Shift Lobby
           </Heading>
           {getStatusBadge()}
         </HStack>
-        <Text fontSize='sm' color='gray.500'>
+        <Text fontSize='sm' color={kitColours.muted}>
           {players.length} / {controller.maxPlayers} joined (min {controller.minPlayers} required)
         </Text>
       </Box>
 
-      <Box borderWidth='1px' borderRadius='md' p={3} bg='gray.50'>
-        <Heading as='h3' size='xs' textTransform='uppercase' color='gray.600' mb={2}>
-          Players in Lobby
-        </Heading>
+      <Box {...wellProps}>
+        <Heading {...wellTitleProps}>Players in Lobby</Heading>
         <List spacing={2} aria-label='list of players in the game'>
           {players.length === 0 ? (
-            <ListItem color='gray.400' fontStyle='italic'>
+            <ListItem color={kitColours.muted}>
               No players in lobby yet. Click &apos;Join Lobby&apos; to become host!
             </ListItem>
           ) : (
@@ -157,10 +185,10 @@ export default function ImpostorArea({
               return (
                 <ListItem key={player.id}>
                   <Flex justify='space-between' align='center'>
-                    <Text fontWeight={isCurrentUser ? 'bold' : 'normal'}>{player.userName}</Text>
+                    <Text fontWeight={isCurrentUser ? 700 : 500}>{player.userName}</Text>
                     <HStack spacing={1}>
-                      {isPlayerHost && <Badge colorScheme='purple'>HOST</Badge>}
-                      {isCurrentUser && <Badge colorScheme='blue'>YOU</Badge>}
+                      {isPlayerHost && <Badge {...kitChipProps('amber')}>HOST</Badge>}
+                      {isCurrentUser && <Badge {...kitChipProps('seafoam')}>YOU</Badge>}
                     </HStack>
                   </Flex>
                 </ListItem>
@@ -173,7 +201,7 @@ export default function ImpostorArea({
       <VStack align='stretch' spacing={2}>
         {!isPlayer && status !== 'IN_PROGRESS' && (
           <Button
-            colorScheme='blue'
+            {...kitButtonProps('amber')}
             onClick={handleJoin}
             isLoading={isJoining}
             isDisabled={controller.isLobbyFull}>
@@ -182,14 +210,14 @@ export default function ImpostorArea({
         )}
 
         {isPlayer && status !== 'IN_PROGRESS' && (
-          <Button colorScheme='red' variant='outline' onClick={handleLeave} isLoading={isLeaving}>
+          <Button {...kitButtonProps('danger')} onClick={handleLeave} isLoading={isLeaving}>
             Leave Lobby
           </Button>
         )}
 
         {isPlayer && isHost && (
           <Button
-            colorScheme='green'
+            {...kitButtonProps('amber')}
             onClick={handleStart}
             isLoading={isStarting}
             isDisabled={!canStart}>
@@ -200,35 +228,25 @@ export default function ImpostorArea({
         )}
 
         {status !== 'IN_PROGRESS' && (
-          <Button
-            colorScheme='purple'
-            variant='outline'
-            size='sm'
-            onClick={() => controller.emit('openSettings')}>
+          <Button {...kitButtonProps('quiet', 38)} onClick={() => controller.emit('openSettings')}>
             ⚙️ Match Settings {isHost ? '(Configure)' : '(View)'}
           </Button>
         )}
 
         {status === 'IN_PROGRESS' ? (
-          <Button colorScheme='teal' onClick={() => townController.launchShipScene()}>
+          <Button {...kitButtonProps('amber')} onClick={() => townController.launchShipScene()}>
             Enter Ship Scene
           </Button>
         ) : (
-          <Button
-            colorScheme='teal'
-            variant='ghost'
-            size='sm'
-            onClick={() => townController.launchShipScene()}>
+          <Button {...kitButtonProps('quiet', 38)} onClick={() => townController.launchShipScene()}>
             Explore Ship Scene (Demo)
           </Button>
         )}
       </VStack>
 
       {controller.history.length > 0 && (
-        <Box borderWidth='1px' borderRadius='md' p={3} bg='gray.50'>
-          <Heading as='h3' size='xs' textTransform='uppercase' color='gray.600' mb={2}>
-            Past Matches ({controller.history.length})
-          </Heading>
+        <Box {...wellProps}>
+          <Heading {...wellTitleProps}>Past Matches ({controller.history.length})</Heading>
           <List spacing={2}>
             {controller.history.map(match => {
               const scores = match.scores || {};
@@ -237,8 +255,15 @@ export default function ImpostorArea({
               return (
                 <ListItem key={match.gameID} fontSize='sm'>
                   <HStack justify='space-between'>
-                    <Text fontWeight='medium'>Match {match.gameID.slice(0, 8)}</Text>
-                    <Badge colorScheme={winners.length > 0 ? 'green' : 'gray'}>
+                    <Text fontWeight='medium' flex='none'>
+                      Match {match.gameID.slice(0, 8)}
+                    </Text>
+                    <Badge
+                      {...kitChipProps(winners.length > 0 ? 'seafoam' : 'muted')}
+                      minW={0}
+                      whiteSpace='normal'
+                      wordBreak='break-all'
+                      textAlign='right'>
                       {winners.length > 0 ? `${winners.join(', ')} Won` : 'Completed'}
                     </Badge>
                   </HStack>
