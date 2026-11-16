@@ -631,28 +631,28 @@
                  "y":1061.55695019362
                 }, 
                 {
-                 "height":37.3333333333333,
+                 "height":64,
                  "id":52,
                  "name":"Graveyard Shift",
                  "opacity":1,
                  "rotation":0,
                  "type":"ImpostorArcade",
                  "visible":true,
-                 "width":58.6666666666665,
-                 "x":2944,
-                 "y":1060
+                 "width":64,
+                 "x":3680,
+                 "y":1104
                 }, 
                 {
-                 "height":37.3333333333333,
+                 "height":64,
                  "id":56,
                  "name":"Graveyard Shift 2",
                  "opacity":1,
                  "rotation":0,
                  "type":"ImpostorArcade",
                  "visible":true,
-                 "width":58.6666666666665,
-                 "x":2800,
-                 "y":1060
+                 "width":64,
+                 "x":3680,
+                 "y":1200
                 }],
          "opacity":1,
          "type":"objectgroup",
