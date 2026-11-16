@@ -47,20 +47,16 @@ export default class ImpostorArcade extends Interactable {
 
     cabinet.setDepth(4);
 
-    this._labelText = this.scene.add.text(
-      this.x,
-      this.y - 45,
-      'Press space to enter Graveyard Shift',
-      {
-        fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
-        fontSize: '15px',
-        fontStyle: 'bold',
-        color: '#FFFFFF',
-        backgroundColor: '#0f172a',
-        padding: { x: 10, y: 6 },
-        resolution: 2,
-      },
-    );
+    const title = this.name || 'Graveyard Shift';
+    this._labelText = this.scene.add.text(this.x, this.y - 45, `Press space to enter ${title}`, {
+      fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#FFFFFF',
+      backgroundColor: '#0f172a',
+      padding: { x: 10, y: 6 },
+      resolution: 2,
+    });
 
     this._labelText.setOrigin(0.5);
     this._labelText.setVisible(false);
@@ -112,21 +108,23 @@ export default class ImpostorArcade extends Interactable {
     const maxPlayers = controller?.maxPlayers ?? 10;
     const isFull = controller?.isLobbyFull ?? playerCount >= maxPlayers;
 
+    const title = this.name || 'Graveyard Shift';
+
     if (inProgress && !isPlayer) {
-      this._labelText.setText('Graveyard Shift: Match in progress (Locked)');
+      this._labelText.setText(`${title}: Match in progress (Locked)`);
       this._labelText.setColor('#f87171');
     } else if (isConcluding && !isPlayer) {
-      this._labelText.setText('Graveyard Shift: Match concluding (Locked)');
+      this._labelText.setText(`${title}: Match concluding (Locked)`);
       this._labelText.setColor('#f87171');
     } else if (inProgress && isPlayer) {
-      this._labelText.setText('Press space to return to Graveyard Shift');
+      this._labelText.setText(`Press space to return to ${title}`);
       this._labelText.setColor('#4ade80');
     } else if (isFull && !isPlayer) {
-      this._labelText.setText(`Graveyard Shift: Lobby full (${playerCount}/${maxPlayers})`);
+      this._labelText.setText(`${title}: Lobby full (${playerCount}/${maxPlayers})`);
       this._labelText.setColor('#facc15');
     } else {
       this._labelText.setText(
-        `Press space to enter Graveyard Shift (${playerCount}/${maxPlayers} Players)`,
+        `Press space to enter ${title} (${playerCount}/${maxPlayers} Players)`,
       );
       this._labelText.setColor('#ffffff');
     }
@@ -174,7 +172,7 @@ export default class ImpostorArcade extends Interactable {
       }
 
       this._labelText?.setVisible(false);
-      this.townController.launchShipScene();
+      this.townController.launchShipScene(sessionController);
     } finally {
       this._isJoining = false;
     }

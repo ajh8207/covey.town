@@ -1,6 +1,7 @@
 import assert from 'assert';
 import Phaser from 'phaser';
 import ImpostorArcade from './interactables/ImpostorArcade/ImpostorArcade';
+import ImpostorSessionController from '../../classes/interactable/ImpostorSessionController';
 import PlayerController, { MOVEMENT_SPEED } from '../../classes/PlayerController';
 import TownController from '../../classes/TownController';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
@@ -533,13 +534,17 @@ export default class TownGameScene extends Phaser.Scene {
     this._onGameReadyListeners.forEach(listener => listener());
     this._onGameReadyListeners = [];
     this.coveyTownController.addListener('playersChanged', players => this.updatePlayers(players));
-    this.coveyTownController.addListener('launchImpostorShip', () => {
-      this.pause();
-      this.scene.pause('coveyBoard');
-      this.scene.launch('impostorShip', {
-        townController: this.coveyTownController,
-      });
-    });
+    this.coveyTownController.addListener(
+      'launchImpostorShip',
+      (sessionController?: ImpostorSessionController) => {
+        this.pause();
+        this.scene.pause('coveyBoard');
+        this.scene.launch('impostorShip', {
+          townController: this.coveyTownController,
+          sessionController,
+        });
+      },
+    );
     this.coveyTownController.addListener('exitImpostorShip', () => {
       this.resume();
     });

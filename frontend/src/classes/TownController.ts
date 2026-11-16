@@ -120,7 +120,7 @@ export type TownEvents = {
   /**
    * An event that requests launching the Impostor ship scene.
    */
-  launchImpostorShip: () => void;
+  launchImpostorShip: (sessionController?: ImpostorSessionController) => void;
 
   /**
    * An event that requests exiting the Impostor ship scene.
@@ -232,6 +232,8 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
   private _ourPlayer?: PlayerController;
 
   private _inShipScene = false;
+
+  private _activeSessionController?: ImpostorSessionController;
 
   /**
    * A secret token that is provided by the townsService when we connect, and is needed
@@ -440,13 +442,18 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     return this._inShipScene;
   }
 
+  public get activeSessionController(): ImpostorSessionController | undefined {
+    return this._activeSessionController;
+  }
+
   /**
    * Closes the active interactable modal and emits the event to launch the Impostor ship scene.
    */
-  public launchShipScene() {
+  public launchShipScene(sessionController?: ImpostorSessionController) {
     this._inShipScene = true;
+    this._activeSessionController = sessionController;
     this._interactableEmitter.emit('endInteraction');
-    this.emit('launchImpostorShip');
+    this.emit('launchImpostorShip', sessionController);
   }
 
   /**
@@ -454,6 +461,7 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    */
   public exitShipScene() {
     this._inShipScene = false;
+    this._activeSessionController = undefined;
     this.emit('exitImpostorShip');
   }
 

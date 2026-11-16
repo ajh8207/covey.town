@@ -641,6 +641,18 @@
                  "width":58.6666666666665,
                  "x":2944,
                  "y":1060
+                }, 
+                {
+                 "height":37.3333333333333,
+                 "id":56,
+                 "name":"Graveyard Shift 2",
+                 "opacity":1,
+                 "rotation":0,
+                 "type":"ImpostorArcade",
+                 "visible":true,
+                 "width":58.6666666666665,
+                 "x":2800,
+                 "y":1060
                 }],
          "opacity":1,
          "type":"objectgroup",
@@ -649,7 +661,7 @@
          "y":0
         }],
  "nextlayerid":13,
- "nextobjectid":55,
+ "nextobjectid":57,
  "orientation":"orthogonal",
  "renderorder":"right-down",
  "tiledversion":"1.12.2",

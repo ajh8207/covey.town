@@ -1,0 +1,347 @@
+// Task DS-9: Multi-Machine Arcade Sessions Unit & Integration Tests
+import { ITiledMap } from '@jonbell/tiled-map-type-guard';
+import { mock, mockDeep } from 'jest-mock-extended';
+import { nanoid } from 'nanoid';
+import Player from '../lib/Player';
+import TwilioVideo from '../lib/TwilioVideo';
+import { ChatMessage, ImpostorTaskEffect, TownEmitter } from '../types/CoveyTownSocket';
+import { getEventListener, MockedPlayer, mockPlayer } from '../TestUtils';
+import ImpostorArcadeArea from './games/ImpostorArcadeArea';
+import ImpostorGame from './games/ImpostorGame';
+import Town from './Town';
+
+const mockTwilioVideo = mockDeep<TwilioVideo>();
+jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
+
+const twoArcadeMap: ITiledMap = {
+  tiledversion: '1.9.0',
+  tileheight: 32,
+  tilesets: [],
+  tilewidth: 32,
+  type: 'map',
+  layers: [
+    {
+      id: 4,
+      name: 'Objects',
+      objects: [
+        {
+          type: 'ImpostorArcade',
+          height: 40,
+          id: 52,
+          name: 'Arcade1',
+          rotation: 0,
+          visible: true,
+          width: 60,
+          x: 100,
+          y: 100,
+        },
+        {
+          type: 'ImpostorArcade',
+          height: 40,
+          id: 56,
+          name: 'Arcade2',
+          rotation: 0,
+          visible: true,
+          width: 60,
+          x: 300,
+          y: 100,
+        },
+      ],
+      opacity: 1,
+      type: 'objectgroup',
+      visible: true,
+      x: 0,
+      y: 0,
+    },
+  ],
+};
+
+function playerOf(mocked: MockedPlayer): Player {
+  if (!mocked.player) {
+    throw new Error('player is undefined');
+  }
+  return mocked.player;
+}
+
+function idOf(player: MockedPlayer): string {
+  return playerOf(player).id;
+}
+
+function activeGame(area: ImpostorArcadeArea): ImpostorGame {
+  if (!area.game) {
+    throw new Error('game is undefined');
+  }
+  return area.game as ImpostorGame;
+}
+
+function chatSentTo(viewer: MockedPlayer): ChatMessage[] {
+  return viewer.socket.emit.mock.calls
+    .filter(eachCall => eachCall[0] === 'chatMessage')
+    .map(eachCall => eachCall[1] as ChatMessage);
+}
+
+function taskEffectsSentTo(viewer: MockedPlayer): ImpostorTaskEffect[] {
+  return viewer.socket.emit.mock.calls
+    .filter(eachCall => eachCall[0] === 'impostorTaskEffect')
+    .map(eachCall => eachCall[1] as ImpostorTaskEffect);
+}
+
+describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
+  let town: Town;
+  let arcade1: ImpostorArcadeArea;
+  let arcade2: ImpostorArcadeArea;
+
+  beforeEach(() => {
+    mockTwilioVideo.getTokenForTown.mockClear();
+    town = new Town(nanoid(), true, nanoid(), mock<TownEmitter>());
+    town.initializeFromMap(twoArcadeMap);
+    arcade1 = town.getInteractable('Arcade1') as ImpostorArcadeArea;
+    arcade2 = town.getInteractable('Arcade2') as ImpostorArcadeArea;
+  });
+
+  describe('Map initialization and session hosting', () => {
+    it('Instantiates two distinct ImpostorArcadeArea interactables from the map', () => {
+      expect(arcade1).toBeInstanceOf(ImpostorArcadeArea);
+      expect(arcade2).toBeInstanceOf(ImpostorArcadeArea);
+      expect(arcade1.id).toBe('Arcade1');
+      expect(arcade2.id).toBe('Arcade2');
+    });
+
+    it('Wires independent session hosts to each arcade cabinet', () => {
+      const host1 = town.createSessionHostForArea('Arcade1');
+      const host2 = town.createSessionHostForArea('Arcade2');
+      expect(host1).toBeDefined();
+      expect(host2).toBeDefined();
+      expect(host1).not.toBe(host2);
+    });
+  });
+
+  describe('Concurrent Lobbies', () => {
+    let p1: MockedPlayer;
+    let p2: MockedPlayer;
+    let p3: MockedPlayer;
+    let p4: MockedPlayer;
+
+    beforeEach(async () => {
+      p1 = mockPlayer(town.townID);
+      p2 = mockPlayer(town.townID);
+      p3 = mockPlayer(town.townID);
+      p4 = mockPlayer(town.townID);
+      p1.player = await town.addPlayer(p1.userName, p1.socket);
+      p2.player = await town.addPlayer(p2.userName, p2.socket);
+      p3.player = await town.addPlayer(p3.userName, p3.socket);
+      p4.player = await town.addPlayer(p4.userName, p4.socket);
+    });
+
+    it('Allows players to join separate arcade lobbies concurrently', () => {
+      arcade1.handleCommand({ type: 'JoinGame' }, playerOf(p1));
+      arcade1.handleCommand({ type: 'JoinGame' }, playerOf(p2));
+      arcade2.handleCommand({ type: 'JoinGame' }, playerOf(p3));
+      arcade2.handleCommand({ type: 'JoinGame' }, playerOf(p4));
+
+      expect(arcade1.game?.players.map(p => p.id)).toEqual([idOf(p1), idOf(p2)]);
+      expect(arcade2.game?.players.map(p => p.id)).toEqual([idOf(p3), idOf(p4)]);
+
+      expect(town.getAboardAreaForPlayer(idOf(p1))).toBe('Arcade1');
+      expect(town.getAboardAreaForPlayer(idOf(p2))).toBe('Arcade1');
+      expect(town.getAboardAreaForPlayer(idOf(p3))).toBe('Arcade2');
+      expect(town.getAboardAreaForPlayer(idOf(p4))).toBe('Arcade2');
+      expect(town.isAboard(idOf(p1))).toBe(true);
+      expect(town.isAboard(idOf(p3))).toBe(true);
+    });
+
+    it('Isolates movement events between players in different arcade lobbies', () => {
+      arcade1.handleCommand({ type: 'JoinGame' }, playerOf(p1));
+      arcade1.handleCommand({ type: 'JoinGame' }, playerOf(p2));
+      arcade2.handleCommand({ type: 'JoinGame' }, playerOf(p3));
+      arcade2.handleCommand({ type: 'JoinGame' }, playerOf(p4));
+
+      p1.socket.emit.mockClear();
+      p2.socket.emit.mockClear();
+      p3.socket.emit.mockClear();
+      p4.socket.emit.mockClear();
+
+      p1.moveTo(350, 450);
+
+      // p2 (same game) receives p1's movement
+      const p2MoveEvents = p2.socket.emit.mock.calls.filter(c => c[0] === 'playerMoved');
+      expect(p2MoveEvents.length).toBeGreaterThan(0);
+
+      // p3 and p4 (different game) do NOT receive p1's movement
+      const p3MoveEvents = p3.socket.emit.mock.calls.filter(c => c[0] === 'playerMoved');
+      const p4MoveEvents = p4.socket.emit.mock.calls.filter(c => c[0] === 'playerMoved');
+      expect(p3MoveEvents).toHaveLength(0);
+      expect(p4MoveEvents).toHaveLength(0);
+    });
+  });
+
+  describe('Concurrent Games In Progress', () => {
+    let p1: MockedPlayer;
+    let p2: MockedPlayer;
+    let p3: MockedPlayer;
+    let p4: MockedPlayer;
+    let q1: MockedPlayer;
+    let q2: MockedPlayer;
+    let q3: MockedPlayer;
+    let q4: MockedPlayer;
+
+    beforeEach(async () => {
+      p1 = mockPlayer(town.townID);
+      p2 = mockPlayer(town.townID);
+      p3 = mockPlayer(town.townID);
+      p4 = mockPlayer(town.townID);
+      q1 = mockPlayer(town.townID);
+      q2 = mockPlayer(town.townID);
+      q3 = mockPlayer(town.townID);
+      q4 = mockPlayer(town.townID);
+
+      for (const p of [p1, p2, p3, p4, q1, q2, q3, q4]) {
+        // eslint-disable-next-line no-await-in-loop
+        p.player = await town.addPlayer(p.userName, p.socket);
+      }
+
+      // 4 players join Arcade 1
+      for (const p of [p1, p2, p3, p4]) {
+        arcade1.handleCommand({ type: 'JoinGame' }, playerOf(p));
+      }
+      // 4 players join Arcade 2
+      for (const q of [q1, q2, q3, q4]) {
+        arcade2.handleCommand({ type: 'JoinGame' }, playerOf(q));
+      }
+    });
+
+    it('Starting match in Cabinet 1 leaves Cabinet 2 lobby active and unstarted', () => {
+      const game1ID = activeGame(arcade1).id;
+      arcade1.handleCommand({ type: 'StartGame', gameID: game1ID }, playerOf(p1));
+
+      expect(arcade1.game?.state.status).toBe('IN_PROGRESS');
+      expect(arcade2.game?.state.status).toBe('WAITING_TO_START');
+
+      expect(town.isInMatch(idOf(p1))).toBe(true);
+      expect(town.isInMatch(idOf(q1))).toBe(false);
+      expect(town.getMatchAreaForPlayer(idOf(p1))).toBe('Arcade1');
+      expect(town.getMatchAreaForPlayer(idOf(q1))).toBeUndefined();
+    });
+
+    it('Runs two separate matches concurrently with independent game state', () => {
+      const game1ID = activeGame(arcade1).id;
+      const game2ID = activeGame(arcade2).id;
+      expect(game1ID).not.toBe(game2ID);
+
+      arcade1.handleCommand({ type: 'StartGame', gameID: game1ID }, playerOf(p1));
+      arcade2.handleCommand({ type: 'StartGame', gameID: game2ID }, playerOf(q1));
+
+      expect(arcade1.game?.state.status).toBe('IN_PROGRESS');
+      expect(arcade2.game?.state.status).toBe('IN_PROGRESS');
+
+      expect(town.getMatchAreaForPlayer(idOf(p1))).toBe('Arcade1');
+      expect(town.getMatchAreaForPlayer(idOf(q1))).toBe('Arcade2');
+
+      expect(town.isInMatch(idOf(p1))).toBe(true);
+      expect(town.isInMatch(idOf(q1))).toBe(true);
+    });
+
+    it('Isolates in-game chat to players in the same match during meetings', () => {
+      const game1ID = activeGame(arcade1).id;
+      const game2ID = activeGame(arcade2).id;
+      arcade1.handleCommand({ type: 'StartGame', gameID: game1ID }, playerOf(p1));
+      arcade2.handleCommand({ type: 'StartGame', gameID: game2ID }, playerOf(q1));
+
+      const message: ChatMessage = {
+        author: idOf(p1),
+        body: 'Cabinet 1 meeting discussion',
+        dateCreated: new Date(),
+        sid: 'chat-test-msg',
+      };
+
+      // Outside meetings: blocked between all match players
+      getEventListener(p1.socket, 'chatMessage')(message);
+      expect(chatSentTo(p2)).toHaveLength(0);
+      expect(chatSentTo(q1)).toHaveLength(0);
+      expect(chatSentTo(p1)).toEqual([message]);
+
+      // Cabinet 1 calls a meeting
+      town.setMeetingActiveForArea('Arcade1', true);
+      p1.socket.emit.mockClear();
+      p2.socket.emit.mockClear();
+      q1.socket.emit.mockClear();
+
+      getEventListener(p1.socket, 'chatMessage')(message);
+
+      // p2 (Cabinet 1) receives the message
+      expect(chatSentTo(p2)).toEqual([message]);
+      // q1 (Cabinet 2) does NOT receive the message
+      expect(chatSentTo(q1)).toHaveLength(0);
+      // p1 (author) receives its own message echoed
+      expect(chatSentTo(p1)).toEqual([message]);
+
+      // Message from q1 in Cabinet 2 (not in meeting) is still blocked
+      p1.socket.emit.mockClear();
+      p2.socket.emit.mockClear();
+      q1.socket.emit.mockClear();
+      q2.socket.emit.mockClear();
+
+      const qMessage: ChatMessage = {
+        author: idOf(q1),
+        body: 'Cabinet 2 chat',
+        dateCreated: new Date(),
+        sid: 'chat-q-msg',
+      };
+      getEventListener(q1.socket, 'chatMessage')(qMessage);
+      expect(chatSentTo(q2)).toHaveLength(0);
+      expect(chatSentTo(p1)).toHaveLength(0);
+      expect(chatSentTo(q1)).toEqual([qMessage]);
+    });
+
+    it('Isolates task visual effects to the same match area', () => {
+      const game1ID = activeGame(arcade1).id;
+      const game2ID = activeGame(arcade2).id;
+      arcade1.handleCommand({ type: 'StartGame', gameID: game1ID }, playerOf(p1));
+      arcade2.handleCommand({ type: 'StartGame', gameID: game2ID }, playerOf(q1));
+
+      p1.socket.emit.mockClear();
+      p2.socket.emit.mockClear();
+      q1.socket.emit.mockClear();
+      q2.socket.emit.mockClear();
+
+      const effect: ImpostorTaskEffect = {
+        playerID: idOf(p1),
+        kind: 'asteroids',
+        station: 'Weapons',
+        ending: true,
+      };
+
+      town.sendTaskEffect(effect);
+
+      // p2 (Cabinet 1) receives the task effect
+      expect(taskEffectsSentTo(p2)).toEqual([effect]);
+      // p1 (author) does not receive it back
+      expect(taskEffectsSentTo(p1)).toHaveLength(0);
+      // q1 and q2 (Cabinet 2) never receive Cabinet 1's task effect
+      expect(taskEffectsSentTo(q1)).toHaveLength(0);
+      expect(taskEffectsSentTo(q2)).toHaveLength(0);
+    });
+
+    it('Ending game in Cabinet 1 does not affect Cabinet 2 match in progress', () => {
+      const game1ID = activeGame(arcade1).id;
+      const game2ID = activeGame(arcade2).id;
+      arcade1.handleCommand({ type: 'StartGame', gameID: game1ID }, playerOf(p1));
+      arcade2.handleCommand({ type: 'StartGame', gameID: game2ID }, playerOf(q1));
+
+      const game1 = activeGame(arcade1);
+      game1.endGame('Crewmates');
+
+      expect(arcade1.game?.state.status).toBe('OVER');
+      expect(arcade2.game?.state.status).toBe('IN_PROGRESS');
+
+      // Cabinet 2 players are still in match
+      expect(town.isInMatch(idOf(q1))).toBe(true);
+      expect(town.isInMatch(idOf(q2))).toBe(true);
+      expect(town.getMatchAreaForPlayer(idOf(q1))).toBe('Arcade2');
+
+      // Cabinet 1 players are no longer in match
+      expect(town.isInMatch(idOf(p1))).toBe(false);
+      expect(town.getMatchAreaForPlayer(idOf(p1))).toBeUndefined();
+    });
+  });
+});

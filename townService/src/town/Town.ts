@@ -145,6 +145,18 @@ export default class Town implements SessionHost {
   /** Whether the session said a meeting is active (see `setMeetingActive`) */
   private _meetingActive = false;
 
+  /** Map of area ID to visibility policy for concurrent sessions (Task DS-9) */
+  private _visibilityPoliciesByArea = new Map<string, VisibilityPolicy>();
+
+  /** Map of area ID to players in match for concurrent sessions (Task DS-9) */
+  private _playersInMatchByArea = new Map<string, Set<PlayerID>>();
+
+  /** Map of area ID to players aboard for concurrent sessions (Task DS-9) */
+  private _playersAboardByArea = new Map<string, Set<PlayerID>>();
+
+  /** Set of area IDs with an active meeting (Task DS-9) */
+  private _activeMeetingsByArea = new Set<string>();
+
   private readonly _clock: Clock;
 
   /** Each player's last accepted position and when, for estimating where they are now */
@@ -217,7 +229,7 @@ export default class Town implements SessionHost {
     // runs, a message only goes where _mayReceiveChat allows, judged by this socket's player,
     // never message.author, which the browser makes up.
     socket.on('chatMessage', (message: ChatMessage) => {
-      if (this._visibilityPolicy || this._playersInMatch.size > 0) {
+      if (this._hasActiveVisibilityPolicy() || this._playersInMatch.size > 0) {
         for (const [viewerID, viewerSocket] of this._socketByPlayer) {
           if (this._mayReceiveChat(viewerID, newPlayer.id)) {
             viewerSocket.emit('chatMessage', message);
@@ -335,7 +347,13 @@ export default class Town implements SessionHost {
     this._forceMoves.forget(player.id);
     this._positions.forget(player.id);
     this._playersInMatch.delete(player.id);
+    for (const players of this._playersInMatchByArea.values()) {
+      players.delete(player.id);
+    }
     this._playersAboard.delete(player.id);
+    for (const players of this._playersAboardByArea.values()) {
+      players.delete(player.id);
+    }
     if (player.location.interactableID) {
       try {
         this._removePlayerFromInteractable(player);
@@ -494,10 +512,12 @@ export default class Town implements SessionHost {
    * @param effect the effect, already checked by the session
    */
   public sendTaskEffect(effect: ImpostorTaskEffect): void {
+    const senderArea = this.getMatchAreaForPlayer(effect.playerID);
     for (const [viewerID, socket] of this._socketByPlayer) {
       if (
         viewerID !== effect.playerID &&
         this._playersInMatch.has(viewerID) &&
+        (senderArea === undefined || this.getMatchAreaForPlayer(viewerID) === senderArea) &&
         this._mayReceive(viewerID, effect.playerID)
       ) {
         socket.emit('impostorTaskEffect', effect);
@@ -522,13 +542,7 @@ export default class Town implements SessionHost {
    * @param playerIDs everyone in the match, or [] when there is none
    */
   public setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void {
-    this._playersInMatch.clear();
-    playerIDs.forEach(eachID => this._playersInMatch.add(eachID));
-    for (const player of this._players) {
-      if (this._playersInMatch.has(player.id) && player.location.interactableID) {
-        this._removePlayerFromInteractable(player);
-      }
-    }
+    this.setPlayersInMatchForArea('default', playerIDs);
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -548,13 +562,7 @@ export default class Town implements SessionHost {
    * @param playerIDs everyone in the game, or [] when the game is over
    */
   public setPlayersAboard(playerIDs: ReadonlyArray<PlayerID>): void {
-    this._playersAboard.clear();
-    playerIDs.forEach(eachID => this._playersAboard.add(eachID));
-    for (const player of this._players) {
-      if (this._playersAboard.has(player.id) && player.location.interactableID) {
-        this._removePlayerFromInteractable(player);
-      }
-    }
+    this.setPlayersAboardForArea('default', playerIDs);
   }
 
   /** @returns true if the player's positions are ship coordinates: in the match or aboard */
@@ -570,6 +578,147 @@ export default class Town implements SessionHost {
    */
   public setMeetingActive(active: boolean): void {
     this._meetingActive = active;
+    if (active) {
+      this._activeMeetingsByArea.add('default');
+    } else {
+      this._activeMeetingsByArea.delete('default');
+    }
+  }
+
+  public getMatchAreaForPlayer(playerID: PlayerID): string | undefined {
+    for (const [areaID, players] of this._playersInMatchByArea) {
+      if (players.has(playerID)) {
+        return areaID;
+      }
+    }
+    return undefined;
+  }
+
+  public getAboardAreaForPlayer(playerID: PlayerID): string | undefined {
+    for (const [areaID, players] of this._playersAboardByArea) {
+      if (players.has(playerID)) {
+        return areaID;
+      }
+    }
+    return undefined;
+  }
+
+  public getGameAreaForPlayer(playerID: PlayerID): string | undefined {
+    return this.getMatchAreaForPlayer(playerID) ?? this.getAboardAreaForPlayer(playerID);
+  }
+
+  private _rebuildPlayersInMatch(): void {
+    this._playersInMatch.clear();
+    for (const players of this._playersInMatchByArea.values()) {
+      for (const id of players) {
+        this._playersInMatch.add(id);
+      }
+    }
+  }
+
+  private _rebuildPlayersAboard(): void {
+    this._playersAboard.clear();
+    for (const players of this._playersAboardByArea.values()) {
+      for (const id of players) {
+        this._playersAboard.add(id);
+      }
+    }
+  }
+
+  public setVisibilityPolicyForArea(areaID: string, policy: VisibilityPolicy | undefined): void {
+    if (areaID === 'default') {
+      this.setVisibilityPolicy(policy);
+      return;
+    }
+    if (policy) {
+      this._visibilityPoliciesByArea.set(areaID, policy);
+    } else {
+      this._visibilityPoliciesByArea.delete(areaID);
+    }
+  }
+
+  public setPlayersInMatchForArea(areaID: string, playerIDs: ReadonlyArray<PlayerID>): void {
+    if (playerIDs.length === 0) {
+      this._playersInMatchByArea.delete(areaID);
+    } else {
+      this._playersInMatchByArea.set(areaID, new Set(playerIDs));
+    }
+    this._rebuildPlayersInMatch();
+    for (const player of this._players) {
+      if (this._playersInMatch.has(player.id) && player.location.interactableID) {
+        this._removePlayerFromInteractable(player);
+      }
+    }
+  }
+
+  public setPlayersAboardForArea(areaID: string, playerIDs: ReadonlyArray<PlayerID>): void {
+    if (playerIDs.length === 0) {
+      this._playersAboardByArea.delete(areaID);
+    } else {
+      this._playersAboardByArea.set(areaID, new Set(playerIDs));
+    }
+    this._rebuildPlayersAboard();
+    for (const player of this._players) {
+      if (this._playersAboard.has(player.id) && player.location.interactableID) {
+        this._removePlayerFromInteractable(player);
+      }
+    }
+  }
+
+  public setMeetingActiveForArea(areaID: string, active: boolean): void {
+    if (areaID === 'default') {
+      this.setMeetingActive(active);
+      return;
+    }
+    if (active) {
+      this._activeMeetingsByArea.add(areaID);
+    } else {
+      this._activeMeetingsByArea.delete(areaID);
+    }
+  }
+
+  public isMeetingActiveForArea(areaID: string): boolean {
+    if (areaID === 'default') {
+      return this._meetingActive;
+    }
+    return this._activeMeetingsByArea.has(areaID);
+  }
+
+  public createSessionHostForArea(areaID: string): SessionHost {
+    return {
+      setVisibilityPolicy: (policy: VisibilityPolicy | undefined): void => {
+        this.setVisibilityPolicyForArea(areaID, policy);
+      },
+      resyncPositions: (): void => {
+        this.resyncPositions();
+      },
+      forceMove: (
+        playerID: PlayerID,
+        location: Partial<PlayerLocation>,
+        reason: ForceMoveReason,
+      ): void => {
+        this.forceMove(playerID, location, reason);
+      },
+      sendPrivateState: (playerID: PlayerID, state: ImpostorPrivateState): void => {
+        this.sendPrivateState(playerID, state);
+      },
+      sendTaskEffect: (effect: ImpostorTaskEffect): void => {
+        this.sendTaskEffect(effect);
+      },
+      estimatedLocationOf: (playerID: PlayerID): PlayerLocation | undefined =>
+        this.estimatedLocationOf(playerID),
+      isInMatch: (playerID: PlayerID): boolean =>
+        this._playersInMatchByArea.get(areaID)?.has(playerID) ?? false,
+      setPlayersInMatch: (playerIDs: ReadonlyArray<PlayerID>): void => {
+        this.setPlayersInMatchForArea(areaID, playerIDs);
+      },
+      setPlayersAboard: (playerIDs: ReadonlyArray<PlayerID>): void => {
+        this.setPlayersAboardForArea(areaID, playerIDs);
+      },
+      setMeetingActive: (active: boolean): void => {
+        this.setMeetingActiveForArea(areaID, active);
+      },
+    };
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -704,8 +853,12 @@ export default class Town implements SessionHost {
    * @param event which event to send
    * @param model the payload, always the subject's model
    */
+  private _hasActiveVisibilityPolicy(): boolean {
+    return this._visibilityPolicy !== undefined || this._visibilityPoliciesByArea.size > 0;
+  }
+
   private _emitToViewersOf(subject: Player, event: PositionEvent, model: PlayerModel): void {
-    if (!this._visibilityPolicy) {
+    if (!this._hasActiveVisibilityPolicy() && this._playersAboard.size === 0) {
       this._broadcastEmitter.emit(event, model);
       this._knownPlayersByViewer.forEach((_knownIDs, viewerID) =>
         this._recordSent(viewerID, event, subject.id),
@@ -739,11 +892,27 @@ export default class Town implements SessionHost {
    * interactableID from its echoed moves) and others only if the policy allows.
    */
   private _mayReceive(viewerID: PlayerID, subjectID: PlayerID): boolean {
-    return (
-      !this._visibilityPolicy ||
-      viewerID === subjectID ||
-      this._visibilityPolicy.canSee(viewerID, subjectID)
-    );
+    if (viewerID === subjectID) {
+      return true;
+    }
+    const viewerGameArea = this.getGameAreaForPlayer(viewerID);
+    const subjectGameArea = this.getGameAreaForPlayer(subjectID);
+    if (
+      viewerGameArea !== undefined &&
+      subjectGameArea !== undefined &&
+      viewerGameArea !== subjectGameArea
+    ) {
+      return false;
+    }
+    if (this._visibilityPolicy && !this._visibilityPolicy.canSee(viewerID, subjectID)) {
+      return false;
+    }
+    for (const policy of this._visibilityPoliciesByArea.values()) {
+      if (!policy.canSee(viewerID, subjectID)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -755,8 +924,19 @@ export default class Town implements SessionHost {
     if (viewerID === senderID) {
       return true;
     }
-    const bothInMatch = this.isInMatch(viewerID) && this.isInMatch(senderID);
-    return this._mayReceive(viewerID, senderID) && (!bothInMatch || this._meetingActive);
+    const viewerMatchArea = this.getMatchAreaForPlayer(viewerID);
+    const senderMatchArea = this.getMatchAreaForPlayer(senderID);
+    if (viewerMatchArea !== undefined || senderMatchArea !== undefined) {
+      if (!viewerMatchArea || viewerMatchArea !== senderMatchArea) {
+        return false;
+      }
+      const meetingActive =
+        viewerMatchArea === 'default'
+          ? this._meetingActive
+          : this._activeMeetingsByArea.has(viewerMatchArea);
+      return this._mayReceive(viewerID, senderID) && meetingActive;
+    }
+    return this._mayReceive(viewerID, senderID);
   }
 
   /**
@@ -940,7 +1120,7 @@ export default class Town implements SessionHost {
       eachInteractable.setPlayerMovedNotifier(player => this._emitPlayerMoved(player));
       eachInteractable.setAreaChangedNotifier(area => this._emitAreaUpdate(area));
       if (eachInteractable instanceof ImpostorArcadeArea) {
-        eachInteractable.setSessionHost(this);
+        eachInteractable.setSessionHost(this.createSessionHostForArea(eachInteractable.id));
       }
     });
     // Clients already connected start with these areas empty, as a new area from the map is
