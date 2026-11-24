@@ -357,7 +357,7 @@ The win evaluator checks four terminal conditions after every elimination, vote,
 | **Tasks Done** | Crewmates | `TASKS_COMPLETED` | $\text{tasksCompleted} \ge \text{totalTasks}$ |
 | **Impostors Out** | Crewmates | `ALL_IMPOSTORS_EJECTED` | All living Impostors eliminated. |
 | **Impostor Majority** | Impostors | `CREWMATES_ELIMINATED` | Living Impostors $\ge$ Crewmates. |
-| **Opponent Drop** | Survivors | `OPPONENT_DISCONNECTED` | An entire opposing team disconnects. |
+| **Opponent Drop** | Crewmates | `OPPONENT_DISCONNECTED` | All Impostors disconnect. |
 
 ---
 
