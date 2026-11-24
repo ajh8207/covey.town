@@ -43,6 +43,9 @@ import ViewingArea from './ViewingArea';
 
 /** The events that carry a player's model, and so their location */
 type PositionEvent = 'playerMoved' | 'playerJoined' | 'playerDisconnect';
+
+/** Fallback area key used by legacy single-session Town methods */
+const DEFAULT_SESSION_AREA = 'default';
 /**
  * The Town class implements the logic for each town: managing the various events that
  * can occur (e.g. joining a town, moving, leaving a town)
@@ -145,6 +148,18 @@ export default class Town implements SessionHost {
   /** Whether the session said a meeting is active (see `setMeetingActive`) */
   private _meetingActive = false;
 
+  /** Map of area ID to visibility policy for concurrent sessions (Task DS-9) */
+  private _visibilityPoliciesByArea = new Map<string, VisibilityPolicy>();
+
+  /** Map of area ID to players in match for concurrent sessions (Task DS-9) */
+  private _playersInMatchByArea = new Map<string, Set<PlayerID>>();
+
+  /** Map of area ID to players aboard for concurrent sessions (Task DS-9) */
+  private _playersAboardByArea = new Map<string, Set<PlayerID>>();
+
+  /** Set of area IDs with an active meeting (Task DS-9) */
+  private _activeMeetingsByArea = new Set<string>();
+
   private readonly _clock: Clock;
 
   /** Each player's last accepted position and when, for estimating where they are now */
@@ -217,7 +232,7 @@ export default class Town implements SessionHost {
     // runs, a message only goes where _mayReceiveChat allows, judged by this socket's player,
     // never message.author, which the browser makes up.
     socket.on('chatMessage', (message: ChatMessage) => {
-      if (this._visibilityPolicy || this._playersInMatch.size > 0) {
+      if (this._hasActiveVisibilityPolicy() || this._playersInMatch.size > 0) {
         for (const [viewerID, viewerSocket] of this._socketByPlayer) {
           if (this._mayReceiveChat(viewerID, newPlayer.id)) {
             viewerSocket.emit('chatMessage', message);
@@ -263,7 +278,7 @@ export default class Town implements SessionHost {
     // instead, filtered for each viewer.
     socket.on('interactableUpdate', (update: Interactable) => {
       if (isViewingArea(update)) {
-        if (!this._visibilityPolicy) {
+        if (!this._hasActiveVisibilityPolicy()) {
           newPlayer.townEmitter.emit('interactableUpdate', update);
           const sentModel = JSON.stringify(update);
           this._sentAreasByViewer.forEach(sentByArea => sentByArea.set(update.id, sentModel));
@@ -273,7 +288,7 @@ export default class Town implements SessionHost {
         );
         if (viewingArea) {
           (viewingArea as ViewingArea).updateModel(update);
-          if (this._visibilityPolicy) {
+          if (this._hasActiveVisibilityPolicy()) {
             this._emitAreaUpdate(viewingArea, newPlayer.id);
           }
         }
@@ -335,7 +350,13 @@ export default class Town implements SessionHost {
     this._forceMoves.forget(player.id);
     this._positions.forget(player.id);
     this._playersInMatch.delete(player.id);
+    for (const players of this._playersInMatchByArea.values()) {
+      players.delete(player.id);
+    }
     this._playersAboard.delete(player.id);
+    for (const players of this._playersAboardByArea.values()) {
+      players.delete(player.id);
+    }
     if (player.location.interactableID) {
       try {
         this._removePlayerFromInteractable(player);
@@ -494,10 +515,12 @@ export default class Town implements SessionHost {
    * @param effect the effect, already checked by the session
    */
   public sendTaskEffect(effect: ImpostorTaskEffect): void {
+    const senderArea = this.getMatchAreaForPlayer(effect.playerID);
     for (const [viewerID, socket] of this._socketByPlayer) {
       if (
         viewerID !== effect.playerID &&
         this._playersInMatch.has(viewerID) &&
+        (senderArea === undefined || this.getMatchAreaForPlayer(viewerID) === senderArea) &&
         this._mayReceive(viewerID, effect.playerID)
       ) {
         socket.emit('impostorTaskEffect', effect);
@@ -522,13 +545,7 @@ export default class Town implements SessionHost {
    * @param playerIDs everyone in the match, or [] when there is none
    */
   public setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void {
-    this._playersInMatch.clear();
-    playerIDs.forEach(eachID => this._playersInMatch.add(eachID));
-    for (const player of this._players) {
-      if (this._playersInMatch.has(player.id) && player.location.interactableID) {
-        this._removePlayerFromInteractable(player);
-      }
-    }
+    this.setPlayersInMatchForArea(DEFAULT_SESSION_AREA, playerIDs);
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -548,13 +565,7 @@ export default class Town implements SessionHost {
    * @param playerIDs everyone in the game, or [] when the game is over
    */
   public setPlayersAboard(playerIDs: ReadonlyArray<PlayerID>): void {
-    this._playersAboard.clear();
-    playerIDs.forEach(eachID => this._playersAboard.add(eachID));
-    for (const player of this._players) {
-      if (this._playersAboard.has(player.id) && player.location.interactableID) {
-        this._removePlayerFromInteractable(player);
-      }
-    }
+    this.setPlayersAboardForArea(DEFAULT_SESSION_AREA, playerIDs);
   }
 
   /** @returns true if the player's positions are ship coordinates: in the match or aboard */
@@ -570,6 +581,204 @@ export default class Town implements SessionHost {
    */
   public setMeetingActive(active: boolean): void {
     this._meetingActive = active;
+    if (active) {
+      this._activeMeetingsByArea.add(DEFAULT_SESSION_AREA);
+    } else {
+      this._activeMeetingsByArea.delete(DEFAULT_SESSION_AREA);
+    }
+  }
+
+  /**
+   * Finds the arcade area ID for which the given player is currently in an active match.
+   *
+   * @param playerID the player to look up
+   * @returns the match area ID, or undefined if the player is not in any match
+   */
+  public getMatchAreaForPlayer(playerID: PlayerID): string | undefined {
+    for (const [areaID, players] of this._playersInMatchByArea) {
+      if (players.has(playerID)) {
+        return areaID;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Finds the arcade area ID for which the given player is currently marked aboard the ship.
+   *
+   * @param playerID the player to look up
+   * @returns the aboard area ID, or undefined if the player is not aboard any session
+   */
+  public getAboardAreaForPlayer(playerID: PlayerID): string | undefined {
+    for (const [areaID, players] of this._playersAboardByArea) {
+      if (players.has(playerID)) {
+        return areaID;
+      }
+    }
+    return undefined;
+  }
+
+  /**
+   * Finds the arcade area ID for a player's active game session (match or lobby).
+   *
+   * @param playerID the player to look up
+   * @returns the match or aboard area ID, or undefined if the player is in town
+   */
+  public getGameAreaForPlayer(playerID: PlayerID): string | undefined {
+    return this.getMatchAreaForPlayer(playerID) ?? this.getAboardAreaForPlayer(playerID);
+  }
+
+  private _rebuildPlayersInMatch(): void {
+    this._playersInMatch.clear();
+    for (const players of this._playersInMatchByArea.values()) {
+      for (const id of players) {
+        this._playersInMatch.add(id);
+      }
+    }
+  }
+
+  private _rebuildPlayersAboard(): void {
+    this._playersAboard.clear();
+    for (const players of this._playersAboardByArea.values()) {
+      for (const id of players) {
+        this._playersAboard.add(id);
+      }
+    }
+  }
+
+  /**
+   * Installs or clears the visibility policy for a specific arcade area.
+   *
+   * @param areaID the arcade area ID (or `DEFAULT_SESSION_AREA` for legacy single-session calls)
+   * @param policy the visibility policy to install, or undefined to clear it
+   */
+  public setVisibilityPolicyForArea(areaID: string, policy: VisibilityPolicy | undefined): void {
+    if (areaID === DEFAULT_SESSION_AREA) {
+      this.setVisibilityPolicy(policy);
+      return;
+    }
+    if (policy) {
+      this._visibilityPoliciesByArea.set(areaID, policy);
+    } else {
+      this._visibilityPoliciesByArea.delete(areaID);
+    }
+  }
+
+  /**
+   * Replaces the list of players taking part in a specific arcade area's match, removing any
+   * listed player from town interactable areas.
+   *
+   * @param areaID the arcade area ID
+   * @param playerIDs everyone in that area's match, or [] when the match ends
+   */
+  public setPlayersInMatchForArea(areaID: string, playerIDs: ReadonlyArray<PlayerID>): void {
+    if (playerIDs.length === 0) {
+      this._playersInMatchByArea.delete(areaID);
+    } else {
+      this._playersInMatchByArea.set(areaID, new Set(playerIDs));
+    }
+    this._rebuildPlayersInMatch();
+    for (const player of this._players) {
+      if (this._playersInMatch.has(player.id) && player.location.interactableID) {
+        this._removePlayerFromInteractable(player);
+      }
+    }
+  }
+
+  /**
+   * Replaces the list of players marked aboard a specific arcade area's ship, removing any
+   * listed player from town interactable areas.
+   *
+   * @param areaID the arcade area ID
+   * @param playerIDs everyone aboard that area's session, or [] when the game ends
+   */
+  public setPlayersAboardForArea(areaID: string, playerIDs: ReadonlyArray<PlayerID>): void {
+    if (playerIDs.length === 0) {
+      this._playersAboardByArea.delete(areaID);
+    } else {
+      this._playersAboardByArea.set(areaID, new Set(playerIDs));
+    }
+    this._rebuildPlayersAboard();
+    for (const player of this._players) {
+      if (this._playersAboard.has(player.id) && player.location.interactableID) {
+        this._removePlayerFromInteractable(player);
+      }
+    }
+  }
+
+  /**
+   * Opens or closes meeting chat for a specific arcade area.
+   *
+   * @param areaID the arcade area ID
+   * @param active true while a meeting is active in that area
+   */
+  public setMeetingActiveForArea(areaID: string, active: boolean): void {
+    if (areaID === DEFAULT_SESSION_AREA) {
+      this.setMeetingActive(active);
+      return;
+    }
+    if (active) {
+      this._activeMeetingsByArea.add(areaID);
+    } else {
+      this._activeMeetingsByArea.delete(areaID);
+    }
+  }
+
+  /**
+   * Checks whether a meeting is currently active for a specific arcade area.
+   *
+   * @param areaID the arcade area ID
+   * @returns true if a meeting is active in that area
+   */
+  public isMeetingActiveForArea(areaID: string): boolean {
+    if (areaID === DEFAULT_SESSION_AREA) {
+      return this._meetingActive;
+    }
+    return this._activeMeetingsByArea.has(areaID);
+  }
+
+  /**
+   * Creates an area-scoped `SessionHost` adapter so an `ImpostorArcadeArea` can manage its own
+   * visibility policy, player rosters, and meeting chat independently of other arcades.
+   *
+   * @param areaID the arcade area ID to bind to the returned host
+   * @returns a `SessionHost` scoped to `areaID`
+   */
+  public createSessionHostForArea(areaID: string): SessionHost {
+    return {
+      setVisibilityPolicy: (policy: VisibilityPolicy | undefined): void => {
+        this.setVisibilityPolicyForArea(areaID, policy);
+      },
+      resyncPositions: (): void => {
+        this.resyncPositions();
+      },
+      forceMove: (
+        playerID: PlayerID,
+        location: Partial<PlayerLocation>,
+        reason: ForceMoveReason,
+      ): void => {
+        this.forceMove(playerID, location, reason);
+      },
+      sendPrivateState: (playerID: PlayerID, state: ImpostorPrivateState): void => {
+        this.sendPrivateState(playerID, state);
+      },
+      sendTaskEffect: (effect: ImpostorTaskEffect): void => {
+        this.sendTaskEffect(effect);
+      },
+      estimatedLocationOf: (playerID: PlayerID): PlayerLocation | undefined =>
+        this.estimatedLocationOf(playerID),
+      isInMatch: (playerID: PlayerID): boolean =>
+        this._playersInMatchByArea.get(areaID)?.has(playerID) ?? false,
+      setPlayersInMatch: (playerIDs: ReadonlyArray<PlayerID>): void => {
+        this.setPlayersInMatchForArea(areaID, playerIDs);
+      },
+      setPlayersAboard: (playerIDs: ReadonlyArray<PlayerID>): void => {
+        this.setPlayersAboardForArea(areaID, playerIDs);
+      },
+      setMeetingActive: (active: boolean): void => {
+        this.setMeetingActiveForArea(areaID, active);
+      },
+    };
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -616,7 +825,7 @@ export default class Town implements SessionHost {
    */
   private _emitAreaUpdate(area: InteractableArea, skippedViewerID?: PlayerID): void {
     const model = area.toModel();
-    if (!this._visibilityPolicy) {
+    if (!this._hasActiveVisibilityPolicy()) {
       this._broadcastEmitter.emit('interactableUpdate', model);
       const sentModel = JSON.stringify(model);
       this._sentAreasByViewer.forEach(sentByArea => sentByArea.set(model.id, sentModel));
@@ -692,6 +901,11 @@ export default class Town implements SessionHost {
     this._emitToViewersOf(subject, 'playerMoved', subject.toPlayerModel());
   }
 
+  /** @returns true if a legacy or area-scoped visibility policy is currently installed */
+  private _hasActiveVisibilityPolicy(): boolean {
+    return this._visibilityPolicy !== undefined || this._visibilityPoliciesByArea.size > 0;
+  }
+
   /**
    * Sends an event that carries a player's model (and so their location) to the town. With no
    * policy installed this is the starter's room broadcast. With a policy installed, it goes only
@@ -705,7 +919,7 @@ export default class Town implements SessionHost {
    * @param model the payload, always the subject's model
    */
   private _emitToViewersOf(subject: Player, event: PositionEvent, model: PlayerModel): void {
-    if (!this._visibilityPolicy) {
+    if (!this._hasActiveVisibilityPolicy() && this._playersAboard.size === 0) {
       this._broadcastEmitter.emit(event, model);
       this._knownPlayersByViewer.forEach((_knownIDs, viewerID) =>
         this._recordSent(viewerID, event, subject.id),
@@ -739,24 +953,47 @@ export default class Town implements SessionHost {
    * interactableID from its echoed moves) and others only if the policy allows.
    */
   private _mayReceive(viewerID: PlayerID, subjectID: PlayerID): boolean {
-    return (
-      !this._visibilityPolicy ||
-      viewerID === subjectID ||
-      this._visibilityPolicy.canSee(viewerID, subjectID)
-    );
+    if (viewerID === subjectID) {
+      return true;
+    }
+    const viewerGameArea = this.getGameAreaForPlayer(viewerID);
+    const subjectGameArea = this.getGameAreaForPlayer(subjectID);
+    if (
+      viewerGameArea !== undefined &&
+      subjectGameArea !== undefined &&
+      viewerGameArea !== subjectGameArea
+    ) {
+      return false;
+    }
+    const policy =
+      subjectGameArea === undefined || subjectGameArea === DEFAULT_SESSION_AREA
+        ? this._visibilityPolicy
+        : this._visibilityPoliciesByArea.get(subjectGameArea);
+    if (policy && !policy.canSee(viewerID, subjectID)) {
+      return false;
+    }
+    return true;
   }
 
   /**
    * @returns true if the viewer's browser may be sent the sender's chat message (3.D2): the sender
    * always gets it back; anyone else only if they may see the sender (so the living never get a
-   * ghost's message), and two players in the match only while a meeting is active.
+   * ghost's message), and two players in the match only while a meeting in their area is active.
    */
   private _mayReceiveChat(viewerID: PlayerID, senderID: PlayerID): boolean {
     if (viewerID === senderID) {
       return true;
     }
-    const bothInMatch = this.isInMatch(viewerID) && this.isInMatch(senderID);
-    return this._mayReceive(viewerID, senderID) && (!bothInMatch || this._meetingActive);
+    const viewerMatchArea = this.getMatchAreaForPlayer(viewerID);
+    const senderMatchArea = this.getMatchAreaForPlayer(senderID);
+    if (viewerMatchArea !== undefined && senderMatchArea !== undefined) {
+      if (viewerMatchArea !== senderMatchArea) {
+        return false;
+      }
+      const meetingActive = this.isMeetingActiveForArea(viewerMatchArea);
+      return this._mayReceive(viewerID, senderID) && meetingActive;
+    }
+    return this._mayReceive(viewerID, senderID);
   }
 
   /**
@@ -940,7 +1177,7 @@ export default class Town implements SessionHost {
       eachInteractable.setPlayerMovedNotifier(player => this._emitPlayerMoved(player));
       eachInteractable.setAreaChangedNotifier(area => this._emitAreaUpdate(area));
       if (eachInteractable instanceof ImpostorArcadeArea) {
-        eachInteractable.setSessionHost(this);
+        eachInteractable.setSessionHost(this.createSessionHostForArea(eachInteractable.id));
       }
     });
     // Clients already connected start with these areas empty, as a new area from the map is

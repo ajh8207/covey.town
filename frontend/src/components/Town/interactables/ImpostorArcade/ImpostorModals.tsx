@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ImpostorSessionController from '../../../../classes/interactable/ImpostorSessionController';
+import TownController from '../../../../classes/TownController';
 import useTownController from '../../../../hooks/useTownController';
 import { crewProfiles } from '../../../../classes/impostor/crew/CrewProfile';
 import { isImpostorArea } from '../../../../types/TypeUtils';
@@ -11,6 +12,22 @@ import MeetingModal from './MeetingModal';
 import MeetingSplash from './MeetingSplash';
 import RoleRevealModal from './RoleRevealModal';
 
+function findActiveImpostorController(
+  townController: TownController,
+): ImpostorSessionController | undefined {
+  const impostorAreas = townController.gameAreas.filter(a =>
+    isImpostorArea(a.toInteractableAreaModel()),
+  ) as ImpostorSessionController[];
+  const joinedArea = impostorAreas.find(a => a.isPlayer);
+  if (joinedArea) {
+    return joinedArea;
+  }
+  if (townController.activeSessionController) {
+    return townController.activeSessionController;
+  }
+  return impostorAreas[0];
+}
+
 /**
  * Global ImpostorModals component rendered at the town level.
  *
@@ -21,20 +38,22 @@ import RoleRevealModal from './RoleRevealModal';
  */
 export default function ImpostorModals(): JSX.Element {
   const townController = useTownController();
-  const [controller, setController] = useState<ImpostorSessionController | undefined>(() => {
-    const area = townController.gameAreas.find(a => isImpostorArea(a.toInteractableAreaModel()));
-    return area as ImpostorSessionController | undefined;
-  });
+  const [controller, setController] = useState<ImpostorSessionController | undefined>(() =>
+    findActiveImpostorController(townController),
+  );
 
   useEffect(() => {
     const updateController = () => {
-      const area = townController.gameAreas.find(a => isImpostorArea(a.toInteractableAreaModel()));
-      setController(area as ImpostorSessionController | undefined);
+      setController(findActiveImpostorController(townController));
     };
 
     townController.addListener('interactableAreasChanged', updateController);
+    townController.addListener('launchImpostorShip', updateController);
+    townController.addListener('exitImpostorShip', updateController);
     return () => {
       townController.removeListener('interactableAreasChanged', updateController);
+      townController.removeListener('launchImpostorShip', updateController);
+      townController.removeListener('exitImpostorShip', updateController);
     };
   }, [townController]);
 
@@ -60,7 +79,7 @@ export default function ImpostorModals(): JSX.Element {
 
   const handleReturnToLobby = async () => {
     if (!townController.inShipScene) {
-      townController.launchShipScene();
+      townController.launchShipScene(controller);
     }
     townController.unPause();
     try {
