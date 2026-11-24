@@ -6,15 +6,16 @@ import DialogActions from '@material-ui/core/DialogActions';
 import DialogTitle from '@material-ui/core/DialogTitle';
 import DialogContentText from '@material-ui/core/DialogContentText';
 import enhanceMessage from './enhanceMessage';
-import { TwilioError } from 'twilio-video';
 
 interface ErrorDialogProps {
   dismissError: Function;
-  error: TwilioError | Error | null;
+  error: Error | null;
 }
 
 function ErrorDialog({ dismissError, error }: PropsWithChildren<ErrorDialogProps>) {
-  const { message, code } = error || {};
+  const message = error?.message;
+  // Agora's errors carry a code such as INVALID_PARAMS next to the message
+  const code = (error as { code?: string | number } | null)?.code;
   const enhancedMessage = enhanceMessage(message, code);
 
   return (

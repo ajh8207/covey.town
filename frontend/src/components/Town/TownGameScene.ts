@@ -5,7 +5,6 @@ import PlayerController, { MOVEMENT_SPEED } from '../../classes/PlayerController
 import TownController from '../../classes/TownController';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
 import { isImpostorArea } from '../../types/TypeUtils';
-import { Callback } from '../VideoCall/VideoFrontend/types';
 import { devForceMoveEnabled } from './DevForceMove';
 import { devHeartbeatEnabled, liveTownLocation } from './DevHeartbeat';
 import Interactable from './Interactable';
@@ -64,7 +63,7 @@ export default class TownGameScene extends Phaser.Scene {
 
   public coveyTownController: TownController;
 
-  private _onGameReadyListeners: Callback[] = [];
+  private _onGameReadyListeners: (() => void)[] = [];
 
   /**
    * Layers that the player can collide with.

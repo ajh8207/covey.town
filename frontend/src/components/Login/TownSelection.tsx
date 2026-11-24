@@ -17,13 +17,36 @@ import {
   Th,
   Thead,
   ToastId,
+  Text,
   Tr,
   useToast,
 } from '@chakra-ui/react';
 import { Town } from '../../generated/client';
 import useLoginController from '../../hooks/useLoginController';
 import TownController from '../../classes/TownController';
-import useVideoContext from '../VideoCall/VideoFrontend/hooks/useVideoContext/useVideoContext';
+import { useVideoCall } from '../VideoCall/VideoCallContext';
+import { KIT_DIGIT_FONT } from '../../classes/impostor/hud/KitStyle';
+import {
+  loginField,
+  loginHeading,
+  loginLabel,
+  loginSection,
+  loginText,
+} from '../VideoCall/callKit';
+import { kitButtonProps, kitColours } from '../Town/interactables/ImpostorArcade/GraveyardKit';
+
+/** The town table's column titles */
+const townTableHead = {
+  color: kitColours.amber,
+  borderColor: 'rgba(244, 230, 200, 0.18)',
+  fontFamily: KIT_DIGIT_FONT,
+  fontSize: 'md',
+  fontWeight: 'normal',
+  letterSpacing: 'wider',
+};
+
+/** A town table cell */
+const townTableCell = { borderColor: 'rgba(244, 230, 200, 0.12)' };
 
 export default function TownSelection(): JSX.Element {
   const [userName, setUserName] = useState<string>('');
@@ -34,7 +57,7 @@ export default function TownSelection(): JSX.Element {
   const [isJoining, setIsJoining] = useState<boolean>(false);
   const loginController = useLoginController();
   const { setTownController, townsService } = loginController;
-  const { connect: videoConnect } = useVideoContext();
+  const videoCall = useVideoCall();
 
   const toast = useToast();
 
@@ -103,7 +126,17 @@ export default function TownSelection(): JSX.Element {
         await newController.connect();
         const videoToken = newController.providerVideoToken;
         assert(videoToken);
-        await videoConnect(videoToken);
+        // AI assistance (Claude Code, prompted by Kush): video is not needed to play, so a call
+        // that cannot connect is a warning and the player still enters the town
+        try {
+          await videoCall.join(videoToken);
+        } catch (videoError) {
+          toast({
+            title: 'Video could not connect',
+            description: `${videoError}. You can still play without video.`,
+            status: 'warning',
+          });
+        }
         setIsJoining(false);
         if (loadingToast) {
           toast.close(loadingToast);
@@ -133,7 +166,7 @@ export default function TownSelection(): JSX.Element {
         }
       }
     },
-    [setTownController, userName, toast, videoConnect, loginController],
+    [setTownController, userName, toast, videoCall, loginController],
   );
 
   const handleCreate = async () => {
@@ -234,18 +267,24 @@ export default function TownSelection(): JSX.Element {
     }
   };
 
+  // AI assistance (Claude Code, prompted by Kush): the form wears the game's art kit (callKit.ts);
+  // every label, placeholder and test id is the starter's
+  const joinButton = kitButtonProps('amber', 40);
   return (
     <>
       <form>
-        <Stack>
-          <Box p='4' borderWidth='1px' borderRadius='lg'>
-            <Heading as='h2' size='lg'>
+        <Stack spacing={4}>
+          <Box {...loginSection}>
+            <Heading as='h2' {...loginHeading}>
               Select a username
             </Heading>
 
             <FormControl>
-              <FormLabel htmlFor='name'>Name</FormLabel>
+              <FormLabel htmlFor='name' {...loginLabel}>
+                Name
+              </FormLabel>
               <Input
+                {...loginField}
                 autoFocus
                 name='name'
                 placeholder='Your name'
@@ -254,15 +293,18 @@ export default function TownSelection(): JSX.Element {
               />
             </FormControl>
           </Box>
-          <Box borderWidth='1px' borderRadius='lg'>
-            <Heading p='4' as='h2' size='lg'>
+          <Box {...loginSection}>
+            <Heading as='h2' {...loginHeading}>
               Create a New Town
             </Heading>
-            <Flex p='4'>
-              <Box flex='1'>
+            <Flex gap={4} alignItems='flex-end' wrap='wrap'>
+              <Box flex='1' minW='200px'>
                 <FormControl>
-                  <FormLabel htmlFor='townName'>New Town Name</FormLabel>
+                  <FormLabel htmlFor='townName' {...loginLabel}>
+                    New Town Name
+                  </FormLabel>
                   <Input
+                    {...loginField}
                     name='townName'
                     placeholder='New Town Name'
                     value={newTownName}
@@ -272,10 +314,15 @@ export default function TownSelection(): JSX.Element {
               </Box>
               <Box>
                 <FormControl>
-                  <FormLabel htmlFor='isPublic'>Publicly Listed</FormLabel>
+                  <FormLabel htmlFor='isPublic' {...loginLabel}>
+                    Publicly Listed
+                  </FormLabel>
                   <Checkbox
                     id='isPublic'
                     name='isPublic'
+                    colorScheme='orange'
+                    size='lg'
+                    mb={2}
                     isChecked={newTownIsPublic}
                     onChange={e => {
                       setNewTownIsPublic(e.target.checked);
@@ -285,6 +332,7 @@ export default function TownSelection(): JSX.Element {
               </Box>
               <Box>
                 <Button
+                  {...joinButton}
                   data-testid='newTownButton'
                   onClick={handleCreate}
                   isLoading={isJoining}
@@ -294,61 +342,74 @@ export default function TownSelection(): JSX.Element {
               </Box>
             </Flex>
           </Box>
-          <Heading p='4' as='h2' size='lg'>
+          <Heading as='h2' {...loginHeading} textAlign='center' color={kitColours.muted} mb={0}>
             -or-
           </Heading>
 
-          <Box borderWidth='1px' borderRadius='lg'>
-            <Heading p='4' as='h2' size='lg'>
+          <Box {...loginSection}>
+            <Heading as='h2' {...loginHeading}>
               Join an Existing Town
             </Heading>
-            <Box borderWidth='1px' borderRadius='lg'>
-              <Flex p='4'>
-                <FormControl>
-                  <FormLabel htmlFor='townIDToJoin'>Town ID</FormLabel>
-                  <Input
-                    name='townIDToJoin'
-                    placeholder='ID of town to join, or select from list'
-                    value={townIDToJoin}
-                    onChange={event => setTownIDToJoin(event.target.value)}
-                  />
-                </FormControl>
-                <Button
-                  data-testid='joinTownByIDButton'
-                  onClick={() => handleJoin(townIDToJoin)}
-                  isLoading={isJoining}
-                  disabled={isJoining}>
-                  Connect
-                </Button>
-              </Flex>
-            </Box>
+            <Flex gap={4} alignItems='flex-end'>
+              <FormControl>
+                <FormLabel htmlFor='townIDToJoin' {...loginLabel}>
+                  Town ID
+                </FormLabel>
+                <Input
+                  {...loginField}
+                  name='townIDToJoin'
+                  placeholder='ID of town to join, or select from list'
+                  value={townIDToJoin}
+                  onChange={event => setTownIDToJoin(event.target.value)}
+                />
+              </FormControl>
+              <Button
+                {...joinButton}
+                data-testid='joinTownByIDButton'
+                onClick={() => handleJoin(townIDToJoin)}
+                isLoading={isJoining}
+                disabled={isJoining}>
+                Connect
+              </Button>
+            </Flex>
 
-            <Heading p='4' as='h4' size='md'>
+            <Heading as='h4' {...loginHeading} fontSize='15px' mt={5}>
               Select a public town to join
             </Heading>
-            <Box maxH='500px' overflowY='scroll'>
-              <Table>
-                <TableCaption placement='bottom'>Publicly Listed Towns</TableCaption>
+            <Box maxH='500px' overflowY='auto'>
+              <Table size='sm' {...loginText}>
+                <TableCaption placement='bottom' color={kitColours.muted}>
+                  Publicly Listed Towns
+                </TableCaption>
                 <Thead>
                   <Tr>
-                    <Th>Town Name</Th>
-                    <Th>Town ID</Th>
-                    <Th>Activity</Th>
+                    <Th {...townTableHead}>Town Name</Th>
+                    <Th {...townTableHead}>Town ID</Th>
+                    <Th {...townTableHead}>Activity</Th>
                   </Tr>
                 </Thead>
                 <Tbody>
                   {currentPublicTowns?.map(town => (
                     <Tr key={town.townID}>
-                      <Td role='cell'>{town.friendlyName}</Td>
-                      <Td role='cell'>{town.townID}</Td>
-                      <Td role='cell'>
-                        {town.currentOccupancy}/{town.maximumOccupancy}
-                        <Button
-                          onClick={() => handleJoin(town.townID)}
-                          disabled={town.currentOccupancy >= town.maximumOccupancy || isJoining}
-                          isLoading={isJoining}>
-                          Connect
-                        </Button>
+                      <Td role='cell' {...townTableCell}>
+                        {town.friendlyName}
+                      </Td>
+                      <Td role='cell' {...townTableCell} fontFamily={KIT_DIGIT_FONT} fontSize='lg'>
+                        {town.townID}
+                      </Td>
+                      <Td role='cell' {...townTableCell}>
+                        <Flex alignItems='center' justifyContent='space-between' gap={4}>
+                          <Text fontFamily={KIT_DIGIT_FONT} fontSize='lg'>
+                            {town.currentOccupancy}/{town.maximumOccupancy}
+                          </Text>
+                          <Button
+                            {...kitButtonProps('quiet', 36)}
+                            onClick={() => handleJoin(town.townID)}
+                            disabled={town.currentOccupancy >= town.maximumOccupancy || isJoining}
+                            isLoading={isJoining}>
+                            Connect
+                          </Button>
+                        </Flex>
                       </Td>
                     </Tr>
                   ))}

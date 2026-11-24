@@ -4,7 +4,7 @@ import { BroadcastOperator } from 'socket.io';
 import InvalidParametersError from '../lib/InvalidParametersError';
 import IVideoClient from '../lib/IVideoClient';
 import Player from '../lib/Player';
-import TwilioVideo from '../lib/TwilioVideo';
+import AgoraVideo from '../lib/AgoraVideo';
 import { isViewingArea } from '../TestUtils';
 import {
   ChatMessage,
@@ -94,7 +94,7 @@ export default class Town implements SessionHost {
   private _players: Player[] = [];
 
   /** The videoClient that this CoveyTown will use to provision video resources * */
-  private _videoClient: IVideoClient = TwilioVideo.getInstance();
+  private _videoClient: IVideoClient = AgoraVideo.getInstance();
 
   private _interactables: InteractableArea[] = [];
 

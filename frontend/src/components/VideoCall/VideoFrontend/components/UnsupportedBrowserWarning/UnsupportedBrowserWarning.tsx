@@ -1,5 +1,5 @@
 import React from 'react';
-import Video from 'twilio-video';
+import { isVideoSupported } from '../../../../../classes/video/agoraSdk';
 import { Container, Link, Typography, Paper, Grid } from '@material-ui/core';
 import { makeStyles } from '@material-ui/core/styles';
 
@@ -18,7 +18,8 @@ const useStyles = makeStyles({
 export default function UnsupportedBrowserWarning({ children }: { children: React.ReactElement }) {
   const classes = useStyles();
 
-  if (!Video.isSupported) {
+  // AI assistance (Claude Code, prompted by Kush): asks Agora's SDK instead of Twilio's
+  if (!isVideoSupported()) {
     return (
       <Container>
         <Grid container justifyContent="center" className={classes.container}>
@@ -28,15 +29,8 @@ export default function UnsupportedBrowserWarning({ children }: { children: Reac
                 Browser or context not supported
               </Typography>
               <Typography>
-                Please open this application in one of the{' '}
-                <Link
-                  href="https://www.twilio.com/docs/video/javascript#supported-browsers"
-                  target="_blank"
-                  rel="noopener"
-                >
-                  supported browsers
-                </Link>
-                .
+                Please open this application in a recent version of Chrome, Edge, Firefox or
+                Safari.
                 <br />
                 If you are using a supported browser, please ensure that this app is served over a{' '}
                 <Link

@@ -1,7 +1,7 @@
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 import { DeepMockProxy, mockDeep, mockReset } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
-import TwilioVideo from '../lib/TwilioVideo';
+import AgoraVideo from '../lib/AgoraVideo';
 import { MockedPlayer, mockPlayer } from '../TestUtils';
 import {
   ForceMovePayload,
@@ -24,8 +24,8 @@ import SessionVisibilityPolicy, {
 } from './impostor/visibility/SessionVisibilityPolicy';
 import Town from './Town';
 
-const mockTwilioVideo = mockDeep<TwilioVideo>();
-jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
+const mockVideoClient = mockDeep<AgoraVideo>();
+jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockVideoClient);
 
 const START_MS = 1000000;
 const COOLDOWN_SEC = 25;

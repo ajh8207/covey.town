@@ -1,33 +1,28 @@
 import { ChakraProvider } from '@chakra-ui/react';
 import { MuiThemeProvider } from '@material-ui/core/styles';
 import assert from 'assert';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BrowserRouter } from 'react-router-dom';
 import TownController from './classes/TownController';
+import PreJoinScreen from './components/VideoCall/PreJoinScreen';
+import { VideoCallProvider } from './components/VideoCall/VideoCallContext';
 import { ChatProvider } from './components/VideoCall/VideoFrontend/components/ChatProvider';
 import ErrorDialog from './components/VideoCall/VideoFrontend/components/ErrorDialog/ErrorDialog';
-import PreJoinScreens from './components/VideoCall/VideoFrontend/components/PreJoinScreens/PreJoinScreens';
 import UnsupportedBrowserWarning from './components/VideoCall/VideoFrontend/components/UnsupportedBrowserWarning/UnsupportedBrowserWarning';
-import { VideoProvider } from './components/VideoCall/VideoFrontend/components/VideoProvider';
 import AppStateProvider, { useAppState } from './components/VideoCall/VideoFrontend/state';
 import theme from './components/VideoCall/VideoFrontend/theme';
-import useConnectionOptions from './components/VideoCall/VideoFrontend/utils/useConnectionOptions/useConnectionOptions';
 import VideoOverlay from './components/VideoCall/VideoOverlay/VideoOverlay';
 import TownMap from './components/Town/TownMap';
 import TownControllerContext from './contexts/TownControllerContext';
 import LoginControllerContext from './contexts/LoginControllerContext';
 import { TownsServiceClient } from './generated/client';
 import { nanoid } from 'nanoid';
-import ToggleChatButton from './components/VideoCall/VideoFrontend/components/Buttons/ToggleChatButton/ToggleChatButton';
+import ToggleChatButton from './components/VideoCall/ToggleChatButton';
 
 function App() {
   const [townController, setTownController] = useState<TownController | null>(null);
 
   const { error, setError } = useAppState();
-  const connectionOptions = useConnectionOptions();
-  const onDisconnect = useCallback(() => {
-    townController?.disconnect();
-  }, [townController]);
 
   let page: JSX.Element;
   if (townController) {
@@ -35,12 +30,12 @@ function App() {
       <TownControllerContext.Provider value={townController}>
         <ChatProvider>
           <TownMap />
-          <VideoOverlay preferredMode='fullwidth' />
+          <VideoOverlay />
         </ChatProvider>
       </TownControllerContext.Provider>
     );
   } else {
-    page = <PreJoinScreens />;
+    page = <PreJoinScreen />;
   }
   const url = process.env.NEXT_PUBLIC_TOWNS_SERVICE_URL;
   assert(url, 'NEXT_PUBLIC_TOWNS_SERVICE_URL must be defined');
@@ -48,10 +43,10 @@ function App() {
   return (
     <LoginControllerContext.Provider value={{ setTownController, townsService }}>
       <UnsupportedBrowserWarning>
-        <VideoProvider options={connectionOptions} onError={setError} onDisconnect={onDisconnect}>
+        <VideoCallProvider onError={setError}>
           <ErrorDialog dismissError={() => setError(null)} error={error} />
           {page}
-        </VideoProvider>
+        </VideoCallProvider>
       </UnsupportedBrowserWarning>
     </LoginControllerContext.Provider>
   );
