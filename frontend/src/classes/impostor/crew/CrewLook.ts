@@ -13,7 +13,11 @@ export const IDLE_FPS = 15;
 
 /** Settings Kush can tune live with the dev keys. */
 export interface CrewTuning {
-  /** Seconds for one full walk cycle (two steps) while walking */
+  /**
+   * Seconds for one full walk cycle (two steps) at full walking speed. The legs follow the ground
+   * actually covered, one cycle per walkCycleS x speedPxPerS pixels (the stride), so a slower
+   * crewmate also steps more slowly.
+   */
   walkCycleS: number;
   /** How tall the figure is drawn, feet to antenna tip, in map pixels */
   figureHeightMapPx: number;
@@ -21,9 +25,13 @@ export interface CrewTuning {
   speedPxPerS: number;
 }
 
-/** The tuning Kush locked in on Nov 7 after testing in the ship (dev keys can still change it). */
+/**
+ * The tuning Kush locked in on Nov 7 after testing in the ship (dev keys can still change it). On
+ * Nov 17 the steps were slowed (0.43 s to 0.76 s a cycle) at the same speed: at full speed one
+ * walk cycle covers 0.76 s x 400 px/s = 304 px.
+ */
 export const defaultTuning: Readonly<CrewTuning> = {
-  walkCycleS: 0.43,
+  walkCycleS: 0.76,
   figureHeightMapPx: 154,
   speedPxPerS: 400,
 };
@@ -97,28 +105,127 @@ export interface CrewFrame {
   index: number;
 }
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/** How high each step's hop lifts the figure, as a share of its height (about 15 px at 154 px) */
+export const STEP_HOP_SHARE = 0.1;
+
+/** A jump longer than this in one frame is a teleport (spawn, meeting, kill snap), not steps */
+export const STEP_TELEPORT_PX = 60;
+
+/**
+ * Milliseconds without moving after which a figure counts as stopped although its player still
+ * presses a key (walking into a wall). Longer than a physics step, so the gaps between physics
+ * steps on a fast screen do not count as stops.
+ */
+export const STEP_STILL_MS = 80;
+
+/** How much the body squashes as a foot lands and stretches at the top of a hop (4%) */
+export const STEP_SQUASH = 0.04;
+
+/** Seconds the hop takes to grow when a walk starts, and to settle when it stops */
+export const STEP_HOP_FADE_S = 0.1;
+
+/**
+ * Where in the walk cycle a foot lands, as a share of the cycle. In the rendered walk the feet
+ * plant on frames 0 and 12 and each foot passes the other, at the top of its step, near frames 6
+ * and 18; this lines the hops up with them.
+ */
+export const STEP_LANDING_PHASE = 0;
+
+/** How the figure is lifted and squashed at one moment of the walk */
+export interface StepHop {
+  /** How far above the floor the figure is drawn, in map pixels */
+  liftPx: number;
+  /** Width multiplier (wider while squashed) */
+  scaleX: number;
+  /** Height multiplier (shorter while squashed) */
+  scaleY: number;
+}
+
+/**
+ * The little hop of each step: two per walk cycle, one per foot. The figure touches the floor,
+ * slightly squashed, as each foot lands, then rises in a smooth arc, slightly stretched, to the
+ * top of the step while the other foot swings through. The squash keeps the body's area, so it
+ * reads as springy rather than growing.
+ *
+ * @param walkPhase where the walk cycle is, 0 to 1
+ * @param weight 0 (standing, no hop) to 1 (walking, full hop); eases in and out
+ * @param figureHeightPx the figure's height in map pixels
+ * @returns the lift and squash to draw
+ */
+export function stepHop(walkPhase: number, weight: number, figureHeightPx: number): StepHop {
+  const step = ((((walkPhase - STEP_LANDING_PHASE) * 2) % 1) + 1) % 1;
+  const arc = Math.sin(Math.PI * step);
+  const scaleY = 1 + STEP_SQUASH * weight * (2 * arc - 1);
+  return {
+    liftPx: figureHeightPx * STEP_HOP_SHARE * weight * arc,
+    scaleX: 1 / scaleY,
+    scaleY,
+  };
+}
+
 /**
  * Keeps the walk and idle clocks. The walk clock only runs while walking, so a new walk carries on
  * from where the feet were.
  */
 export class CrewClock {
-  private _walkS = 0;
+  private _walkCycles = 0;
 
   private _idleS = 0;
 
+  private _walkPhase = 0;
+
+  private _hopWeight = 0;
+
+  private _stillMs = 0;
+
+  /** Where the walk cycle is, 0 to 1; frozen while standing */
+  get walkPhase(): number {
+    return this._walkPhase;
+  }
+
+  /** How strong the step hop is: 1 while walking, easing to 0 after a stop */
+  get hopWeight(): number {
+    return this._hopWeight;
+  }
+
   /**
-   * Moves the clocks on and says which frame to show.
+   * Moves the clocks on and says which frame to show. Given how far the figure moved, the legs
+   * follow the ground covered (one cycle per stride, walkCycleS x speedPxPerS pixels), so they
+   * never slide, slow down with the figure and stop against a wall. Without it, they follow time.
    *
    * @param dtMs milliseconds since the last frame
    * @param walking true while the player is walking
-   * @param walkCycleS seconds per walk cycle
+   * @param walkCycleS seconds per walk cycle at full speed
+   * @param movedPx how far the figure moved since the last frame, in map pixels
+   * @param speedPxPerS the full walking speed, in map pixels per second
    * @returns the frame to show
    */
-  public advance(dtMs: number, walking: boolean, walkCycleS: number): CrewFrame {
-    const seconds = Math.min(Math.max(dtMs, 0), 100) / 1000;
-    if (walking) {
-      this._walkS += seconds;
-      const index = Math.floor((this._walkS / walkCycleS) * WALK_FRAMES) % WALK_FRAMES;
+  public advance(
+    dtMs: number,
+    walking: boolean,
+    walkCycleS: number,
+    movedPx?: number,
+    speedPxPerS?: number,
+  ): CrewFrame {
+    const ms = Math.min(Math.max(dtMs, 0), 100);
+    const seconds = ms / 1000;
+    let striding = walking;
+    let cycles = seconds / walkCycleS;
+    if (movedPx !== undefined && speedPxPerS) {
+      const stepped = movedPx > STEP_TELEPORT_PX ? 0 : Math.max(movedPx, 0);
+      this._stillMs = stepped > 0 ? 0 : this._stillMs + ms;
+      striding = walking && this._stillMs < STEP_STILL_MS;
+      cycles = stepped / (walkCycleS * speedPxPerS);
+    }
+    const fade = seconds / STEP_HOP_FADE_S;
+    this._hopWeight = striding
+      ? Math.min(1, this._hopWeight + fade)
+      : Math.max(0, this._hopWeight - fade);
+    if (striding) {
+      this._walkCycles += cycles;
+      this._walkPhase = this._walkCycles % 1;
+      const index = Math.floor(this._walkPhase * WALK_FRAMES) % WALK_FRAMES;
       return { anim: 'walk', index };
     }
     this._idleS += seconds;

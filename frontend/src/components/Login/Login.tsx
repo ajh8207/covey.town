@@ -1,10 +1,10 @@
 import React from 'react';
-import PreJoinScreens from '../VideoCall/VideoFrontend/components/PreJoinScreens/PreJoinScreens';
+import PreJoinScreen from '../VideoCall/PreJoinScreen';
 
 export default function Login(): JSX.Element {
   return (
     <>
-      <PreJoinScreens />
+      <PreJoinScreen />
     </>
   );
 }

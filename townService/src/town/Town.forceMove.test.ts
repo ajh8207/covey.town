@@ -2,7 +2,7 @@
 import { ITiledMap } from '@jonbell/tiled-map-type-guard';
 import { DeepMockProxy, mockDeep, mockReset } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
-import TwilioVideo from '../lib/TwilioVideo';
+import AgoraVideo from '../lib/AgoraVideo';
 import { getEventListener, MockedPlayer, mockPlayer } from '../TestUtils';
 import {
   ForceMovePayload,
@@ -16,8 +16,8 @@ import FakeClock from './impostor/FakeClock';
 import SessionVisibilityPolicy from './impostor/visibility/SessionVisibilityPolicy';
 import Town from './Town';
 
-const mockTwilioVideo = mockDeep<TwilioVideo>();
-jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
+const mockVideoClient = mockDeep<AgoraVideo>();
+jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockVideoClient);
 
 /** One game area, 'Game1' (always active), covering x 700 to 900 and y 600 to 800 */
 const mapWithOneArea: ITiledMap = {

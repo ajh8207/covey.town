@@ -17,9 +17,9 @@ import TownSelection from './TownSelection';
 const mockConnect = jest.fn(() => Promise.resolve());
 
 const mockToast = jest.fn();
-jest.mock('../VideoCall/VideoFrontend/hooks/useVideoContext/useVideoContext.ts', () => ({
+jest.mock('../VideoCall/VideoCallContext', () => ({
   __esModule: true, // this property makes it work
-  default: () => ({ connect: mockConnect }),
+  useVideoCall: () => ({ join: mockConnect }),
 }));
 jest.mock('@chakra-ui/react', () => {
   const ui = jest.requireActual('@chakra-ui/react');
@@ -400,6 +400,22 @@ describe('Town Selection', () => {
               title: 'Unable to connect to Towns Service',
               status: 'error',
             }),
+          );
+        });
+
+        // AI assistance: added with Claude Code, prompted by Kush, for the move to Agora
+        it('still enters the town, with a warning, when video cannot connect', async () => {
+          mockConnect.mockRejectedValueOnce(new Error('CAN_NOT_GET_GATEWAY_SERVER'));
+          await joinTownWithOptions({ coveyTownID: nanoid(), userName: nanoid() });
+          await waitFor(() =>
+            expect(mockToast).toBeCalledWith({
+              title: 'Video could not connect',
+              description: 'Error: CAN_NOT_GET_GATEWAY_SERVER. You can still play without video.',
+              status: 'warning',
+            }),
+          );
+          await waitFor(() =>
+            expect(mockLoginController.setTownController).toBeCalledWith(mockedTownController),
           );
         });
       });

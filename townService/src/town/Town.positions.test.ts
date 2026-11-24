@@ -1,7 +1,7 @@
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 import { DeepMockProxy, mockDeep, mockReset } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
-import TwilioVideo from '../lib/TwilioVideo';
+import AgoraVideo from '../lib/AgoraVideo';
 import { getEventListener, MockedPlayer, mockPlayer } from '../TestUtils';
 import { Player as PlayerModel, PlayerID, TownEmitter } from '../types/CoveyTownSocket';
 import FakeClock from './impostor/FakeClock';
@@ -11,8 +11,8 @@ import {
 } from './impostor/movement/MovementSpeeds';
 import Town from './Town';
 
-const mockTwilioVideo = mockDeep<TwilioVideo>();
-jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
+const mockVideoClient = mockDeep<AgoraVideo>();
+jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockVideoClient);
 
 /** The clock reading when each test starts, so a time of 0 cannot hide a bug */
 const START_MS = 10000;

@@ -40,6 +40,7 @@ import ConnectFourAreaController from './interactable/ConnectFourAreaController'
 import ConversationAreaController from './interactable/ConversationAreaController';
 import AudioPolicy, { canHear, noAudioPolicy } from './impostor/audio/AudioPolicy';
 import DebugAudioPolicy, { debugAudioEnabled } from './impostor/audio/DebugAudioPolicy';
+import { HEARING_RADIUS_PX } from './video/SpatialMix';
 import MovementHeartbeat, { LocationSource } from './impostor/MovementHeartbeat';
 import GameAreaController, { GameEventTypes } from './interactable/GameAreaController';
 import ImpostorSessionController from './interactable/ImpostorSessionController';
@@ -885,7 +886,9 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
         const dx = p.location.x - this.ourPlayer.location.x;
         const dy = p.location.y - this.ourPlayer.location.y;
         const d = Math.sqrt(dx * dx + dy * dy);
-        return d < 80;
+        // AI assistance (Claude Code, prompted by Kush): was 80 px; voices now fade with distance
+        // (SpatialMix) and are silent only at the edge of this wider range
+        return d < HEARING_RADIUS_PX;
       }
       return false;
     };

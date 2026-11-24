@@ -16,9 +16,9 @@ import {
   useDisclosure,
   useToast,
 } from '@chakra-ui/react';
-import MenuItem from '@material-ui/core/MenuItem';
-import Typography from '@material-ui/core/Typography';
+import SettingsIcon from '@material-ui/icons/SettingsOutlined';
 import useTownController from '../../hooks/useTownController';
+import { kitButtonProps } from '../Town/interactables/ImpostorArcade/GraveyardKit';
 
 function TownSettings(): JSX.Element {
   const { isOpen, onOpen, onClose } = useDisclosure();
@@ -96,9 +96,14 @@ function TownSettings(): JSX.Element {
 
   return (
     <>
-      <MenuItem data-testid='openMenuButton' onClick={openSettings}>
-        <Typography variant='body1'>Town Settings</Typography>
-      </MenuItem>
+      {/* AI assistance (Claude Code, prompted by Kush): an art kit pill in the call bar */}
+      <Button
+        {...kitButtonProps('quiet', 36)}
+        leftIcon={<SettingsIcon fontSize='small' />}
+        data-testid='openMenuButton'
+        onClick={openSettings}>
+        Town Settings
+      </Button>
       <Modal isOpen={isOpen} onClose={closeSettings}>
         <ModalOverlay />
         <ModalContent>

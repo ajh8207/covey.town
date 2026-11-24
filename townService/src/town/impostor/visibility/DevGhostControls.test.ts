@@ -2,14 +2,14 @@
 import { mockDeep, mockReset } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
 import InvalidParametersError from '../../../lib/InvalidParametersError';
-import TwilioVideo from '../../../lib/TwilioVideo';
+import AgoraVideo from '../../../lib/AgoraVideo';
 import { MockedPlayer, mockPlayer } from '../../../TestUtils';
 import { Player as PlayerModel, PlayerID, TownEmitter } from '../../../types/CoveyTownSocket';
 import Town from '../../Town';
 import DevGhostControls from './DevGhostControls';
 
-const mockTwilioVideo = mockDeep<TwilioVideo>();
-jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
+const mockVideoClient = mockDeep<AgoraVideo>();
+jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockVideoClient);
 
 describe('DevGhostControls (the dev stand-in for the session, on a real Town)', () => {
   const townEmitter = mockDeep<TownEmitter>();

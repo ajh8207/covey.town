@@ -207,7 +207,8 @@ export function kitButtonProps(
   if (tone === 'quiet') {
     return {
       ...shared,
-      px: 6,
+      // the whole shorthand, not px: the unstyled variant's padding: 0 is emitted after px and won
+      p: `0 ${Math.round(height * 0.6)}px`,
       fontSize: `${Math.round(height * 0.3)}px`,
       color: kitColours.cream,
       borderWidth: '2px',
