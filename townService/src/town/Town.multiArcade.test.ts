@@ -3,15 +3,24 @@ import { ITiledMap } from '@jonbell/tiled-map-type-guard';
 import { mock, mockDeep } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
 import Player from '../lib/Player';
-import TwilioVideo from '../lib/TwilioVideo';
-import { ChatMessage, ImpostorTaskEffect, TownEmitter } from '../types/CoveyTownSocket';
+import AgoraVideo from '../lib/AgoraVideo';
+import {
+  ChatMessage,
+  ImpostorTaskEffect,
+  TownEmitter,
+  ViewingArea as ViewingAreaModel,
+} from '../types/CoveyTownSocket';
 import { getEventListener, MockedPlayer, mockPlayer } from '../TestUtils';
 import ImpostorArcadeArea from './games/ImpostorArcadeArea';
 import ImpostorGame from './games/ImpostorGame';
+import SessionVisibilityPolicy, {
+  VisibilityClass,
+} from './impostor/visibility/SessionVisibilityPolicy';
 import Town from './Town';
+import ViewingArea from './ViewingArea';
 
-const mockTwilioVideo = mockDeep<TwilioVideo>();
-jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
+const mockAgoraVideo = mockDeep<AgoraVideo>();
+jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockAgoraVideo);
 
 const twoArcadeMap: ITiledMap = {
   tiledversion: '1.9.0',
@@ -44,6 +53,17 @@ const twoArcadeMap: ITiledMap = {
           visible: true,
           width: 60,
           x: 300,
+          y: 100,
+        },
+        {
+          type: 'ViewingArea',
+          height: 40,
+          id: 60,
+          name: 'ViewingArea1',
+          rotation: 0,
+          visible: true,
+          width: 60,
+          x: 500,
           y: 100,
         },
       ],
@@ -88,12 +108,14 @@ function taskEffectsSentTo(viewer: MockedPlayer): ImpostorTaskEffect[] {
 
 describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
   let town: Town;
+  let townEmitter: ReturnType<typeof mock<TownEmitter>>;
   let arcade1: ImpostorArcadeArea;
   let arcade2: ImpostorArcadeArea;
 
   beforeEach(() => {
-    mockTwilioVideo.getTokenForTown.mockClear();
-    town = new Town(nanoid(), true, nanoid(), mock<TownEmitter>());
+    mockAgoraVideo.getTokenForTown.mockClear();
+    townEmitter = mock<TownEmitter>();
+    town = new Town(nanoid(), true, nanoid(), townEmitter);
     town.initializeFromMap(twoArcadeMap);
     arcade1 = town.getInteractable('Arcade1') as ImpostorArcadeArea;
     arcade2 = town.getInteractable('Arcade2') as ImpostorArcadeArea;
@@ -342,6 +364,84 @@ describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
       // Cabinet 1 players are no longer in match
       expect(town.isInMatch(idOf(p1))).toBe(false);
       expect(town.getMatchAreaForPlayer(idOf(p1))).toBeUndefined();
+    });
+
+    it('Filters area updates and ViewingArea relays using area-scoped policies', () => {
+      const viewingAreaModel: ViewingAreaModel = {
+        id: 'ViewingArea1',
+        elapsedTimeSec: 0,
+        isPlaying: false,
+        video: undefined,
+        occupants: [],
+        type: 'ViewingArea',
+      };
+      const viewingArea = town.getInteractable('ViewingArea1') as ViewingArea;
+
+      const classByPlayer = new Map<string, VisibilityClass>([
+        [idOf(p1), 'alive'],
+        [idOf(p2), 'ghost'],
+        [idOf(p3), 'spectator'],
+      ]);
+      town.setPlayersInMatchForArea('Arcade1', [idOf(p1), idOf(p2), idOf(p3)]);
+      town.setVisibilityPolicyForArea(
+        'Arcade1',
+        new SessionVisibilityPolicy({
+          visibilityClassOf: classifiedID => classByPlayer.get(classifiedID) ?? 'outsider',
+        }),
+      );
+
+      p1.socket.emit.mockClear();
+      p2.socket.emit.mockClear();
+      townEmitter.emit.mockClear();
+
+      viewingArea.add(playerOf(p1));
+      viewingArea.add(playerOf(p2));
+      viewingArea.add(playerOf(p3));
+
+      const p1AreaUpdates = p1.socket.emit.mock.calls
+        .filter(c => c[0] === 'interactableUpdate')
+        .map(c => c[1] as ViewingAreaModel);
+      expect(p1AreaUpdates.length).toBeGreaterThan(0);
+      expect(p1AreaUpdates[p1AreaUpdates.length - 1].occupants).toEqual([idOf(p1)]);
+
+      const p2AreaUpdates = p2.socket.emit.mock.calls
+        .filter(c => c[0] === 'interactableUpdate')
+        .map(c => c[1] as ViewingAreaModel);
+      expect(p2AreaUpdates.length).toBeGreaterThan(0);
+      expect(p2AreaUpdates[p2AreaUpdates.length - 1].occupants).toEqual([
+        idOf(p1),
+        idOf(p2),
+        idOf(p3),
+      ]);
+
+      expect(townEmitter.emit.mock.calls.filter(c => c[0] === 'interactableUpdate')).toHaveLength(
+        0,
+      );
+
+      // Verify ViewingArea interactableUpdate relay also filters per viewer
+      p1.socket.emit.mockClear();
+      p2.socket.emit.mockClear();
+      townEmitter.emit.mockClear();
+
+      const relayHandler = getEventListener(p2.socket, 'interactableUpdate') as (
+        update: ViewingAreaModel,
+      ) => void;
+      relayHandler({
+        ...viewingAreaModel,
+        isPlaying: true,
+        elapsedTimeSec: 12,
+        occupants: [idOf(p1), idOf(p2), idOf(p3)],
+      });
+
+      const relayedToP1 = p1.socket.emit.mock.calls
+        .filter(c => c[0] === 'interactableUpdate')
+        .map(c => c[1] as ViewingAreaModel);
+      expect(relayedToP1).toHaveLength(1);
+      expect(relayedToP1[0].occupants).toEqual([idOf(p1)]);
+      expect(relayedToP1[0].isPlaying).toBe(true);
+      expect(townEmitter.emit.mock.calls.filter(c => c[0] === 'interactableUpdate')).toHaveLength(
+        0,
+      );
     });
   });
 });
