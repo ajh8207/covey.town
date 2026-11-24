@@ -12,7 +12,12 @@ import {
   frameName,
   ghostFloatPx,
   ghostFrameName,
+  StepHop,
+  stepHop,
 } from './CrewLook';
+
+/** No hop: the ghost floats on its own bob instead */
+const noStepHop: StepHop = { liftPx: 0, scaleX: 1, scaleY: 1 };
 
 /** Texture key of the full-character atlas. */
 export const CREW_FIGURE_KEY = 'crew3d';
@@ -93,6 +98,9 @@ export default class CrewFigure {
 
   private _ghostS = 0;
 
+  /** Where the figure stood last frame, to measure how far it walked */
+  private _lastSpot?: { x: number; y: number };
+
   /**
    * Builds the figure. The atlases must already be loaded.
    *
@@ -165,17 +173,27 @@ export default class CrewFigure {
       this._base.setFrame(ghostName, false, false);
       this._suit.setFrame(ghostName, false, false);
     } else {
-      const name = frameName(this._clock.advance(dtMs, walking, tuning.walkCycleS));
+      // the legs follow the ground covered since the last frame, so the steps match the pace
+      const movedPx = this._lastSpot ? Math.hypot(x - this._lastSpot.x, y - this._lastSpot.y) : 0;
+      const name = frameName(
+        this._clock.advance(dtMs, walking, tuning.walkCycleS, movedPx, tuning.speedPxPerS),
+      );
       this._base.setFrame(name, false, false);
       this._suit.setFrame(name, false, false);
       this._showBlink(name, dtMs);
     }
     const scale = tuning.figureHeightMapPx / this._figurePx;
-    // A ghost hovers above where it stands, bobbing up and down; its depth stays at its feet.
-    const lift = this._ghost ? ghostFloatPx(this._ghostS) : 0;
+    // A ghost hovers above where it stands, bobbing up and down; a walking crewmate hops a little
+    // on each step (AI assistance: Claude Code, prompted by Kush). The figure scales about its
+    // feet, so the squash presses it into the floor; its depth stays at its feet.
+    const hop = this._ghost
+      ? noStepHop
+      : stepHop(this._clock.walkPhase, this._clock.hopWeight, tuning.figureHeightMapPx);
+    const lift = this._ghost ? ghostFloatPx(this._ghostS) : hop.liftPx;
     this._root.setPosition(x, y - lift);
-    this._root.setScale(this._flipped ? -scale : scale, scale);
+    this._root.setScale((this._flipped ? -scale : scale) * hop.scaleX, scale * hop.scaleY);
     this._root.setDepth(0.5 + y / 100000);
+    this._lastSpot = { x, y };
   }
 
   /**

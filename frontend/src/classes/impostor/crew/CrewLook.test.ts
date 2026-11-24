@@ -21,7 +21,138 @@ import {
   GHOST_BOB_PX,
   GHOST_HOVER_PX,
   ghostFloatPx,
+  STEP_HOP_FADE_S,
+  STEP_HOP_SHARE,
+  STEP_SQUASH,
+  stepHop,
 } from './CrewLook';
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+describe('stepHop', () => {
+  const height = 154;
+  const top = height * STEP_HOP_SHARE;
+
+  it('touches the floor, squashed, as each foot lands (frames 0 and 12)', () => {
+    [0, 0.5].forEach(phase => {
+      const hop = stepHop(phase, 1, height);
+      expect(hop.liftPx).toBeCloseTo(0);
+      expect(hop.scaleY).toBeCloseTo(1 - STEP_SQUASH);
+      expect(hop.scaleX).toBeGreaterThan(1);
+    });
+  });
+
+  it('is at the top of the hop, stretched, as a foot swings through (frames 6 and 18)', () => {
+    [0.25, 0.75].forEach(phase => {
+      const hop = stepHop(phase, 1, height);
+      expect(hop.liftPx).toBeCloseTo(top);
+      expect(hop.scaleY).toBeCloseTo(1 + STEP_SQUASH);
+      expect(hop.scaleX).toBeLessThan(1);
+    });
+  });
+
+  it('hops twice per walk cycle, rising and falling smoothly', () => {
+    const lifts = Array.from({ length: 49 }, (_unused, i) => stepHop(i / 48, 1, height).liftPx);
+    const landings = lifts.filter(lift => lift < 0.01).length;
+    expect(landings).toBe(3); // phase 0, 0.5 and 1
+    lifts.slice(1).forEach((lift, i) => expect(Math.abs(lift - lifts[i])).toBeLessThan(top / 6));
+  });
+
+  it('keeps the body area while squashing', () => {
+    [0, 0.1, 0.25, 0.4].forEach(phase => {
+      const hop = stepHop(phase, 1, height);
+      expect(hop.scaleX * hop.scaleY).toBeCloseTo(1);
+    });
+  });
+
+  it('does nothing while standing, and scales with the hop weight and figure size', () => {
+    expect(stepHop(0.25, 0, height)).toEqual({ liftPx: 0, scaleX: 1, scaleY: 1 });
+    expect(stepHop(0.25, 0.5, height).liftPx).toBeCloseTo(top / 2);
+    expect(stepHop(0.25, 1, height * 2).liftPx).toBeCloseTo(top * 2);
+  });
+});
+
+describe('CrewClock hop', () => {
+  it('grows the hop over a moment when a walk starts and settles it after a stop', () => {
+    const clock = new CrewClock();
+    expect(clock.hopWeight).toBe(0);
+    clock.advance(16, true, 0.43);
+    expect(clock.hopWeight).toBeGreaterThan(0);
+    expect(clock.hopWeight).toBeLessThan(1);
+    for (let i = 0; i < 10; i++) clock.advance(16, true, 0.43);
+    expect(clock.hopWeight).toBe(1);
+    clock.advance(STEP_HOP_FADE_S * 500, false, 0.43);
+    expect(clock.hopWeight).toBeCloseTo(0.5);
+    clock.advance(STEP_HOP_FADE_S * 1000, false, 0.43);
+    expect(clock.hopWeight).toBe(0);
+  });
+
+  it('follows the walk frames: a quarter cycle in shows frame 6, the top of the first hop', () => {
+    const clock = new CrewClock();
+    clock.advance(0.43 * 130, true, 0.43);
+    const frame = clock.advance(0.43 * 130, true, 0.43);
+    expect(clock.walkPhase).toBeCloseTo(0.26);
+    expect(frame.index).toBe(6);
+  });
+
+  describe('legs following the ground covered', () => {
+    const cycleS = 0.52;
+    const speed = 400;
+    const stride = cycleS * speed; // 208 px for two steps
+
+    it('plays one walk cycle per stride, at full speed taking walkCycleS seconds', () => {
+      const clock = new CrewClock();
+      const frameMs = 1000 / 60;
+      const steps = Math.round((cycleS * 1000) / frameMs / 2); // half a cycle of 60 Hz frames
+      for (let i = 0; i < steps; i++) {
+        clock.advance(frameMs, true, cycleS, (speed * frameMs) / 1000, speed);
+      }
+      expect(clock.walkPhase).toBeCloseTo(0.5, 1);
+    });
+
+    it('takes the same steps for the same distance, however fast it was walked', () => {
+      const quick = new CrewClock();
+      const slow = new CrewClock();
+      for (let i = 0; i < 4; i++) quick.advance(16, true, cycleS, stride / 8, speed);
+      for (let i = 0; i < 8; i++) slow.advance(16, true, cycleS, stride / 16, speed);
+      expect(quick.walkPhase).toBeCloseTo(0.5);
+      expect(slow.walkPhase).toBeCloseTo(0.5);
+    });
+
+    it('stops the legs and settles the hop when walking into a wall', () => {
+      const clock = new CrewClock();
+      for (let i = 0; i < 10; i++) clock.advance(16, true, cycleS, 6, speed);
+      expect(clock.hopWeight).toBe(1);
+      let frame = clock.advance(16, true, cycleS, 0, speed);
+      for (let i = 0; i < 20; i++) frame = clock.advance(16, true, cycleS, 0, speed);
+      expect(frame.anim).toBe('idle');
+      expect(clock.hopWeight).toBe(0);
+    });
+
+    it('keeps walking through the short gaps between physics steps', () => {
+      const clock = new CrewClock();
+      for (let i = 0; i < 12; i++) {
+        const frame = clock.advance(11, true, cycleS, i % 3 === 2 ? 0 : 7, speed);
+        expect(frame.anim).toBe('walk');
+      }
+    });
+
+    it('does not spin the legs on a teleport', () => {
+      const clock = new CrewClock();
+      clock.advance(16, true, cycleS, 10, speed);
+      const before = clock.walkPhase;
+      clock.advance(16, true, cycleS, 900, speed);
+      expect(clock.walkPhase).toBe(before);
+    });
+  });
+
+  it('keeps the walk phase while standing, so the next walk carries on', () => {
+    const clock = new CrewClock();
+    clock.advance(50, true, 0.43);
+    const phase = clock.walkPhase;
+    clock.advance(50, false, 0.43);
+    expect(clock.walkPhase).toBe(phase);
+  });
+});
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 describe('CrewLook', () => {
