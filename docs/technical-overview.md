@@ -128,10 +128,10 @@ sequenceDiagram
 
     Note over Server: Event occurs (e.g. Meeting Called, Kill Snap)
     Server->>Client: forceMove({ location, seq, reason })
-    Note over Server: Suppress incoming playerMoved for client until ACK
+    Note over Server: Suppress incoming playerMoved for client until ACK (or 2s timeout fallback)
     Note over Client: Freeze physics, snap sprite coordinates, center camera
     Client->>Server: forceMoveAck(seq)
-    Note over Server: Restore regular movement processing
+    Note over Server: Restore regular movement processing (also auto-released after 2s)
 ```
 
 ---
@@ -145,40 +145,59 @@ The visibility system guarantees that living crewmates cannot see or hear elimin
 
 Player visibility is governed by a pure matrix evaluator implementing `SessionVisibilityPolicy`:
 
-| Viewer Class | Target: Living | Target: Ghost | Target: Town Bystander |
-| :--- | :---: | :---: | :---: |
-| **Living Crewmate** | Visible | **Hidden** | **Hidden** |
-| **Living Impostor** | Visible | **Hidden** | **Hidden** |
-| **Ghost (Eliminated)** | Visible | Visible | **Hidden** |
-| **Spectator / Bystander** | Visible | Visible | Visible |
+| Viewer \ Subject | `alive` | `ghost` | `spectator` | `outsider` |
+| :--- | :---: | :---: | :---: | :---: |
+| **Living (`alive`)** | Visible | **Hidden** | **Hidden** | Visible |
+| **Ghost (`ghost`)** | Visible | Visible | Visible | Visible |
+| **Spectator (`spectator`)** | Visible | Visible | Visible | Visible |
+| **Bystander (`outsider`)** | Visible | **Hidden** | **Hidden** | Visible |
+
+Spectators (mid-game joiners) are out of play like ghosts, while town bystanders (`outsider`)
+remain in play. As a rule of thumb: players in play are seen by everyone, while ghosts and
+spectators are seen only by ghosts and spectators.
 
 ### 3.2 Position Emission Choke Point
 
-All position broadcasts pass through a centralized filtering point in `Town._emitPlayerMoved()`:
-1. When player $P$ moves, the server identifies the active `SessionVisibilityPolicy`.
-2. For each connected socket $S$ belonging to player $V$, the server evaluates
-   `policy.canSee(viewerID, movedPlayerID)`.
-3. If `canSee` evaluates to `false`, the packet is completely dropped for that recipient.
-4. When a player dies or meetings start/end, `Town.resyncPositions()` forces an immediate
-   per-viewer snapshot broadcast, instantly stripping dead avatars from living players' screens.
+All visibility-filtered player broadcasts pass through a single choke point in
+`Town._emitToViewersOf()` (called by `_emitPlayerMoved()`, `playerJoined`, the `initialize`
+snapshot, and per-viewer area updates):
+1. When player $P$ emits an update or movement, the server evaluates the active
+   `SessionVisibilityPolicy` via `policy.canSee(viewerID, subjectID)` for each recipient socket.
+2. If `canSee` evaluates to `false`, the packet is completely dropped for that recipient.
+3. `Town.resyncPositions()` runs at **game start**, **game end**, **after an ejection**, and in
+   `KillFlow` **after a kill** (not when meetings start or end). Rather than broadcasting a
+   snapshot, it sends each viewer targeted `playerJoined` or `playerDisconnect` events for whoever
+   they may now see or no longer see.
 
 ### 3.3 Movement Heartbeat & Dead Reckoning
 
-To prevent location spoofing, the client runs a 100 ms `MovementHeartbeat`. The backend
-`PositionTracker` maintains continuous position estimates, bounding allowable displacement
-against `SHIP_MOVEMENT_SPEED` (4 px/frame) and rejecting invalid coordinates.
+The client runs a 100 ms `MovementHeartbeat` alongside a fixed 60 Hz physics step where ship
+walking speed is `SHIP_MOVEMENT_SPEED_PX_PER_S = 400` px/s. On the backend, `PositionTracker`
+records each accepted position with a timestamp, and `estimate()` extrapolates along the reported
+direction at walking speed for at most `MAX_EXTRAPOLATION_MS = 250` ms (dead reckoning).
+`PositionTracker` does not currently bound displacement or reject coordinates (server-side speed
+validation is planned under `DS-6`).
 
 ### 3.4 Elimination Flow (`KillFlow` & `KillValidator`)
 
 Eliminations are executed through `KillFlow.kill(killerID, victimID)`:
-1. **Validation (`KillValidator`):** Verifies that the match is in progress, no meeting is active,
-   the killer is a living Impostor whose cooldown has expired, the victim is a living Crewmate,
-   and Euclidean distance satisfies $D \le 80\text{ px}$.
+1. **Validation (`KillValidator`):** Evaluates `BUILT_IN_CHECKS` strictly in order:
+   1. Play phase active
+   2. Killer alive
+   3. Killer is an Impostor
+   4. Target is not self
+   5. Victim alive
+   6. Both positions known
+   7. Cooldown expired
+   8. Range within `KILL_DISTANCE_PX = 192` px (using `PositionTracker.estimate()` positions)
+
+   *Note:* There is no "victim is a Crewmate" check yet (planned as `DS-16`). Preserving this check
+   order ensures a failed check's error never leaks range or position info to a non-Impostor.
 2. **Ghost Shield Check (`GhostShield`):** If a ghost has shielded the target, the kill is
-   intercepted. The killer's cooldown resets to full, the shield shatters, but the victim survives.
+   intercepted. The killer's cooldown resets to full, the shield shatters, and the victim survives.
 3. **State Mutation:** If unshielded, the victim is marked dead, their corpse (`KillBody`) is added
    to public state, the killer is snapped to the victim's location via `forceMove`, and
-   `resyncPositions()` is dispatched to turn the victim invisible to living crew.
+   `resyncPositions()` is dispatched to emit `playerDisconnect` to living crew.
 
 ```mermaid
 sequenceDiagram
@@ -189,7 +208,7 @@ sequenceDiagram
     participant G as Ghost Shield
 
     K->>S: move: KillPlayer(victimID)
-    S->>S: KillValidator: verify role, range <= 80px, cooldown
+    S->>S: KillValidator: 8 checks, range <= 192px (estimated)
     alt Victim is Shielded
         S->>G: breakIfShielded(victimID)
         Note over S: Kill consumed! Cooldown resets. Nobody dies.
@@ -294,18 +313,22 @@ At the conclusion of voting, `tallyVotes()` calculates the outcome:
 - **Non-Voters:** Players who fail to vote before timer expiry are treated as abstentions and do
   not count toward the skip total.
 
-### 5.3 Communication Filters
+### 5.3 Communication Filters & Media
 
 During a live game, player communication is partitioned by `Town` filters:
-1. **Audio Isolation (`nearbyPlayers()`):**
-   - In standard play, players use Covey.Town proximity audio.
-   - Ghosts are silenced to living players.
-   - During meetings, proximity constraints are bypassed: all living and ghost players in the
-     match receive global audio coverage across the meeting room.
+1. **Video & Proximity Audio (`nearbyPlayers()`):**
+   - Live video and audio transport runs on **Agora** (migrated from Twilio in PR #40).
+   - In standard play, players use Covey.Town proximity audio, and ghosts are hidden/silenced to
+     living players.
+   - **Meeting Audio (Planned):** Global audio across the meeting room is not yet wired up in a live
+     match; nothing currently installs the meeting audio policy in a real game (only the debug
+     console sets `TownController.audioPolicy = debugPolicy`).
 2. **Text Chat Filtering:**
    - In-game chat messages are routed strictly between match participants.
-   - Ghosts can chat freely with fellow ghosts without alerting living crew.
-   - Living crewmates can send text messages only during active meetings.
+   - Currently, players in a match (including ghosts) can only send text chat during an active
+     meeting.
+   - **Ghost Chat (Planned):** Dedicated ghost-to-ghost chat outside meetings is planned under
+     `EX-11`.
 
 ---
 
@@ -332,9 +355,9 @@ The win evaluator checks four terminal conditions after every elimination, vote,
 | Condition | Winner | Reason Code | Rule Summary |
 | :--- | :---: | :---: | :--- |
 | **Tasks Done** | Crewmates | `TASKS_COMPLETED` | $\text{tasksCompleted} \ge \text{totalTasks}$ |
-| **Impostors Out** | Crewmates | `IMPOSTORS_ELIMINATED` | All living Impostors eliminated. |
-| **Impostor Majority** | Impostors | `IMPOSTOR_MAJORITY` | Living Impostors $\ge$ Crewmates. |
-| **Opponent Drop** | Survivors | `OPPONENT_DISCONNECT` | An entire opposing team disconnects. |
+| **Impostors Out** | Crewmates | `ALL_IMPOSTORS_EJECTED` | All living Impostors eliminated. |
+| **Impostor Majority** | Impostors | `CREWMATES_ELIMINATED` | Living Impostors $\ge$ Crewmates. |
+| **Opponent Drop** | Survivors | `OPPONENT_DISCONNECTED` | An entire opposing team disconnects. |
 
 ---
 
