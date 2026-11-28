@@ -1,0 +1,252 @@
+# Task System & Mini-Game Architecture (Task 4.C2)
+
+## 1. Overview
+
+The Graveyard Shift task system allows Crewmates to complete assigned
+tasks throughout the spaceship. Each task is associated with one or more
+ship stations and may require completing multiple stages in a particular
+order.
+
+The system separates task logic from presentation and game-wide progress
+tracking:
+
+-   **TaskEngine:** Defines the basic interface for implementing task
+    logic.
+-   **Mini-Game Implementation:** Handles the rules and interactions
+    specific to an individual task.
+-   **Task UI:** Displays the mini-game, instructions, and completion
+    feedback.
+-   **TaskManager:** Tracks player assignments, validates station
+    completion, and maintains task progress.
+-   **Task HUD:** Displays the player's assigned tasks and the overall
+    Crewmate progress bar.
+
+The server is authoritative for task assignments and match progress. The
+client handles mini-game interactions and reports completed stations to
+the server.
+
+## 2. TaskEngine Interface
+
+Originally introduced in Task 2.C2, the TaskEngine interface provides a
+common contract for task-specific logic.
+
+The interface requires two methods:
+
+-   **isComplete():** Returns whether the task has been completed.
+-   **reset():** Resets the task to its initial state.
+
+Individual engines can expose additional properties and methods required
+by their mini-game.
+
+The engine does not need to know how its task is displayed. Its
+responsibility is to enforce the rules and report completion.
+
+## 3. Task Assignments and List Format
+
+Tasks are assigned individually to Crewmates. Each logical task has a
+unique identifier and one or more associated ship stations.
+
+The assignment system supports both single-station tasks and multi-stage
+tasks.
+
+### 3.1 Single-Station Tasks
+
+A single-station task requires the player to complete one particular
+station. Its assignment identifies the logical task and the associated
+station.
+
+Each station represents an independent task instance, and completing one
+does not automatically complete other stations.
+
+### 3.2 Multi-Stage Tasks
+
+Some tasks require visiting multiple stations. These assignments are
+organized into an ordered list of stages.
+
+Each stage specifies:
+
+-   Which ship stations are available for that stage.
+-   How many stations must be completed before progressing.
+-   Whether stations must be completed in a particular order.
+-   Which stations have already been completed.
+
+The overall assignment also has a unique identifier for the logical
+task.
+
+For example, Download Data has two stages. In the first stage, the
+player downloads data from one of several available consoles. In the
+second stage, the player must upload that data at the designated
+station. Completing the first stage unlocks the second.
+
+### 3.3 Assignment and Progress Tracking
+
+The backend TaskManager maintains player assignments and completion
+progress.
+
+Its responsibilities include:
+
+-   Assigning tasks from the available task pool.
+-   Enforcing the configured task quota.
+-   Tracking completed stations.
+-   Determining whether a logical task has been completed.
+-   Enforcing stage and station ordering.
+-   Updating the remaining task count when a player disconnects.
+
+A player's assigned tasks and completion information are included in
+their private game state. This prevents other players from accessing
+confidential task assignments.
+
+Public game state only exposes aggregate progress through the number of
+completed tasks and the total number of tasks.
+
+The overall progress bar is calculated from the completed-task count and
+total-task count.
+
+The total task quota is based on the number of active Crewmates and the
+configured tasks-per-player setting.
+
+When a Crewmate disconnects, their remaining task quota is removed from
+the overall total so that the match remains winnable for the remaining
+crew.
+
+Impostors do not contribute to task completion. Their client can display
+fake tasks, but those tasks are not submitted to the server or counted
+toward the Crewmates' victory condition.
+
+## 4. Mini-Game Integration
+
+Each task mini-game is implemented separately so that new tasks can be
+added without changing the core task assignment system.
+
+The client-side ship scene connects map stations to their corresponding
+task implementations.
+
+### 4.1 Task Interaction Flow
+
+The general interaction flow is:
+
+1.  The player approaches an available task station.
+2.  The station becomes interactable and displays its interaction
+    prompt.
+3.  The player activates the station.
+4.  The corresponding mini-game opens.
+5.  The player completes the mini-game.
+6.  The task implementation records local completion.
+7.  The client reports the completed station through the session
+    controller.
+8.  The server validates the completion against the player's assignment
+    and updates overall progress.
+9.  Updated private and public state refreshes the task list and
+    progress bar.
+
+The server remains authoritative. Completing a mini-game locally does
+not independently award progress toward a Crewmate victory.
+
+### 4.2 Adding a New Mini-Game
+
+To add another mini-game, the following components must be implemented
+and connected.
+
+**Step 1: Implement the task engine**
+
+Create a new engine that follows the TaskEngine interface. It must
+provide completion checking and reset functionality while implementing
+any additional methods or properties required by the mini-game.
+
+Keep the task rules separate from the visual presentation.
+
+**Step 2: Create the mini-game interface**
+
+Create a task component that displays instructions and provides the
+necessary player interactions. It should use the engine to validate
+actions, display progress and completion feedback, and support opening
+and closing the task.
+
+The interface should not independently modify server task progress.
+
+**Step 3: Connect the task to its station**
+
+Register the new task in the ship scene's task factory, which determines
+which mini-game implementation should be created for each map station.
+
+The station's map object name must match the identifier used by the task
+assignment system.
+
+If multiple stations share the same mini-game, they can use the same
+implementation with separate instances.
+
+**Step 4: Add the task to the assignment pool**
+
+Add the logical task and its associated stations to the backend task
+assignment definitions.
+
+For multi-stage tasks, specify the available stations and completion
+requirements for each stage.
+
+Ensure that the assignment configuration matches the station names used
+in the ship map.
+
+**Step 5: Connect completion reporting**
+
+When the mini-game finishes, notify the ship scene through its
+completion callback or task completion state.
+
+The session controller then sends a task-completion move to the server.
+The server checks whether the station belongs to the player's assignment
+and whether the completion is valid before updating progress.
+
+Never directly increment the public task progress from the frontend.
+
+**Step 6: Add tests**
+
+Tests should cover:
+
+-   Initial task state.
+-   Correct and incorrect player interactions.
+-   Completion conditions.
+-   Reset behavior.
+-   Multi-stage progression, if applicable.
+-   Interface completion and dismissal behavior.
+-   Integration with task completion reporting.
+
+## 5. Task HUD and Progress Display
+
+The task HUD provides two separate views of progress.
+
+**Personal Task List**
+
+Displays the current player's assigned tasks and their completion
+status. Station ordering and availability are determined by the player's
+private task assignments.
+
+Only the next eligible station of an ordered task should be available
+for interaction.
+
+**Team Task Bar**
+
+Displays aggregate Crewmate progress using the publicly available
+completed-task and total-task counts.
+
+The frontend receives updates through the session controller, which
+notifies the HUD whenever either value changes.
+
+The HUD updates without requiring the player to reopen a task or refresh
+the scene.
+
+## 6. Important Implementation Rules
+
+When extending the task system, maintain the following rules:
+
+-   Keep task-specific rules inside their respective engines.
+-   Keep mini-game presentation separate from task logic.
+-   Use consistent station identifiers between the ship map and task
+    assignments.
+-   Let the backend validate station completion.
+-   Never increment public task progress directly from the frontend.
+-   Keep personal assignments in private game state.
+-   Ensure impostor fake tasks never contribute to task victory.
+-   Reset task state between matches.
+-   Do not report sabotage fixes as normal task completions.
+
+These rules allow new mini-games and task types to be added without
+rewriting the task assignment, session, or HUD systems.
