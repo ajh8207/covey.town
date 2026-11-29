@@ -7,8 +7,8 @@ tasks throughout the spaceship. Each task is associated with one or more
 ship stations and may require completing multiple stages in a particular
 order.
 
-The system separates task logic from presentation and game-wide progress
-tracking:
+The system separates task logic from presentation and game-wide
+progress tracking:
 
 -   **TaskEngine:** Defines the basic interface for implementing task
     logic.
@@ -16,8 +16,11 @@ tracking:
     specific to an individual task.
 -   **Task UI:** Displays the mini-game, instructions, and completion
     feedback.
--   **TaskManager:** Tracks player assignments, validates station
-    completion, and maintains task progress.
+-   **Frontend TaskManager:** Registers task engines and manages
+    client-side task definitions and assignments through
+    `registerTask` and `assignTasks`.
+-   **Backend TaskManager:** Tracks player assignments, validates
+    station completion, and maintains task progress.
 -   **Task HUD:** Displays the player's assigned tasks and the overall
     Crewmate progress bar.
 
@@ -70,27 +73,50 @@ Each stage specifies:
 -   Whether stations must be completed in a particular order.
 -   Which stations have already been completed.
 
+The backend represents these requirements using `TaskDefinition` and
+`TaskStage`. A `TaskDefinition` contains a task identifier and its
+stages. Each `TaskStage` contains the available `stationIds`, the
+`requiredCount`, and an optional `ordered` property.
+
+For example, the structures are represented as:
+
+```ts
+interface TaskDefinition {
+  id: string;
+  stages: TaskStage[];
+}
+
+interface TaskStage {
+  stationIds: string[];
+  requiredCount: number;
+  ordered?: boolean;
+}
+```
+
 The overall assignment also has a unique identifier for the logical
 task.
 
 For example, Download Data has two stages. In the first stage, the
-player downloads data from one of several available consoles. In the
-second stage, the player must upload that data at the designated
-station. Completing the first stage unlocks the second.
+player downloads data from one of several available consoles:
+DownloadData1, DownloadData2, DownloadData4, DownloadData5, or
+DownloadData6. The player must complete one of these stations. In the
+second stage, the player must upload that data at DownloadData3 in
+Weapons. Completing the first stage unlocks the second.
 
 ### 3.3 Assignment and Progress Tracking
 
 The backend TaskManager maintains player assignments and completion
 progress.
 
-Its responsibilities include:
+The shared `ImpostorTask` type defines the client-facing task
+representation. It includes the following properties:
 
--   Assigning tasks from the available task pool.
--   Enforcing the configured task quota.
--   Tracking completed stations.
--   Determining whether a logical task has been completed.
--   Enforcing stage and station ordering.
--   Updating the remaining task count when a player disconnects.
+- `taskID`: The identifier of the logical task.
+- `name`: The task's display name.
+- `completed`: Whether the logical task has been completed.
+- `stationIds`: The stations associated with the task.
+- `completedStations`: The stations already completed.
+- `requiredCount`: The number of stations required for completion.
 
 A player's assigned tasks and completion information are included in
 their private game state. This prevents other players from accessing
@@ -105,13 +131,16 @@ total-task count.
 The total task quota is based on the number of active Crewmates and the
 configured tasks-per-player setting.
 
-When a Crewmate disconnects, their remaining task quota is removed from
-the overall total so that the match remains winnable for the remaining
-crew.
+When a player disconnects, `removePlayer` deletes their entire task
+assignment. `ImpostorGame` recalculates `tasksCompleted` and
+`totalTasks` from the remaining assignments and checks the task
+victory condition again.
 
-Impostors do not contribute to task completion. Their client can display
-fake tasks, but those tasks are not submitted to the server or counted
-toward the Crewmates' victory condition.
+Impostors receive fake task assignments created on the server and
+included in their private game state through `tasksForPlayer`.
+However, the `CompleteTask` handler ignores completion moves from
+players who are not Crewmates, so fake tasks cannot contribute to the
+Crewmates' victory condition.
 
 ## 4. Mini-Game Integration
 
@@ -149,7 +178,8 @@ and connected.
 
 **Step 1: Implement the task engine**
 
-Create a new engine that follows the TaskEngine interface. It must
+Create a new engine that follows the TaskEngine interface, defined in
+`frontend/src/classes/impostor/tasks/TaskEngine.ts`. It must
 provide completion checking and reset functionality while implementing
 any additional methods or properties required by the mini-game.
 
@@ -157,17 +187,21 @@ Keep the task rules separate from the visual presentation.
 
 **Step 2: Create the mini-game interface**
 
-Create a task component that displays instructions and provides the
-necessary player interactions. It should use the engine to validate
-actions, display progress and completion feedback, and support opening
-and closing the task.
+Create a task component that implements the ShipTask interface, defined
+in `frontend/src/classes/impostor/tasks/ShipTask.ts`. It should use the
+engine to validate actions, display progress and completion feedback,
+and support opening and closing the task.
 
 The interface should not independently modify server task progress.
 
 **Step 3: Connect the task to its station**
 
-Register the new task in the ship scene's task factory, which determines
+Register the new task in the ship scene's `_taskFor(station)` method
+in `frontend/src/scenes/ImpostorShipScene.ts`. This determines
 which mini-game implementation should be created for each map station.
+
+The task's `preload(scene)` method must also be called during the
+scene's preload process so that its required assets are loaded.
 
 The station's map object name must match the identifier used by the task
 assignment system.
@@ -175,23 +209,33 @@ assignment system.
 If multiple stations share the same mini-game, they can use the same
 implementation with separate instances.
 
+For paired interactions that require an earlier step, `_isReady`
+gates access to the next interaction. This is used by tasks such as
+Download Data and the later Fuel Engines steps.
+
 **Step 4: Add the task to the assignment pool**
 
-Add the logical task and its associated stations to the backend task
-assignment definitions.
+Add the logical task and its associated stations to `TASK_POOL` in
+`townService/src/town/games/ImpostorGame.ts`.
 
 For multi-stage tasks, specify the available stations and completion
 requirements for each stage.
 
 Ensure that the assignment configuration matches the station names used
-in the ship map.
+in the ship map. `assignPlayerTasks` rejects duplicate station IDs
+across the task pool and throws an error if the requested number of
+tasks exceeds the available pool size.
 
 **Step 5: Connect completion reporting**
 
 When the mini-game finishes, notify the ship scene through its
 completion callback or task completion state.
 
-The session controller then sends a task-completion move to the server.
+The session controller uses `completeTask(taskID)` in
+`ImpostorSessionController.ts` to send a `CompleteTask` move to the
+server. The `taskID` sent in this move represents the station ID, not
+the logical task ID.
+
 The server checks whether the station belongs to the player's assignment
 and whether the completion is valid before updating progress.
 
@@ -219,19 +263,23 @@ Displays the current player's assigned tasks and their completion
 status. Station ordering and availability are determined by the player's
 private task assignments.
 
-Only the next eligible station of an ordered task should be available
-for interaction.
+The backend's `markStationComplete` method rejects unassigned stations
+and stations completed out of order. The frontend's `_isReady` check
+also gates paired interactions that require an earlier step.
 
 **Team Task Bar**
 
 Displays aggregate Crewmate progress using the publicly available
 completed-task and total-task counts.
 
-The frontend receives updates through the session controller, which
-notifies the HUD whenever either value changes.
+The frontend updates the HUD by passing a `TaskHudView` to
+`TaskHud.update()`. The view contains the player's task lines, role,
+and overall crew task completion share. The HUD redraws the task list
+when its contents change and animates the progress bar when the
+completion share increases.
 
-The HUD updates without requiring the player to reopen a task or refresh
-the scene.
+The HUD updates without requiring the player to reopen a task or
+refresh the scene.
 
 ## 6. Important Implementation Rules
 
