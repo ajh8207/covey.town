@@ -3,6 +3,7 @@ import {
   ForceMoveReason,
   ImpostorPrivateState,
   ImpostorTaskEffect,
+  ImpostorVentEffect,
   PlayerID,
   PlayerLocation,
 } from '../../types/CoveyTownSocket';
@@ -77,6 +78,13 @@ export default interface SessionHost {
    * @param effect the effect, already checked by the session
    */
   sendTaskEffect(effect: ImpostorTaskEffect): void;
+
+  /**
+   * Broadcasts a vent enter/exit animation to other players in the same match.
+   *
+   * @param effect the vent animation payload
+   */
+  sendVentEffect?(effect: ImpostorVentEffect): void;
 
   /**
    * Where the server thinks a player is right now, for judging a request that depends on a

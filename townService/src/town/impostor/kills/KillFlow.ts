@@ -23,6 +23,9 @@ export interface KillRoster {
   /** @returns everyone in the match who has the Impostor role, dead or alive */
   impostorIDs(): ReadonlySet<PlayerID>;
 
+  /** @returns players currently hidden inside a vent (DS-5), if tracked */
+  ventingPlayerIDs?(): ReadonlySet<PlayerID>;
+
   /** @returns true while the game is in the play phase: not in the lobby, a meeting or over */
   inPlayPhase(): boolean;
 
@@ -173,6 +176,7 @@ export default class KillFlow {
       killDistancePx: this._killDistancePx,
       livingPlayerIDs: this._roster.livingPlayerIDs(),
       impostorIDs: this._roster.impostorIDs(),
+      ventingPlayerIDs: this._roster.ventingPlayerIDs?.(),
     };
     this._validator.validate(context);
 

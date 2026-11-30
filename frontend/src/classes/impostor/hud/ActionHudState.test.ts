@@ -151,5 +151,32 @@ describe('ActionHudState', () => {
       expect(view.report.ready).toBe(true);
       expect(view.report.cooldownFraction).toBe(0);
     });
+
+    describe('vent button (DS-5)', () => {
+      it('hides Vent when no vent is in range and shows it lit when in range', () => {
+        const outOfRange = actionHudView({ ...base, ventInRange: false, inVent: false });
+        expect(outOfRange.vent.shown).toBe(false);
+        expect(outOfRange.vent.ready).toBe(false);
+
+        const inRange = actionHudView({ ...base, ventInRange: true, inVent: false });
+        expect(inRange.vent.shown).toBe(true);
+        expect(inRange.vent.ready).toBe(true);
+      });
+
+      it('keeps Vent lit while inside a vent and disables Kill and Report', () => {
+        const inside = actionHudView({ ...base, inVent: true });
+        expect(inside.vent.shown).toBe(true);
+        expect(inside.vent.ready).toBe(true);
+        expect(inside.kill.ready).toBe(false);
+        expect(inside.report.ready).toBe(false);
+      });
+
+      it('never shows Vent to Crewmates or ghosts', () => {
+        const crewView = actionHudView({ ...base, role: 'Crewmate', ventInRange: true });
+        expect(crewView.vent.shown).toBe(false);
+        const ghostView = actionHudView({ ...base, alive: false, ventInRange: true });
+        expect(ghostView.vent.shown).toBe(false);
+      });
+    });
   });
 });

@@ -817,6 +817,37 @@ describe('ImpostorSessionController', () => {
           },
         });
       });
+
+      it('enterVent, travelVent, and exitVent send vent moves', async () => {
+        await controller.enterVent('VentElectrical');
+        expect(mockTownController.sendInteractableCommand).toHaveBeenCalledWith(controller.id, {
+          type: 'ImpostorCommand',
+          gameID: gameInstanceID,
+          move: {
+            moveType: 'EnterVent',
+            ventID: 'VentElectrical',
+          },
+        });
+
+        await controller.travelVent('VentSecurity');
+        expect(mockTownController.sendInteractableCommand).toHaveBeenCalledWith(controller.id, {
+          type: 'ImpostorCommand',
+          gameID: gameInstanceID,
+          move: {
+            moveType: 'TravelVent',
+            targetVentID: 'VentSecurity',
+          },
+        });
+
+        await controller.exitVent();
+        expect(mockTownController.sendInteractableCommand).toHaveBeenCalledWith(controller.id, {
+          type: 'ImpostorCommand',
+          gameID: gameInstanceID,
+          move: {
+            moveType: 'ExitVent',
+          },
+        });
+      });
     });
   });
 

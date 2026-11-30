@@ -66,6 +66,32 @@ export interface ActionHudHandlers {
   onReport: () => void;
   /** The ghost shield (a Crewmate ghost's one Protect) */
   onProtect: () => void;
+  /** Enters or exits a vent (DS-5) */
+  onVent: () => void;
+}
+
+function ensureVentArtTexture(scene: Phaser.Scene, key: string, lit: boolean): void {
+  bakeTexture(scene, key, ART_SIZE, ART_SIZE, 1, pen => {
+    const centre = ART_SIZE / 2;
+    pen.fillStyle(lit ? 0x2b1929 : 0x262432, 1);
+    pen.fillCircle(centre, centre, RIM_RADIUS);
+    pen.lineStyle(10, lit ? 0xef5a4c : 0x6c6878, 1);
+    pen.strokeCircle(centre, centre, RIM_RADIUS);
+
+    const gw = 112;
+    const gh = 78;
+    const gx = centre - gw / 2;
+    const gy = centre - gh / 2 - 4;
+    pen.fillStyle(lit ? 0x4b5563 : 0x3d414b, 1);
+    pen.fillRoundedRect(gx, gy, gw, gh, 12);
+    pen.lineStyle(6, lit ? 0xf4e6c8 : 0x8b8e98, 1);
+    pen.strokeRoundedRect(gx, gy, gw, gh, 12);
+
+    pen.fillStyle(0x111827, 1);
+    for (let i = -34; i <= 34; i += 17) {
+      pen.fillRect(centre + i - 4, gy + 14, 8, gh - 28);
+    }
+  });
 }
 
 /**
@@ -80,6 +106,8 @@ export function preloadActionHud(scene: Phaser.Scene): void {
   scene.load.image('hud-report-grey', '/assets/ui/hud/btn_report_disabled.png');
   scene.load.image('hud-protect', '/assets/ui/hud/btn_protect.png');
   scene.load.image('hud-protect-grey', '/assets/ui/hud/btn_protect_disabled.png');
+  ensureVentArtTexture(scene, 'hud-vent', true);
+  ensureVentArtTexture(scene, 'hud-vent-grey', false);
 }
 
 /**
@@ -450,6 +478,8 @@ export default class ActionHud {
 
   private readonly _protect: ActionButton;
 
+  private readonly _vent: ActionButton;
+
   /**
    * Creates the buttons, hidden.
    *
@@ -494,6 +524,17 @@ export default class ActionHud {
       },
       handlers.onProtect,
     );
+    this._vent = new ActionButton(
+      scene,
+      {
+        texture: 'hud-vent',
+        greyTexture: 'hud-vent-grey',
+        label: 'VENT',
+        keyName: 'V',
+        glow: KILL_GLOW,
+      },
+      handlers.onVent,
+    );
   }
 
   /** Presses the Kill button, as its key does. Does nothing unless it is lit. */
@@ -511,6 +552,11 @@ export default class ActionHud {
     this._protect.press();
   }
 
+  /** Presses the Vent button, as its key does. Does nothing unless it is lit. */
+  public pressVent(): void {
+    this._vent.press();
+  }
+
   /**
    * Applies the new looks and lays the buttons out in a row from the bottom right corner.
    *
@@ -521,12 +567,13 @@ export default class ActionHud {
     this._kill.apply(view.kill);
     this._report.apply(view.report);
     this._protect.apply(view.protect);
+    this._vent.apply(view.vent);
     const camera = this._scene.cameras.main;
     const size = BUTTON_SIZE * this._renderScale;
     const step = size + ACTION_BUTTON_GAP * this._renderScale;
     const screenY = camera.height - SCREEN_MARGIN * this._renderScale - size / 2;
     let screenX = camera.width - (SCREEN_MARGIN + reservedRight) * this._renderScale - size / 2;
-    [this._report, this._kill, this._protect].forEach(button => {
+    [this._report, this._kill, this._vent, this._protect].forEach(button => {
       button.place(screenX, screenY, size);
       if (button.inRow) {
         screenX -= step;
@@ -534,10 +581,11 @@ export default class ActionHud {
     });
   }
 
-  /** Removes both buttons. */
+  /** Removes all buttons. */
   public destroy(): void {
     this._kill.destroy();
     this._report.destroy();
     this._protect.destroy();
+    this._vent.destroy();
   }
 }

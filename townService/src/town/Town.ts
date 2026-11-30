@@ -13,6 +13,7 @@ import {
   ForceMoveReason,
   ImpostorPrivateState,
   ImpostorTaskEffect,
+  ImpostorVentEffect,
   Interactable,
   InteractableCommand,
   InteractableCommandBase,
@@ -529,6 +530,24 @@ export default class Town implements SessionHost {
   }
 
   /**
+   * Broadcasts an Impostor's vent enter/exit animation to other players in the same match.
+   *
+   * @param effect the vent animation payload
+   */
+  public sendVentEffect(effect: ImpostorVentEffect): void {
+    const senderArea = this.getMatchAreaForPlayer(effect.playerID);
+    for (const [viewerID, socket] of this._socketByPlayer) {
+      if (
+        viewerID !== effect.playerID &&
+        this._playersInMatch.has(viewerID) &&
+        (senderArea === undefined || this.getMatchAreaForPlayer(viewerID) === senderArea)
+      ) {
+        socket.emit('impostorVentEffect', effect);
+      }
+    }
+  }
+
+  /**
    * @param playerID the player to check
    * @returns true if the session marked the player as taking part in the match; a set lookup,
    * because it runs for every movement
@@ -764,6 +783,9 @@ export default class Town implements SessionHost {
       },
       sendTaskEffect: (effect: ImpostorTaskEffect): void => {
         this.sendTaskEffect(effect);
+      },
+      sendVentEffect: (effect: ImpostorVentEffect): void => {
+        this.sendVentEffect(effect);
       },
       estimatedLocationOf: (playerID: PlayerID): PlayerLocation | undefined =>
         this.estimatedLocationOf(playerID),

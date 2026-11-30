@@ -801,6 +801,13 @@ export default class ImpostorSessionController extends GameAreaController<
   }
 
   /**
+   * ID of the vent this player is currently inside, if any (Impostor only).
+   */
+  get currentVentID(): string | undefined {
+    return this._privateState?.currentVentID;
+  }
+
+  /**
    * Triggers a sabotage event (Impostor only).
    *
    * @param sabotageType Type of sabotage to trigger
@@ -813,6 +820,54 @@ export default class ImpostorSessionController extends GameAreaController<
       move: {
         moveType: 'Sabotage',
         sabotageType,
+      },
+    });
+  }
+
+  /**
+   * Enters a nearby vent (living Impostor only).
+   *
+   * @param ventID ID of the vent to enter
+   */
+  public async enterVent(ventID: string): Promise<void> {
+    this._checkGameInProgressAndPlayer();
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'ImpostorCommand',
+      gameID: this._instanceID as string,
+      move: {
+        moveType: 'EnterVent',
+        ventID,
+      },
+    });
+  }
+
+  /**
+   * Travels from the current vent to a connected destination vent (Impostor only).
+   *
+   * @param targetVentID ID of the connected destination vent
+   */
+  public async travelVent(targetVentID: string): Promise<void> {
+    this._checkGameInProgressAndPlayer();
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'ImpostorCommand',
+      gameID: this._instanceID as string,
+      move: {
+        moveType: 'TravelVent',
+        targetVentID,
+      },
+    });
+  }
+
+  /**
+   * Exits the vent this Impostor is currently inside.
+   */
+  public async exitVent(): Promise<void> {
+    this._checkGameInProgressAndPlayer();
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'ImpostorCommand',
+      gameID: this._instanceID as string,
+      move: {
+        moveType: 'ExitVent',
       },
     });
   }

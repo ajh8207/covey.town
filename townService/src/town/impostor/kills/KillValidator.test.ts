@@ -626,4 +626,23 @@ describe('KillValidator', () => {
       expect(rejectionOf(validator, context)).toBeUndefined();
     });
   });
+
+  describe('venting rules (DS-5)', () => {
+    it('Rejects a kill when the killer is inside a vent before checking range or cooldown', () => {
+      const context = validContext({
+        ventingPlayerIDs: new Set(['killer']),
+        victimLocation: at(9999, 9999),
+        killCooldownEndsAtMs: 999999999,
+      });
+      expect(rejectionOf(validator, context)).toBe(KILL_NOT_ALLOWED);
+    });
+
+    it('Rejects a kill when the victim is inside a vent before checking range', () => {
+      const context = validContext({
+        ventingPlayerIDs: new Set(['victim']),
+        victimLocation: at(9999, 9999),
+      });
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
+    });
+  });
 });
