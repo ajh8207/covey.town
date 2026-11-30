@@ -234,8 +234,9 @@ task-based victory.
 - **Backend `TaskManager`:** Manages server-authoritative task pools and station assignments. It
   validates station order, enforces task quotas, recalculates totals upon player disconnects, and
   evaluates the task victory condition ($tasksCompleted \ge totalTasks$).
-- **Frontend `TaskManager`:** Maintains client-side instances of active `TaskEngine` minigames,
-  driving interactive modals and station highlight glows in `ImpostorShipScene`.
+- **Frontend Scene Integration (`ImpostorShipScene`):** Directly drives station minigame
+  overlays, completion calls, and station highlight glows from the player's private task list
+  (the standalone frontend `TaskManager` class is not used in live gameplay).
 
 ### 4.2 Multi-Station & Multi-Stage Tasks
 
@@ -244,7 +245,7 @@ Tasks are modeled as ordered or unordered stages:
   shipwide panels (`FixWiring1` through `FixWiring6`). Stations must be completed in strict
   assigned numerical sequence.
 - **Download Data (Multi-stage Sequential):** Stage 1 requires downloading data from one assigned
-  room (`DownloadData1`, `2`, `4`, `5`, or `6`). Stage 2 directs the player to Weapons
+  room (`DownloadData1`, `2`, `4`, `5`, or `6`). Stage 2 directs the player to Admin
   (`DownloadData3`) to upload the acquired data.
 - **Fuel Engines (Multi-station Two-Stage):** Stage 1 requires filling the fuel can at Storage
   (`Fuel`). Stage 2 requires fueling both Upper and Lower Engines.
