@@ -118,8 +118,10 @@ describe('Ship map (skeld.json) gameplay invariants', () => {
     }
   });
 
-  it('places no vents yet (their positions are not agreed)', () => {
+  it('places all 14 Skeld vents with unique names', () => {
     const vents = layerObjects('Objects').filter(object => object.type === 'Vent');
-    expect(vents).toHaveLength(0);
+    expect(vents).toHaveLength(14);
+    const names = new Set(vents.map(v => v.name));
+    expect(names.size).toBe(14);
   });
 });

@@ -19,6 +19,7 @@ import {
   GameState,
   ImpostorPrivateState,
   ImpostorTaskEffect,
+  ImpostorVentEffect,
   Interactable as InteractableAreaModel,
   InteractableCommand,
   InteractableCommandBase,
@@ -109,6 +110,11 @@ export type TownEvents = {
    * the ship scene shows it.
    */
   impostorTaskEffect: (effect: ImpostorTaskEffect) => void;
+
+  /**
+   * Another player entered or exited a vent; the ship scene plays the vent open/close animation.
+   */
+  impostorVentEffect: (effect: ImpostorVentEffect) => void;
 
   /**
    * An event that indicates the server moved our player (a meeting, a kill, or a spawn). The
@@ -584,6 +590,11 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     /** Another crewmate's visual task: pass it on to the ship scene, which shows it. */
     this._socket.on('impostorTaskEffect', effect => {
       this.emit('impostorTaskEffect', effect);
+    });
+
+    /** An Impostor entered or exited a vent: pass it on to the ship scene to animate. */
+    this._socket.on('impostorVentEffect', effect => {
+      this.emit('impostorVentEffect', effect);
     });
 
     /**

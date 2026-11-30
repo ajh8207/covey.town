@@ -44,7 +44,9 @@ import {
 import SessionVisibilityPolicy, {
   VisibilityClass,
   VisibilityRoster,
+  VisibilityRule,
 } from '../impostor/visibility/SessionVisibilityPolicy';
+import VentNetwork, { VENT_EFFECT_VIEW_RADIUS_PX } from '../impostor/vents/VentNetwork';
 import { VoteOutcome } from '../impostor/VoteTally';
 import Game from './Game';
 import TaskManager, { TaskDefinition } from '../impostor/TaskManager';
@@ -144,6 +146,7 @@ const noopHost: SessionHost = {
   forceMove() {},
   sendPrivateState() {},
   sendTaskEffect() {},
+  sendVentEffect() {},
   estimatedLocationOf() {
     return undefined;
   },
@@ -197,6 +200,12 @@ export default class ImpostorGame
 
   /** For each Impostor, their last kill a shield stopped: when, and who it was aimed at. */
   private readonly _shieldBlocks = new Map<PlayerID, { atMs: number; victimID: PlayerID }>();
+
+  /** Skeld vent graph used to validate vent entry, travel, and exit. */
+  private readonly _ventNetwork = new VentNetwork();
+
+  /** Current vent ID for each Impostor hidden inside a vent (DS-5). */
+  private readonly _ventByPlayer = new Map<PlayerID, string>();
 
   private _roleAssignment?: RoleAssignment;
 
@@ -531,6 +540,7 @@ export default class ImpostorGame
       };
     }
     this._taskManager.removePlayer(player.id);
+    this._ventByPlayer.delete(player.id);
 
     if (this.state.status === 'IN_PROGRESS') {
       const alivePlayers = this.state.alivePlayers.filter(id => id !== player.id);
@@ -671,8 +681,16 @@ export default class ImpostorGame
       playerNames,
     };
 
+    this._ventByPlayer.clear();
     this._host.setPlayersInMatch(this._players.map(p => p.id));
-    this._visibilityPolicy = new SessionVisibilityPolicy(this);
+    const ventHidingRule: VisibilityRule = {
+      name: 'in-vent Impostor hidden from living players (DS-5)',
+      hides: (viewerID, subjectID) =>
+        this._ventByPlayer.has(subjectID) &&
+        (this.visibilityClassOf(viewerID) === 'alive' ||
+          this.visibilityClassOf(viewerID) === 'outsider'),
+    };
+    this._visibilityPolicy = new SessionVisibilityPolicy(this, [ventHidingRule]);
     this._host.setVisibilityPolicy(this._visibilityPolicy);
     this._host.resyncPositions();
 
@@ -713,6 +731,7 @@ export default class ImpostorGame
       ejectedPlayer: undefined,
       meetingTimerSec: undefined,
     };
+    this._ventByPlayer.clear();
     this._meetingManager?.dispose();
     this._host.setVisibilityPolicy(undefined);
     this._host.setMeetingActive(false);
@@ -818,6 +837,9 @@ export default class ImpostorGame
         if (!this.state.alivePlayers.includes(move.playerID)) {
           throw new InvalidParametersError('Dead players cannot call an emergency meeting');
         }
+        if (this._ventByPlayer.has(move.playerID)) {
+          throw new InvalidParametersError('Cannot call a meeting while inside a vent');
+        }
         const remaining = this._emergencyMeetingsRemaining.get(move.playerID) ?? 0;
         if (remaining <= 0) {
           throw new InvalidParametersError('No emergency meetings remaining');
@@ -833,6 +855,9 @@ export default class ImpostorGame
         }
         if (!this.state.alivePlayers.includes(move.playerID)) {
           throw new InvalidParametersError('Dead players cannot report a body');
+        }
+        if (this._ventByPlayer.has(move.playerID)) {
+          throw new InvalidParametersError('Cannot report a body while inside a vent');
         }
         const targetBody = this.state.bodies.find(b => b.playerID === moveData.victimID);
         if (!targetBody) {
@@ -878,15 +903,117 @@ export default class ImpostorGame
         // Sabotage execution is deferred to Nick's sabotage system (Task 5.D1).
         break;
       }
+      case 'EnterVent': {
+        this._handleEnterVent(move.playerID, moveData.ventID);
+        break;
+      }
+      case 'TravelVent': {
+        this._handleTravelVent(move.playerID, moveData.targetVentID);
+        break;
+      }
+      case 'ExitVent': {
+        this._handleExitVent(move.playerID);
+        break;
+      }
       default:
         throw new InvalidParametersError('Invalid move type');
     }
+  }
+
+  private _assertCanVent(playerID: PlayerID): void {
+    if (this.state.isMeetingActive) {
+      throw new InvalidParametersError('Cannot use vents during a meeting');
+    }
+    if (
+      this._assignedRoles?.[playerID] !== 'Impostor' ||
+      !this.state.alivePlayers.includes(playerID)
+    ) {
+      throw new InvalidParametersError('Only living Impostors can use vents');
+    }
+  }
+
+  private _sendVentEffect(playerID: PlayerID, ventID: string, action: 'enter' | 'exit'): void {
+    const vent = this._ventNetwork.getVent(ventID);
+    this._host.sendVentEffect({ playerID, ventID, action }, (viewerID, viewerLocation) => {
+      if (
+        this.visibilityClassOf(viewerID) !== 'alive' ||
+        this._assignedRoles?.[viewerID] === 'Impostor'
+      ) {
+        return true;
+      }
+      if (!vent || !viewerLocation) {
+        return false;
+      }
+      return (
+        Math.hypot(viewerLocation.x - vent.x, viewerLocation.y - vent.y) <=
+        VENT_EFFECT_VIEW_RADIUS_PX
+      );
+    });
+  }
+
+  private _handleEnterVent(playerID: PlayerID, ventID: string): void {
+    this._assertCanVent(playerID);
+    if (this._ventByPlayer.has(playerID)) {
+      throw new InvalidParametersError('Player is already inside a vent');
+    }
+    const vent = this._ventNetwork.getVent(ventID);
+    if (!vent) {
+      throw new InvalidParametersError(`Unknown vent: ${ventID}`);
+    }
+    const location = this._host.estimatedLocationOf(playerID);
+    if (!location) {
+      throw new InvalidParametersError('Player position is unknown');
+    }
+    if (!this._ventNetwork.isWithinRange(location, ventID)) {
+      throw new InvalidParametersError('Vent is out of range');
+    }
+    this._ventByPlayer.set(playerID, ventID);
+    this._host.forceMove(playerID, { x: vent.x, y: vent.y }, 'VENT');
+    this._sendVentEffect(playerID, ventID, 'enter');
+    this._host.resyncPositions();
+    this._sendPrivateStateForPlayer(playerID);
+  }
+
+  private _handleTravelVent(playerID: PlayerID, targetVentID: string): void {
+    this._assertCanVent(playerID);
+    const currentVentID = this._ventByPlayer.get(playerID);
+    if (!currentVentID) {
+      throw new InvalidParametersError('Player is not inside a vent');
+    }
+    if (!this._ventNetwork.areConnected(currentVentID, targetVentID)) {
+      throw new InvalidParametersError('Target vent is not connected to current vent');
+    }
+    const targetVent = this._ventNetwork.getVent(targetVentID);
+    if (!targetVent) {
+      throw new InvalidParametersError(`Unknown vent: ${targetVentID}`);
+    }
+    this._ventByPlayer.set(playerID, targetVentID);
+    this._host.forceMove(playerID, { x: targetVent.x, y: targetVent.y }, 'VENT');
+    this._sendPrivateStateForPlayer(playerID);
+  }
+
+  private _handleExitVent(playerID: PlayerID): void {
+    this._assertCanVent(playerID);
+    const currentVentID = this._ventByPlayer.get(playerID);
+    if (!currentVentID) {
+      throw new InvalidParametersError('Player is not inside a vent');
+    }
+    const vent = this._ventNetwork.getVent(currentVentID);
+    this._ventByPlayer.delete(playerID);
+    if (vent) {
+      this._host.forceMove(playerID, { x: vent.x, y: vent.y }, 'VENT');
+    }
+    this._host.resyncPositions();
+    this._sendVentEffect(playerID, currentVentID, 'exit');
+    this._sendPrivateStateForPlayer(playerID);
   }
 
   private _startMeeting(callerID: PlayerID): void {
     if (!this._meetingManager) {
       this._initMeetingManager();
     }
+    const ventingPlayers = Array.from(this._ventByPlayer.keys());
+    this._ventByPlayer.clear();
     this.state = {
       ...this.state,
       bodies: [],
@@ -895,6 +1022,12 @@ export default class ImpostorGame
       const seat = DEFAULT_MEETING_SEATS[index % DEFAULT_MEETING_SEATS.length];
       this._host.forceMove(playerID, seat, 'MEETING');
     });
+    if (ventingPlayers.length > 0) {
+      this._host.resyncPositions();
+      for (const ventingID of ventingPlayers) {
+        this._sendPrivateStateForPlayer(ventingID);
+      }
+    }
     this._host.setMeetingActive(true);
     this._meetingManager?.start(callerID);
     this._syncMeetingState();
@@ -1006,6 +1139,10 @@ export default class ImpostorGame
     if (emergencyMeetingsRemaining !== undefined) {
       privateState.emergencyMeetingsRemaining = emergencyMeetingsRemaining;
     }
+    const currentVentID = role === 'Impostor' ? this._ventByPlayer.get(playerID) : undefined;
+    if (currentVentID !== undefined) {
+      privateState.currentVentID = currentVentID;
+    }
     this._host.sendPrivateState(playerID, privateState);
   }
 
@@ -1086,6 +1223,13 @@ export default class ImpostorGame
       }
     }
     return set;
+  }
+
+  /**
+   * Returns the set of PlayerIDs currently hidden inside a vent (DS-5).
+   */
+  public ventingPlayerIDs(): ReadonlySet<PlayerID> {
+    return new Set(this._ventByPlayer.keys());
   }
 
   /**

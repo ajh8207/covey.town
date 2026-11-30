@@ -47,6 +47,10 @@ export interface ActionHudInput {
   shieldUsed: boolean;
   /** Whether a living player this ghost may shield is in range. */
   protectTargetInRange: boolean;
+  /** Whether a vent is within entry range for a living Impostor (DS-5). */
+  ventInRange?: boolean;
+  /** Whether this Impostor is currently inside a vent (DS-5). */
+  inVent?: boolean;
 }
 
 /** How one HUD button should look. */
@@ -67,6 +71,8 @@ export interface ActionHudView {
   report: ActionButtonView;
   /** The ghost shield: only for a Crewmate ghost who has not used it yet */
   protect: ActionButtonView;
+  /** The vent button: only for a living Impostor (DS-5) */
+  vent: ActionButtonView;
 }
 
 /**
@@ -112,22 +118,29 @@ export function actionHudView(input: ActionHudInput): ActionHudView {
   const killShown = onShip && input.role === 'Impostor';
   const protectShown =
     input.shipInView && !input.alive && input.role === 'Crewmate' && !input.shieldUsed;
+  const inVent = Boolean(input.inVent);
   return {
     kill: {
       shown: killShown,
-      ready: killShown && !coolingDown && input.killTargetInRange,
+      ready: killShown && !inVent && !coolingDown && input.killTargetInRange,
       cooldownFraction,
       cooldownSeconds: coolingDown ? Math.ceil(remainingMs / 1000) : 0,
     },
     report: {
       shown: onShip,
-      ready: onShip && input.bodyInRange,
+      ready: onShip && !inVent && input.bodyInRange,
       cooldownFraction: 0,
       cooldownSeconds: 0,
     },
     protect: {
       shown: protectShown,
       ready: protectShown && input.protectTargetInRange,
+      cooldownFraction: 0,
+      cooldownSeconds: 0,
+    },
+    vent: {
+      shown: killShown && (Boolean(input.ventInRange) || inVent),
+      ready: killShown && (Boolean(input.ventInRange) || inVent),
       cooldownFraction: 0,
       cooldownSeconds: 0,
     },

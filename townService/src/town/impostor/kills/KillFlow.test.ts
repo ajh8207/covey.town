@@ -107,6 +107,8 @@ class MockHost implements SessionHost {
 
   public sendTaskEffect(): void {}
 
+  public sendVentEffect(): void {}
+
   public setPlayersInMatch(playerIDs: ReadonlyArray<PlayerID>): void {
     this._calls.push({ name: 'host.setPlayersInMatch', args: [playerIDs] });
   }
@@ -140,6 +142,9 @@ function createMockRoster(calls: Call[]): MockRoster {
     impostorIDs() {
       calls.push({ name: 'roster.impostorIDs', args: [] });
       return roster.impostors;
+    },
+    ventingPlayerIDs() {
+      return new Set<PlayerID>();
     },
     inPlayPhase() {
       calls.push({ name: 'roster.inPlayPhase', args: [] });
@@ -393,6 +398,7 @@ describe('KillFlow', () => {
         killDistancePx: KILL_DISTANCE_PX,
         livingPlayerIDs: new Set([KILLER_ID, VICTIM_ID, BYSTANDER_ID, OTHER_IMPOSTOR_ID]),
         impostorIDs: new Set([KILLER_ID, OTHER_IMPOSTOR_ID]),
+        ventingPlayerIDs: new Set(),
       });
     });
     it('Says the game is not in the play phase when the roster says so', () => {

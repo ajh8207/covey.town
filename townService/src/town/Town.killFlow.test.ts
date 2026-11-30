@@ -69,6 +69,10 @@ class FakeSession implements KillRoster, VisibilityRoster {
     return this.impostors;
   }
 
+  public ventingPlayerIDs(): ReadonlySet<PlayerID> {
+    return new Set<PlayerID>();
+  }
+
   public inPlayPhase(): boolean {
     return this.playPhase;
   }

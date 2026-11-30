@@ -1,5 +1,11 @@
 /** Supported object types for Skeld ship layout */
-export type ShipObjectType = 'ShipRoom' | 'TaskStation' | 'Door' | 'MeetingSeat' | 'SpawnSeat';
+export type ShipObjectType =
+  | 'ShipRoom'
+  | 'TaskStation'
+  | 'Door'
+  | 'MeetingSeat'
+  | 'SpawnSeat'
+  | 'Vent';
 
 /** Point represented by absolute map coordinates */
 export interface ShipPoint {
@@ -64,6 +70,7 @@ const SUPPORTED_TYPES: readonly ShipObjectType[] = [
   'Door',
   'MeetingSeat',
   'SpawnSeat',
+  'Vent',
 ];
 
 function isShipObjectType(type: string | undefined): type is ShipObjectType {
@@ -92,12 +99,16 @@ export class ShipLayout {
   /** SpawnSeat objects parsed from the Tiled map */
   public readonly spawnSeats: readonly ShipLayoutObject[];
 
+  /** Vent objects parsed from the Tiled map */
+  public readonly vents: readonly ShipLayoutObject[];
+
   private constructor(objects: ShipLayoutObject[]) {
     this.shipRooms = objects.filter(object => object.type === 'ShipRoom');
     this.taskStations = objects.filter(object => object.type === 'TaskStation');
     this.doors = objects.filter(object => object.type === 'Door');
     this.meetingSeats = objects.filter(object => object.type === 'MeetingSeat');
     this.spawnSeats = objects.filter(object => object.type === 'SpawnSeat');
+    this.vents = objects.filter(object => object.type === 'Vent');
   }
 
   /**
