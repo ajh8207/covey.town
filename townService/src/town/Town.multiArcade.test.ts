@@ -1,4 +1,6 @@
 // Task DS-9: Multi-Machine Arcade Sessions Unit & Integration Tests
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import { ITiledMap } from '@jonbell/tiled-map-type-guard';
 import { mock, mockDeep } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
@@ -135,6 +137,16 @@ describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
       expect(host1).toBeDefined();
       expect(host2).toBeDefined();
       expect(host1).not.toBe(host2);
+    });
+
+    it('Loads the real indoors.json tilemap without interactable overlaps', () => {
+      const mapPath = resolve(__dirname, '../../../frontend/public/assets/tilemaps/indoors.json');
+      const raw = JSON.parse(readFileSync(mapPath, 'utf8'));
+      const realMap = ITiledMap.parse(raw);
+      const realTown = new Town(nanoid(), true, nanoid(), mock<TownEmitter>());
+      expect(() => realTown.initializeFromMap(realMap)).not.toThrow();
+      expect(realTown.getInteractable('Graveyard Shift')).toBeInstanceOf(ImpostorArcadeArea);
+      expect(realTown.getInteractable('Graveyard Shift 2')).toBeInstanceOf(ImpostorArcadeArea);
     });
   });
 
