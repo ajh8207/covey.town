@@ -117,16 +117,15 @@ describe('Town Venting Integration (Task DS-5)', () => {
     game.endGame();
   });
 
-  it('hides impostorVentEffect from far-away living Crewmates while showing nearby Crewmates and ghosts', () => {
+  it('scopes impostorVentEffect to nearby living Crewmates and ghosts', () => {
     const elec = network.getVent('VentElectrical');
     const sec = network.getVent('VentSecurity');
     if (!elec || !sec) throw new Error('Expected vents');
 
-    // Make ghostCrew a ghost by killing them via game state/kill or checking living vs ghost
+    // Eliminate ghostCrew so we can verify ghosts still see distant vent animations
     impostor.moveTo(elec.x, elec.y);
     ghostCrew.moveTo(elec.x + 20, elec.y);
-    // Kill ghostCrew via applyMove after advancing cooldown or directly via town's host
-    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
     arcade.handleCommand(
       {
         type: 'ImpostorCommand',
@@ -135,7 +134,7 @@ describe('Town Venting Integration (Task DS-5)', () => {
       },
       playerOf(impostor),
     );
-    jest.restoreAllMocks();
+    nowSpy.mockRestore();
     ackLatestForceMove(impostor);
     expect(game.state.deadPlayers).toContain(playerOf(ghostCrew).id);
 
@@ -199,7 +198,7 @@ describe('Town Venting Integration (Task DS-5)', () => {
     ]);
   });
 
-  it('emits playerJoined at the cafeteria seat (never the vent) when a meeting starts while venting', () => {
+  it('emits playerJoined at the cafeteria seat when a meeting starts while venting', () => {
     const elec = network.getVent('VentElectrical');
     if (!elec) throw new Error('Expected VentElectrical');
 
