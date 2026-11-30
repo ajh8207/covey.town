@@ -530,17 +530,22 @@ export default class Town implements SessionHost {
   }
 
   /**
-   * Broadcasts an Impostor's vent enter/exit animation to other players in the same match.
+   * Broadcasts an Impostor's vent enter/exit animation to eligible players in the same match.
    *
    * @param effect the vent animation payload
+   * @param canViewerSee optional predicate deciding whether a match viewer may see this vent
    */
-  public sendVentEffect(effect: ImpostorVentEffect): void {
+  public sendVentEffect(
+    effect: ImpostorVentEffect,
+    canViewerSee?: (viewerID: PlayerID, location: PlayerLocation | undefined) => boolean,
+  ): void {
     const senderArea = this.getMatchAreaForPlayer(effect.playerID);
     for (const [viewerID, socket] of this._socketByPlayer) {
       if (
         viewerID !== effect.playerID &&
         this._playersInMatch.has(viewerID) &&
-        (senderArea === undefined || this.getMatchAreaForPlayer(viewerID) === senderArea)
+        (senderArea === undefined || this.getMatchAreaForPlayer(viewerID) === senderArea) &&
+        (!canViewerSee || canViewerSee(viewerID, this.estimatedLocationOf(viewerID)))
       ) {
         socket.emit('impostorVentEffect', effect);
       }
@@ -784,8 +789,11 @@ export default class Town implements SessionHost {
       sendTaskEffect: (effect: ImpostorTaskEffect): void => {
         this.sendTaskEffect(effect);
       },
-      sendVentEffect: (effect: ImpostorVentEffect): void => {
-        this.sendVentEffect(effect);
+      sendVentEffect: (
+        effect: ImpostorVentEffect,
+        canViewerSee?: (viewerID: PlayerID, location: PlayerLocation | undefined) => boolean,
+      ): void => {
+        this.sendVentEffect(effect, canViewerSee);
       },
       estimatedLocationOf: (playerID: PlayerID): PlayerLocation | undefined =>
         this.estimatedLocationOf(playerID),

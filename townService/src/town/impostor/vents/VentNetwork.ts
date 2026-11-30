@@ -3,6 +3,9 @@ import { ShipLayout } from '../ShipLayout';
 /** Maximum distance in map pixels from which an Impostor may enter a vent. */
 export const VENT_INTERACT_RANGE_PX = 160;
 
+/** Maximum distance in map pixels from a vent at which living Crewmates see vent animations. */
+export const VENT_EFFECT_VIEW_RADIUS_PX = 900;
+
 /** A single vent node on the ship map and its connected destination vents. */
 export interface VentNode {
   /** Unique vent object name matching `skeld.json` */

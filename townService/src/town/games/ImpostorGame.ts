@@ -46,7 +46,7 @@ import SessionVisibilityPolicy, {
   VisibilityRoster,
   VisibilityRule,
 } from '../impostor/visibility/SessionVisibilityPolicy';
-import VentNetwork from '../impostor/vents/VentNetwork';
+import VentNetwork, { VENT_EFFECT_VIEW_RADIUS_PX } from '../impostor/vents/VentNetwork';
 import { VoteOutcome } from '../impostor/VoteTally';
 import Game from './Game';
 import TaskManager, { TaskDefinition } from '../impostor/TaskManager';
@@ -146,6 +146,7 @@ const noopHost: SessionHost = {
   forceMove() {},
   sendPrivateState() {},
   sendTaskEffect() {},
+  sendVentEffect() {},
   estimatedLocationOf() {
     return undefined;
   },
@@ -931,6 +932,25 @@ export default class ImpostorGame
     }
   }
 
+  private _sendVentEffect(playerID: PlayerID, ventID: string, action: 'enter' | 'exit'): void {
+    const vent = this._ventNetwork.getVent(ventID);
+    this._host.sendVentEffect({ playerID, ventID, action }, (viewerID, viewerLocation) => {
+      if (
+        this.visibilityClassOf(viewerID) !== 'alive' ||
+        this._assignedRoles?.[viewerID] === 'Impostor'
+      ) {
+        return true;
+      }
+      if (!vent || !viewerLocation) {
+        return false;
+      }
+      return (
+        Math.hypot(viewerLocation.x - vent.x, viewerLocation.y - vent.y) <=
+        VENT_EFFECT_VIEW_RADIUS_PX
+      );
+    });
+  }
+
   private _handleEnterVent(playerID: PlayerID, ventID: string): void {
     this._assertCanVent(playerID);
     if (this._ventByPlayer.has(playerID)) {
@@ -949,7 +969,7 @@ export default class ImpostorGame
     }
     this._ventByPlayer.set(playerID, ventID);
     this._host.forceMove(playerID, { x: vent.x, y: vent.y }, 'VENT');
-    this._host.sendVentEffect?.({ playerID, ventID, action: 'enter' });
+    this._sendVentEffect(playerID, ventID, 'enter');
     this._host.resyncPositions();
     this._sendPrivateStateForPlayer(playerID);
   }
@@ -984,7 +1004,7 @@ export default class ImpostorGame
       this._host.forceMove(playerID, { x: vent.x, y: vent.y }, 'VENT');
     }
     this._host.resyncPositions();
-    this._host.sendVentEffect?.({ playerID, ventID: currentVentID, action: 'exit' });
+    this._sendVentEffect(playerID, currentVentID, 'exit');
     this._sendPrivateStateForPlayer(playerID);
   }
 
@@ -992,14 +1012,8 @@ export default class ImpostorGame
     if (!this._meetingManager) {
       this._initMeetingManager();
     }
-    if (this._ventByPlayer.size > 0) {
-      const ventingPlayers = Array.from(this._ventByPlayer.keys());
-      this._ventByPlayer.clear();
-      this._host.resyncPositions();
-      for (const ventingID of ventingPlayers) {
-        this._sendPrivateStateForPlayer(ventingID);
-      }
-    }
+    const ventingPlayers = Array.from(this._ventByPlayer.keys());
+    this._ventByPlayer.clear();
     this.state = {
       ...this.state,
       bodies: [],
@@ -1008,6 +1022,12 @@ export default class ImpostorGame
       const seat = DEFAULT_MEETING_SEATS[index % DEFAULT_MEETING_SEATS.length];
       this._host.forceMove(playerID, seat, 'MEETING');
     });
+    if (ventingPlayers.length > 0) {
+      this._host.resyncPositions();
+      for (const ventingID of ventingPlayers) {
+        this._sendPrivateStateForPlayer(ventingID);
+      }
+    }
     this._host.setMeetingActive(true);
     this._meetingManager?.start(callerID);
     this._syncMeetingState();

@@ -56,4 +56,20 @@ describe('VentNetwork', () => {
       expect(node?.y).toBe(vent.y);
     }
   });
+
+  it('keeps frontend SKELD_VENTS in sync with server SKELD_VENTS', () => {
+    const fePath = resolve(
+      __dirname,
+      '../../../../../frontend/src/classes/impostor/VentNetwork.ts',
+    );
+    const feSource = readFileSync(fePath, 'utf8');
+    for (const vent of SKELD_VENTS) {
+      expect(feSource).toContain(`id: '${vent.id}'`);
+      expect(feSource).toContain(`x: ${vent.x}`);
+      expect(feSource).toContain(`y: ${vent.y}`);
+      for (const neighbor of vent.connectedTo) {
+        expect(feSource).toContain(`'${neighbor}'`);
+      }
+    }
+  });
 });

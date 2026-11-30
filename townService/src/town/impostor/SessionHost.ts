@@ -80,11 +80,15 @@ export default interface SessionHost {
   sendTaskEffect(effect: ImpostorTaskEffect): void;
 
   /**
-   * Broadcasts a vent enter/exit animation to other players in the same match.
+   * Broadcasts a vent enter/exit animation to eligible players in the same match.
    *
    * @param effect the vent animation payload
+   * @param canViewerSee optional predicate deciding whether a match viewer may see this vent
    */
-  sendVentEffect?(effect: ImpostorVentEffect): void;
+  sendVentEffect(
+    effect: ImpostorVentEffect,
+    canViewerSee?: (viewerID: PlayerID, location: PlayerLocation | undefined) => boolean,
+  ): void;
 
   /**
    * Where the server thinks a player is right now, for judging a request that depends on a
