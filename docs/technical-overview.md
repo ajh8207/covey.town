@@ -231,11 +231,16 @@ task-based victory.
 
 ### 4.1 Task Manager Architecture
 
-- **Backend `TaskManager`:** Manages server-authoritative task pools and station assignments. It
-  validates station order, enforces task quotas, recalculates totals upon player disconnects, and
-  evaluates the task victory condition ($tasksCompleted \ge totalTasks$).
-- **Frontend `TaskManager`:** Maintains client-side instances of active `TaskEngine` minigames,
-  driving interactive modals and station highlight glows in `ImpostorShipScene`.
+- **Backend `TaskManager`** (`townService/src/town/impostor/TaskManager.ts`):
+  Holds server-authoritative task assignments and progress. It rejects
+  unassigned stations and stations completed out of order. `ImpostorGame`
+  uses it to compute `tasksCompleted` and `totalTasks` and to evaluate the
+  task victory condition ($tasksCompleted \ge totalTasks$).
+- **Frontend `TaskManager`**
+  (`frontend/src/classes/impostor/tasks/TaskManager.ts`): Defines
+  `registerTask` and `assignTasks`, but the running game does not use it.
+  `ImpostorShipScene` creates task screens through `_taskFor`, and station
+  highlights come from `stationsToDo` in `StationReach.ts`.
 
 ### 4.2 Multi-Station & Multi-Stage Tasks
 
@@ -244,7 +249,7 @@ Tasks are modeled as ordered or unordered stages:
   shipwide panels (`FixWiring1` through `FixWiring6`). Stations must be completed in strict
   assigned numerical sequence.
 - **Download Data (Multi-stage Sequential):** Stage 1 requires downloading data from one assigned
-  room (`DownloadData1`, `2`, `4`, `5`, or `6`). Stage 2 directs the player to Weapons
+  room (`DownloadData1`, `2`, `4`, `5`, or `6`). Stage 2 directs the player to Admin
   (`DownloadData3`) to upload the acquired data.
 - **Fuel Engines (Multi-station Two-Stage):** Stage 1 requires filling the fuel can at Storage
   (`Fuel`). Stage 2 requires fueling both Upper and Lower Engines.
@@ -256,8 +261,10 @@ Tasks are modeled as ordered or unordered stages:
 The total task quota is dynamically calibrated based on active crewmate count:
 $$\text{totalTasks} = \text{crewmateCount} \times \text{tasksPerCrewmate}$$
 
-If a crewmate disconnects mid-game, their incomplete tasks are automatically subtracted from
-`totalTasks`, ensuring the match remains winnable for the remaining crew.
+If a crewmate disconnects mid-game, `removePlayer` deletes their entire task
+assignment. `ImpostorGame` then recomputes `tasksCompleted` and `totalTasks`
+from the remaining assignments and re-checks the task victory condition, so
+the match stays winnable for the remaining crew.
 
 ---
 
@@ -368,7 +375,7 @@ The win evaluator checks four terminal conditions after every elimination, vote,
 | **Shared Contracts** | `shared/types/CoveyTownSocket.d.ts` | `ImpostorSessionController.test.ts` |
 | **Visibility Policy** | `townService/.../visibility/` | `SessionVisibilityPolicy.test.ts` |
 | **Kill & Shield** | `townService/.../kills/` | `KillFlow.test.ts`, `GhostShield.test.ts` |
-| **Task Manager** | `townService/TaskManager.ts` | `TaskManager.test.ts`, `WiringEngine.test.ts` |
+| **Task Manager** | `townService/.../TaskManager.ts` | `TaskManager.test.ts`, `WiringEngine.test.ts` |
 | **Meeting Mgr** | `MeetingManager.ts` | `MeetingManager.test.ts`, `VoteTally.test.ts` |
 | **Game Session** | `townService/.../ImpostorGame.ts` | `ImpostorGame.test.ts` |
 | **Ship Scene** | `ImpostorShipScene.ts` | `LobbyScreen.test.tsx`, `MeetingModal.test.tsx` |

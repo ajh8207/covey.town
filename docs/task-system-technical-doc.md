@@ -16,11 +16,17 @@ progress tracking:
     specific to an individual task.
 -   **Task UI:** Displays the mini-game, instructions, and completion
     feedback.
--   **Frontend TaskManager:** Registers task engines and manages
-    client-side task definitions and assignments through
-    `registerTask` and `assignTasks`.
--   **Backend TaskManager:** Tracks player assignments, validates
-    station completion, and maintains task progress.
+-   **Frontend TaskManager:** Lives in
+    `frontend/src/classes/impostor/tasks/TaskManager.ts` and defines
+    `registerTask` and `assignTasks` for client-side task definitions.
+    The running game does not currently use it, and only its own test
+    imports it. The ship scene creates task screens through `_taskFor`
+    and keeps them in `_tasks`, so new mini-games do not need to be
+    registered here.
+-   **Backend TaskManager:** Lives in
+    `townService/src/town/impostor/TaskManager.ts`. Tracks player
+    assignments, validates station completion, and maintains task
+    progress.
 -   **Task HUD:** Displays the player's assigned tasks and the overall
     Crewmate progress bar.
 
@@ -101,7 +107,7 @@ player downloads data from one of several available consoles:
 DownloadData1, DownloadData2, DownloadData4, DownloadData5, or
 DownloadData6. The player must complete one of these stations. In the
 second stage, the player must upload that data at DownloadData3 in
-Weapons. Completing the first stage unlocks the second.
+Admin. Completing the first stage unlocks the second.
 
 ### 3.3 Assignment and Progress Tracking
 
@@ -116,7 +122,10 @@ representation. It includes the following properties:
 - `completed`: Whether the logical task has been completed.
 - `stationIds`: The stations associated with the task.
 - `completedStations`: The stations already completed.
-- `requiredCount`: The number of stations required for completion.
+
+`requiredCount` is not part of `ImpostorTask`. It belongs to `TaskStage`
+on the server (`townService/src/town/impostor/TaskManager.ts`), which
+uses it to decide when a stage is finished.
 
 A player's assigned tasks and completion information are included in
 their private game state. This prevents other players from accessing
@@ -197,11 +206,11 @@ The interface should not independently modify server task progress.
 **Step 3: Connect the task to its station**
 
 Register the new task in the ship scene's `_taskFor(station)` method
-in `frontend/src/scenes/ImpostorShipScene.ts`. This determines
+in `frontend/src/components/Town/ImpostorShipScene.ts`. This determines
 which mini-game implementation should be created for each map station.
 
-The task's `preload(scene)` method must also be called during the
-scene's preload process so that its required assets are loaded.
+The task class's `static preload(scene)` method must also be called from
+the scene's `preload()` so that its required assets are loaded.
 
 The station's map object name must match the identifier used by the task
 assignment system.
@@ -212,6 +221,14 @@ implementation with separate instances.
 For paired interactions that require an earlier step, `_isReady`
 gates access to the next interaction. This is used by tasks such as
 Download Data and the later Fuel Engines steps.
+
+Which stations open during a match is decided on the client by
+`stationsToDo` in `frontend/src/classes/impostor/highlights/StationReach.ts`,
+which the scene's `_allowedStations()` uses. It opens only the next station
+of each task, except that the last two stations of `Fuel` and `AlignEngines`
+open in any order. If a new task's last stage takes several stations in any
+order, add an entry for it to `anyOrderTail` in that file. Without one, only
+one station opens at a time.
 
 **Step 4: Add the task to the assignment pool**
 
@@ -228,8 +245,11 @@ tasks exceeds the available pool size.
 
 **Step 5: Connect completion reporting**
 
-When the mini-game finishes, notify the ship scene through its
-completion callback or task completion state.
+For a new task, the mini-game should set its `isCompleted` state to
+`true` when the player successfully completes it. The ship scene checks
+it and reports each station once through the session controller.
+Unlock Manifolds is the exception: it calls `completeTask` from its
+own callback.
 
 The session controller uses `completeTask(taskID)` in
 `ImpostorSessionController.ts` to send a `CompleteTask` move to the
@@ -263,9 +283,13 @@ Displays the current player's assigned tasks and their completion
 status. Station ordering and availability are determined by the player's
 private task assignments.
 
-The backend's `markStationComplete` method rejects unassigned stations
-and stations completed out of order. The frontend's `_isReady` check
-also gates paired interactions that require an earlier step.
+The backend's `markStationComplete` method validates that the station is
+assigned to the player and that the required stage ordering is
+satisfied. On the client, two checks enforce ordering. `stationsToDo`
+(in `StationReach.ts`, used by the scene's `_allowedStations()`) opens
+only the next station of each task, with the any-order tail described
+in Step 3. The `_isReady` check also gates paired interactions that
+require an earlier step.
 
 **Team Task Bar**
 
@@ -289,12 +313,15 @@ When extending the task system, maintain the following rules:
 -   Keep mini-game presentation separate from task logic.
 -   Use consistent station identifiers between the ship map and task
     assignments.
+-   Register any-order final stages in `anyOrderTail` so all of their
+    stations open.
 -   Let the backend validate station completion.
 -   Never increment public task progress directly from the frontend.
 -   Keep personal assignments in private game state.
 -   Ensure impostor fake tasks never contribute to task victory.
 -   Reset task state between matches.
--   Do not report sabotage fixes as normal task completions.
+-   Do not report sabotage fixes as normal task completions. (The
+    Sabotage move is still a stub until task 5.D1.)
 
 These rules allow new mini-games and task types to be added without
 rewriting the task assignment, session, or HUD systems.
