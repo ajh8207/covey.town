@@ -122,10 +122,13 @@ representation. It includes the following properties:
 - `completed`: Whether the logical task has been completed.
 - `stationIds`: The stations associated with the task.
 - `completedStations`: The stations already completed.
+- `requiredCount`: The total number of stations the player must finish for
+  this task (the sum of each server `TaskStage.requiredCount`, set in
+  `getPlayerTasks`).
 
-`requiredCount` is not part of `ImpostorTask`. It belongs to `TaskStage`
-on the server (`townService/src/town/impostor/TaskManager.ts`), which
-uses it to decide when a stage is finished.
+Each server `TaskStage` also has its own `requiredCount`
+(`townService/src/town/impostor/TaskManager.ts`), used to decide when that
+stage is finished.
 
 A player's assigned tasks and completion information are included in
 their private game state. This prevents other players from accessing
