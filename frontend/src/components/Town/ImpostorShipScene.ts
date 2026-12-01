@@ -82,6 +82,12 @@ import { crewProfiles } from '../../classes/impostor/crew/CrewProfile';
 import { nameTagColour } from '../../classes/impostor/crew/NameTag';
 import RemoteCrew, { addNameTag } from '../../classes/impostor/crew/RemoteCrew';
 import {
+  SKELD_VENTS,
+  findNearestVent,
+  getConnectedVents,
+  getVentNode,
+} from '../../classes/impostor/VentNetwork';
+import {
   SHIELD_DURATION_MS,
   showShieldBreak,
   showShieldBubble,
@@ -357,6 +363,21 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   /** The admin table's light yellow glow, shown while this player can use it. */
   private _adminGlow?: Phaser.GameObjects.Image;
+
+  /** Highlight rings drawn around vent grates when an Impostor is in range. */
+  private _ventRings = new Map<string, Phaser.GameObjects.Arc>();
+
+  /** Movable vent grate lids animated on enter/exit (DS-5). */
+  private _ventLids = new Map<string, Phaser.GameObjects.Graphics>();
+
+  /** World-space container holding clickable directional arrows around the current vent. */
+  private _ventArrows?: Phaser.GameObjects.Container;
+
+  /** Cache key so `_ventArrows` is rebuilt only when `currentVentID` changes. */
+  private _lastVentArrowKey = '';
+
+  /** Tracks the previous frame's `currentVentID` to trigger enter/exit vent animations. */
+  private _lastVentID?: string;
 
   /** Other crewmates' scans playing now: the light around each, and when it stops on its own. */
   private readonly _othersScans = new Map<
@@ -661,6 +682,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       };
     }
     this._createEmergencyButton();
+    this._createVents();
     this._createActionHud();
     smoothKitFrames(this, Phaser.Textures.FilterMode.LINEAR);
     this._createHullCannon();
@@ -1112,6 +1134,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this.input.keyboard?.off('keydown-M', onMapKey);
       this._taskHud?.destroy();
       this._taskHud = undefined;
+      this._ventArrows?.destroy();
+      this._ventArrows = undefined;
+      this._ventRings.clear();
+      this._ventLids.clear();
+      this._lastVentArrowKey = '';
+      this._lastVentID = undefined;
       this._shipMap?.destroy();
       this._shipMap = undefined;
       this._taskHudView = undefined;
@@ -1407,6 +1435,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._reportFinishedTasks();
     this._syncBodies();
     this._updateGhost();
+    this._updateVenting();
     this._updateActionHud();
     this._placeLobbyHUD();
     const atClock = this._atPunchClock();
@@ -1433,7 +1462,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
 
     // While the victim's pop-up plays, and once they are down, the player stays put.
-    if (this._killPopup || this._selfDead) {
+    if (this._killPopup || this._selfDead || this._sessionController?.currentVentID) {
       const body = this._player.body as MatterJS.BodyType;
       this.matter.body.setVelocity(body, { x: 0, y: 0 });
       this._showWalk(0, 0);
@@ -1991,6 +2020,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
         onKill: () => this._killNearest(),
         onReport: () => this._reportNearest(),
         onProtect: () => this._protectNearest(),
+        onVent: () => this._toggleVent(),
       },
       this._renderScale,
     );
@@ -2000,11 +2030,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._actionHud.pressProtect();
     };
     const pressReport = () => this._actionHud.pressReport();
+    const pressVent = () => this._actionHud.pressVent();
     this.input.keyboard?.on('keydown-Q', pressKill);
     this.input.keyboard?.on('keydown-R', pressReport);
+    if (process.env.NEXT_PUBLIC_DEV_SHIP_CREW !== 'true') {
+      this.input.keyboard?.on('keydown-V', pressVent);
+    }
     this.events.once('shutdown', () => {
       this.input.keyboard?.off('keydown-Q', pressKill);
       this.input.keyboard?.off('keydown-R', pressReport);
+      this.input.keyboard?.off('keydown-V', pressVent);
       this._actionHud.destroy();
     });
   }
@@ -2107,6 +2142,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
         session?.myRole === 'Crewmate' &&
         session.isGhost &&
         this._protectTarget !== undefined,
+      ventInRange:
+        shipInView &&
+        session?.myRole === 'Impostor' &&
+        !session.isGhost &&
+        !session.currentVentID &&
+        findNearestVent(this._player.x, this._player.y) !== undefined,
+      inVent: shipInView && session?.currentVentID !== undefined,
     });
     this._showShieldBreaks();
     // The buttons slide aside, on the same spring, when the emergency button pops into the corner.
@@ -2145,7 +2187,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this._nameTag.setColor(colour);
     }
     this._nameTag
-      .setVisible(!this._killPopup && !this._selfDead)
+      .setVisible(!this._killPopup && !this._selfDead && !this._sessionController?.currentVentID)
       .setAlpha(this._isGhost ? 0.6 : 1)
       .setPosition(
         this._player.x,
@@ -2240,6 +2282,242 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const target = this._killTarget;
     if (session && target) {
       this._sendAction(() => session.killPlayer(target.id), 'Cannot kill');
+    }
+  }
+
+  /** Draws the 14 Skeld floor vents (dark shaft + movable grate lid + highlight ring). */
+  private _createVents(): void {
+    this._ventRings.clear();
+    this._ventLids.clear();
+    for (const vent of SKELD_VENTS) {
+      const hole = this.add.graphics().setDepth(0.19);
+      hole.fillStyle(0x090d14, 0.98);
+      hole.fillRoundedRect(vent.x - 36, vent.y - 24, 72, 48, 8);
+
+      const lid = this.add.graphics({ x: vent.x, y: vent.y }).setDepth(0.2);
+      lid.fillStyle(0x374151, 0.98);
+      lid.fillRoundedRect(-36, -24, 72, 48, 8);
+      lid.lineStyle(3, 0x9ca3af, 0.95);
+      lid.strokeRoundedRect(-36, -24, 72, 48, 8);
+      for (let i = -20; i <= 20; i += 10) {
+        lid.lineBetween(i, -16, i, 16);
+      }
+      this._ventLids.set(vent.id, lid);
+
+      const ring = this.add
+        .circle(vent.x, vent.y, 54)
+        .setStrokeStyle(4, 0xef4444, 0.95)
+        .setFillStyle(0xef4444, 0.14)
+        .setDepth(0.21)
+        .setVisible(false);
+      this._ventRings.set(vent.id, ring);
+    }
+    this._ventArrows = this.add.container(0, 0).setDepth(30).setVisible(false);
+    const onVentEffect = (effect: {
+      playerID: string;
+      ventID: string;
+      action: 'enter' | 'exit';
+    }) => {
+      if (this._sessionController?.status === 'IN_PROGRESS') {
+        this._playVentAnim(effect.ventID, effect.action, effect.playerID);
+      }
+    };
+    this._townController.addListener('impostorVentEffect', onVentEffect);
+    this.events.once('shutdown', () => {
+      this._townController.removeListener('impostorVentEffect', onVentEffect);
+    });
+  }
+
+  /** Enters the nearest vent or exits the current vent (called by the VENT HUD button / V key). */
+  private _toggleVent(): void {
+    const session = this._sessionController;
+    if (
+      !session ||
+      session.status !== 'IN_PROGRESS' ||
+      session.myRole !== 'Impostor' ||
+      session.isGhost ||
+      session.isMeetingActive
+    ) {
+      return;
+    }
+    if (session.currentVentID) {
+      this._sendAction(() => session.exitVent(), 'Cannot exit vent');
+      return;
+    }
+    const nearest = findNearestVent(this._player.x, this._player.y);
+    if (nearest) {
+      this._sendAction(() => session.enterVent(nearest.id), 'Cannot enter vent');
+    }
+  }
+
+  /** Updates vent visibility, enter/exit animations, highlight rings, and travel arrows. */
+  private _updateVenting(): void {
+    const session = this._sessionController;
+    const canVent =
+      !!session &&
+      session.status === 'IN_PROGRESS' &&
+      session.myRole === 'Impostor' &&
+      !session.isGhost &&
+      !session.isMeetingActive;
+    const currentVentID = canVent ? session?.currentVentID : undefined;
+    const inVent = currentVentID !== undefined;
+
+    if (currentVentID !== this._lastVentID) {
+      const prevVentID = this._lastVentID;
+      this._lastVentID = currentVentID;
+      if (currentVentID && !prevVentID) {
+        this._crew?.setVisible(false);
+        this._playVentAnim(currentVentID, 'enter');
+      } else if (!currentVentID && prevVentID) {
+        this._playVentAnim(prevVentID, 'exit');
+        if (!this._isGhost) {
+          this._crew?.setVisible(true);
+        }
+      }
+    }
+
+    if (inVent) {
+      this._crew?.setVisible(false);
+    }
+
+    const nearestVent =
+      canVent && !inVent ? findNearestVent(this._player.x, this._player.y) : undefined;
+
+    for (const [id, ring] of this._ventRings) {
+      ring.setVisible(canVent && !inVent && id === nearestVent?.id);
+    }
+
+    const arrowKey = canVent && currentVentID ? currentVentID : '';
+    if (arrowKey !== this._lastVentArrowKey) {
+      this._lastVentArrowKey = arrowKey;
+      this._rebuildVentArrows(canVent ? currentVentID : undefined);
+    }
+  }
+
+  /** Plays a vent open -> jump-in/pop-out -> close animation on `ventID`. */
+  private _playVentAnim(
+    ventID: string,
+    mode: 'enter' | 'exit',
+    playerID: string = this._townController.ourPlayer.id,
+  ): void {
+    const vent = getVentNode(ventID);
+    const lid = this._ventLids.get(ventID);
+    if (!vent || !lid) {
+      return;
+    }
+    this.tweens.killTweensOf(lid);
+    lid.setPosition(vent.x, vent.y);
+
+    this.tweens.add({
+      targets: lid,
+      x: vent.x + 38,
+      y: vent.y - 10,
+      duration: 130,
+      ease: 'Cubic.easeOut',
+      onComplete: () => {
+        this.tweens.add({
+          targets: lid,
+          x: vent.x,
+          y: vent.y,
+          delay: 190,
+          duration: 140,
+          ease: 'Cubic.easeIn',
+        });
+      },
+    });
+
+    const colour = crewColour(playerID);
+    const jumper = this.add.graphics({ x: vent.x, y: vent.y }).setDepth(0.25);
+    jumper.fillStyle(colour, 1);
+    jumper.fillRoundedRect(-18, -38, 36, 44, 14);
+    jumper.fillStyle(0x93c5fd, 1);
+    jumper.fillRoundedRect(-6, -30, 22, 13, 6);
+
+    if (mode === 'enter') {
+      jumper
+        .setPosition(vent.x, vent.y - 28)
+        .setScale(1)
+        .setAlpha(1);
+      this.tweens.add({
+        targets: jumper,
+        y: vent.y,
+        scaleX: 0.2,
+        scaleY: 0.2,
+        alpha: 0,
+        duration: 210,
+        ease: 'Quad.easeIn',
+        onComplete: () => jumper.destroy(),
+      });
+    } else {
+      jumper.setPosition(vent.x, vent.y).setScale(0.25).setAlpha(0.8);
+      this.tweens.add({
+        targets: jumper,
+        y: vent.y - 24,
+        scaleX: 1,
+        scaleY: 1,
+        alpha: 0,
+        duration: 200,
+        ease: 'Quad.easeOut',
+        onComplete: () => jumper.destroy(),
+      });
+    }
+  }
+
+  /** Rebuilds clickable directional arrows around the current vent in world space. */
+  private _rebuildVentArrows(currentVentID: string | undefined): void {
+    const arrows = this._ventArrows;
+    const session = this._sessionController;
+    if (!arrows) {
+      return;
+    }
+    arrows.removeAll(true);
+    if (!currentVentID || !session) {
+      arrows.setVisible(false);
+      return;
+    }
+    const current = getVentNode(currentVentID);
+    if (!current) {
+      arrows.setVisible(false);
+      return;
+    }
+    arrows.setPosition(current.x, current.y).setVisible(true);
+
+    const targets = getConnectedVents(currentVentID);
+    const orbitRadius = 145;
+    for (const target of targets) {
+      const angle = Math.atan2(target.y - current.y, target.x - current.x);
+      const ax = Math.cos(angle) * orbitRadius;
+      const ay = Math.sin(angle) * orbitRadius;
+
+      const btn = this.add.container(ax, ay);
+      const hitBg = this.add
+        .circle(0, 0, 48, 0x111827, 0.88)
+        .setStrokeStyle(4, 0xef4444, 0.95)
+        .setInteractive({ useHandCursor: true });
+
+      const chevron = this.add.graphics().setRotation(angle);
+      chevron.fillStyle(0xfef08a, 1);
+      chevron.fillTriangle(-14, -18, 22, 0, -14, 18);
+
+      const labelOffset = 68;
+      const label = this.add
+        .text(Math.cos(angle) * labelOffset, Math.sin(angle) * labelOffset, target.label, {
+          fontSize: '24px',
+          color: '#fef08a',
+          fontStyle: 'bold',
+          backgroundColor: 'rgba(17,24,39,0.85)',
+          padding: { x: 8, y: 4 },
+        })
+        .setOrigin(0.5);
+
+      hitBg.on('pointerover', () => btn.setScale(1.14));
+      hitBg.on('pointerout', () => btn.setScale(1));
+      hitBg.on('pointerdown', () =>
+        this._sendAction(() => session.travelVent(target.id), 'Cannot travel vent'),
+      );
+
+      btn.add([hitBg, chevron, label]);
+      arrows.add(btn);
     }
   }
 

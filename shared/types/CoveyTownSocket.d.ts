@@ -223,7 +223,7 @@ export interface ImpostorTask {
 /**
  * Reason for a server-forced player repositioning.
  */
-export type ForceMoveReason = 'MEETING' | 'KILL' | 'SPAWN';
+export type ForceMoveReason = 'MEETING' | 'KILL' | 'SPAWN' | 'VENT';
 
 /**
  * Payload sent by the server to force-move a player.
@@ -330,6 +330,8 @@ export interface ImpostorPrivateState {
   shieldBlockedVictim?: PlayerID;
   /** Epoch timestamp in milliseconds when the sabotage cooldown expires (impostor only) */
   sabotageCooldownEndsAt?: number;
+  /** ID of the vent this impostor is currently inside, if any (impostor only) */
+  currentVentID?: string;
 }
 
 /**
@@ -397,6 +399,31 @@ export interface ImpostorProtectMove {
   targetID: PlayerID;
 }
 
+/**
+ * Move for an impostor to enter a nearby vent.
+ */
+export interface ImpostorEnterVentMove {
+  moveType: 'EnterVent';
+  /** ID of the vent to enter */
+  ventID: string;
+}
+
+/**
+ * Move for an impostor inside a vent to travel to a connected vent.
+ */
+export interface ImpostorTravelVentMove {
+  moveType: 'TravelVent';
+  /** ID of the connected destination vent */
+  targetVentID: string;
+}
+
+/**
+ * Move for an impostor to exit their current vent.
+ */
+export interface ImpostorExitVentMove {
+  moveType: 'ExitVent';
+}
+
 export type ImpostorMove =
   | ImpostorCallMeetingMove
   | ImpostorReportBodyMove
@@ -404,7 +431,10 @@ export type ImpostorMove =
   | ImpostorCompleteTaskMove
   | ImpostorKillPlayerMove
   | ImpostorSabotageMove
-  | ImpostorProtectMove;
+  | ImpostorProtectMove
+  | ImpostorEnterVentMove
+  | ImpostorTravelVentMove
+  | ImpostorExitVentMove;
 
 export type InteractableID = string;
 export type GameInstanceID = string;
@@ -580,6 +610,18 @@ export type InteractableCommandResponse<MessageType> = {
   payload?: InteractableCommandResponseMap[MessageType];
 }
 
+/**
+ * Broadcast when an Impostor enters or exits a vent so nearby players see the vent animation.
+ */
+export interface ImpostorVentEffect {
+  /** PlayerID of the Impostor entering or exiting the vent */
+  playerID: PlayerID;
+  /** ID of the vent being entered or exited */
+  ventID: string;
+  /** Whether the Impostor is entering or exiting */
+  action: 'enter' | 'exit';
+}
+
 export interface ServerToClientEvents {
   playerMoved: (movedPlayer: Player) => void;
   playerDisconnect: (disconnectedPlayer: Player) => void;
@@ -608,6 +650,11 @@ export interface ServerToClientEvents {
    * @param effect the effect to show
    */
   impostorTaskEffect: (effect: ImpostorTaskEffect) => void;
+  /**
+   * Broadcast when an Impostor enters or exits a vent so other match players see the animation.
+   * @param effect the vent animation payload
+   */
+  impostorVentEffect: (effect: ImpostorVentEffect) => void;
 }
 
 export interface ClientToServerEvents {

@@ -71,6 +71,8 @@ export interface KillContext {
   livingPlayerIDs: ReadonlySet<PlayerID>;
   /** Everyone in the match who has the Impostor role, dead or alive */
   impostorIDs: ReadonlySet<PlayerID>;
+  /** Players currently hidden inside a vent, if any (DS-5) */
+  ventingPlayerIDs?: ReadonlySet<PlayerID>;
 }
 
 /**
@@ -102,12 +104,20 @@ function killerNotImpostorRejection(context: KillContext): string | undefined {
   return context.impostorIDs.has(context.killerID) ? undefined : KILL_NOT_ALLOWED;
 }
 
+function killerVentingRejection(context: KillContext): string | undefined {
+  return context.ventingPlayerIDs?.has(context.killerID) ? KILL_NOT_ALLOWED : undefined;
+}
+
 function selfKillRejection(context: KillContext): string | undefined {
   return context.killerID === context.victimID ? KILL_INVALID_TARGET : undefined;
 }
 
 function victimAliveRejection(context: KillContext): string | undefined {
   return context.livingPlayerIDs.has(context.victimID) ? undefined : KILL_INVALID_TARGET;
+}
+
+function victimVentingRejection(context: KillContext): string | undefined {
+  return context.ventingPlayerIDs?.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
 }
 
 function unknownPositionRejection(context: KillContext): string | undefined {
@@ -143,8 +153,10 @@ const BUILT_IN_CHECKS: ReadonlyArray<KillCheck> = [
   wrongPhaseRejection,
   killerAliveRejection,
   killerNotImpostorRejection,
+  killerVentingRejection,
   selfKillRejection,
   victimAliveRejection,
+  victimVentingRejection,
   unknownPositionRejection,
   cooldownRejection,
   rangeRejection,
