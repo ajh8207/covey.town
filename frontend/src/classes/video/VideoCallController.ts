@@ -427,28 +427,28 @@ export default class VideoCallController extends callEventEmitter {
     const user = client.remoteUsers.find(remote => String(remote.uid) === playerID);
     const received = this._received.get(playerID) ?? new Set<MediaKind>();
     this._received.set(playerID, received);
-    for (const kind of MEDIA_KINDS) {
-      const listed = kind === 'audio' ? this._audibleIDs : this._videoIDs;
-      const wanted = user !== undefined && listed.has(playerID);
-      const published = user !== undefined && (kind === 'audio' ? user.hasAudio : user.hasVideo);
-      if (wanted && published && !received.has(kind) && user) {
-        // eslint-disable-next-line no-await-in-loop
-        await client.subscribe(user, kind);
-        received.add(kind);
-        if (kind === 'audio') {
-          this._startVoice(playerID, user.audioTrack);
+    await Promise.all(
+      MEDIA_KINDS.map(async kind => {
+        const listed = kind === 'audio' ? this._audibleIDs : this._videoIDs;
+        const wanted = user !== undefined && listed.has(playerID);
+        const published = user !== undefined && (kind === 'audio' ? user.hasAudio : user.hasVideo);
+        if (wanted && published && !received.has(kind) && user) {
+          await client.subscribe(user, kind);
+          received.add(kind);
+          if (kind === 'audio') {
+            this._startVoice(playerID, user.audioTrack);
+          }
+        } else if (!(wanted && published) && received.has(kind)) {
+          received.delete(kind);
+          if (kind === 'audio') {
+            this._mixer?.detach(playerID);
+          }
+          if (user && published) {
+            await client.unsubscribe(user, kind);
+          }
         }
-      } else if (!(wanted && published) && received.has(kind)) {
-        received.delete(kind);
-        if (kind === 'audio') {
-          this._mixer?.detach(playerID);
-        }
-        if (user && published) {
-          // eslint-disable-next-line no-await-in-loop
-          await client.unsubscribe(user, kind);
-        }
-      }
-    }
+      }),
+    );
     if (received.size === 0) {
       this._received.delete(playerID);
     }

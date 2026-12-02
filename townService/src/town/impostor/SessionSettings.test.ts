@@ -69,9 +69,7 @@ describe('SessionSettings', () => {
         'must be a valid number',
       );
       expect(() =>
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        createSessionSettings({ killCooldownSec: 'abc' }),
+        createSessionSettings({ killCooldownSec: 'abc' } as unknown as Record<string, unknown>),
       ).toThrow('must be a valid number');
       expect(() => createSessionSettings({ tasksPerCrewmate: 0.5 })).toThrow('must be an integer');
       expect(() => createSessionSettings({ killCooldownSec: 15.5 })).toThrow('must be an integer');

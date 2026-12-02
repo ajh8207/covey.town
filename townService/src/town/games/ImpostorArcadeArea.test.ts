@@ -132,13 +132,16 @@ describe('ImpostorArcadeArea', () => {
   let interactableUpdateSpy: jest.SpyInstance;
   const gameConstructorSpy = jest.spyOn(ImpostorGameModule, 'default');
   let game: TestingImpostorGame;
+  const mockNextGame = (nextGame: TestingImpostorGame): void => {
+    gameConstructorSpy.mockReturnValue(
+      nextGame as unknown as InstanceType<typeof ImpostorGameModule.default>,
+    );
+  };
 
   beforeEach(() => {
     gameConstructorSpy.mockClear();
     game = new TestingImpostorGame();
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore (Mocking game for isolated area testing)
-    gameConstructorSpy.mockReturnValue(game);
+    mockNextGame(game);
 
     player1 = createPlayerForTesting();
     player2 = createPlayerForTesting();
@@ -150,9 +153,10 @@ describe('ImpostorArcadeArea', () => {
     gameArea.add(player1);
     gameArea.add(player2);
 
-    // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-    // @ts-ignore (Accessing protected method for spying)
-    interactableUpdateSpy = jest.spyOn(gameArea, '_emitAreaChanged');
+    interactableUpdateSpy = jest.spyOn(
+      gameArea as unknown as { _emitAreaChanged: () => void },
+      '_emitAreaChanged',
+    );
   });
 
   describe('Area Type', () => {
@@ -184,9 +188,7 @@ describe('ImpostorArcadeArea', () => {
 
       gameConstructorSpy.mockClear();
       const newMockGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(newMockGame);
+      mockNextGame(newMockGame);
 
       const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, player2);
       expect(gameConstructorSpy).toHaveBeenCalledTimes(1);
@@ -200,9 +202,7 @@ describe('ImpostorArcadeArea', () => {
       game.endGame('Crewmates');
 
       const nextGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(nextGame);
+      mockNextGame(nextGame);
 
       // Player 2 returns to lobby first
       gameArea.handleCommand({ type: 'JoinGame' }, player2);
@@ -223,9 +223,7 @@ describe('ImpostorArcadeArea', () => {
 
       game.endGame('Crewmates');
       const nextGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(nextGame);
+      mockNextGame(nextGame);
 
       // Now player 2 should be the designated host
       gameArea.handleCommand({ type: 'JoinGame' }, player2);
@@ -239,9 +237,7 @@ describe('ImpostorArcadeArea', () => {
       game.endGame('Crewmates');
 
       const nextGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(nextGame);
+      mockNextGame(nextGame);
 
       // Player 1 (participant) returns to lobby
       gameArea.handleCommand({ type: 'JoinGame' }, player1);
@@ -260,9 +256,7 @@ describe('ImpostorArcadeArea', () => {
       game.endGame('Crewmates');
 
       const nextGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(nextGame);
+      mockNextGame(nextGame);
 
       // Player 1 returns to lobby
       gameArea.handleCommand({ type: 'JoinGame' }, player1);
@@ -461,9 +455,10 @@ describe('ImpostorArcadeArea', () => {
 
   describe('Unsupported Commands', () => {
     it('Throws INVALID_COMMAND_MESSAGE for unknown command types', () => {
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore (Intentionally sending invalid command)
-      expect(() => gameArea.handleCommand({ type: 'InvalidCommand' }, player1)).toThrowError(
+      const invalidCommand = {
+        type: 'InvalidCommand',
+      } as unknown as Parameters<ImpostorArcadeArea['handleCommand']>[0];
+      expect(() => gameArea.handleCommand(invalidCommand, player1)).toThrowError(
         INVALID_COMMAND_MESSAGE,
       );
     });
@@ -583,9 +578,7 @@ describe('ImpostorArcadeArea', () => {
 
       const newPlayer = createPlayerForTesting();
       const freshGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(freshGame);
+      mockNextGame(freshGame);
 
       const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, newPlayer);
       expect(gameID).toBe(freshGame.id);
@@ -599,9 +592,7 @@ describe('ImpostorArcadeArea', () => {
 
       // player1 returns to lobby
       const lobbyGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(lobbyGame);
+      mockNextGame(lobbyGame);
       gameArea.handleCommand({ type: 'JoinGame' }, player1);
 
       // Other 3 disconnect
@@ -613,9 +604,7 @@ describe('ImpostorArcadeArea', () => {
 
       const newPlayer = createPlayerForTesting();
       const freshGame = new TestingImpostorGame();
-      // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-      // @ts-ignore
-      gameConstructorSpy.mockReturnValue(freshGame);
+      mockNextGame(freshGame);
 
       const { gameID } = gameArea.handleCommand({ type: 'JoinGame' }, newPlayer);
       expect(gameID).toBe(freshGame.id);
