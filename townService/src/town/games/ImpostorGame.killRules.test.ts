@@ -1,6 +1,7 @@
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 import assert from 'assert';
 import { mock } from 'jest-mock-extended';
+import { emergencyButtonSpot } from '../impostor/InteractionReach';
 import { createPlayerForTesting } from '../../TestUtils';
 import Player from '../../lib/Player';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
@@ -101,6 +102,14 @@ describe('ImpostorGame kill rules (DS-16)', () => {
 
   describe('Nobody can be eliminated during a meeting', () => {
     beforeEach(() => {
+      // The caller stands at the emergency button: the server refuses a meeting called from
+      // anywhere else (G19 range check).
+      locations.set(crewmates[1].id, {
+        x: emergencyButtonSpot.x,
+        y: emergencyButtonSpot.y,
+        moving: false,
+        rotation: 'front',
+      });
       game.applyMove({
         gameID: game.id,
         playerID: crewmates[1].id,
