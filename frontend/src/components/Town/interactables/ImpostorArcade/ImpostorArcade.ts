@@ -6,6 +6,16 @@ import { ImpostorGameState } from '../../../../types/CoveyTownSocket';
 import { isImpostorArea } from '../../../../types/TypeUtils';
 import Interactable, { KnownInteractableTypes } from '../../Interactable';
 import GameArea from '../GameArea';
+import {
+  ARCADE_CABINET_ANIMATION,
+  ARCADE_CABINET_TEXTURE,
+  ARCADE_FRAME_COUNT,
+  ARCADE_FRAME_RATE,
+  arcadeOrigin,
+  cabinetDepth,
+  cabinetFootprint,
+  startFrame,
+} from './ArcadeCabinetLook';
 
 export default class ImpostorArcade extends Interactable {
   private _labelText?: Phaser.GameObjects.Text;
@@ -22,7 +32,8 @@ export default class ImpostorArcade extends Interactable {
 
   /**
    * Adds the arcade object to the scene, hides its original sprite,
-   * and draws a visible placeholder arcade cabinet.
+   * shows the animated arcade cabinet (or a drawn placeholder if the art did not load), and
+   * makes its base solid so the player cannot walk into it.
    */
   addedToScene(): void {
     super.addedToScene();
@@ -30,7 +41,106 @@ export default class ImpostorArcade extends Interactable {
     /** Keep the interaction object's physics body, but hide its sprite. */
     this.setVisible(false);
 
-    /** Draw a visible placeholder arcade cabinet. */
+    if (this.scene.textures.exists(ARCADE_CABINET_TEXTURE)) {
+      this._addCabinetSprite();
+    } else {
+      this._drawPlaceholderCabinet();
+    }
+    this._addSolidFootprint();
+
+    const title = this.name || 'Graveyard Shift';
+    this._labelText = this.scene.add.text(this.x, this.y - 45, `Press space to enter ${title}`, {
+      fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+      fontSize: '15px',
+      fontStyle: 'bold',
+      color: '#FFFFFF',
+      backgroundColor: '#0f172a',
+      padding: { x: 10, y: 6 },
+      resolution: 2,
+    });
+
+    this._labelText.setOrigin(0.5);
+    this._labelText.setVisible(false);
+    /** Above the cabinet sprite (at most 6.5) so the prompt is never hidden by it. */
+    this._labelText.setDepth(7);
+
+    this.townController.addListener('interactableAreasChanged', this._updatePromptListener);
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Shows the animated cabinet with its anchor pixel on the arcade object's centre. Its depth
+   * is re-chosen every frame so a player walking past is drawn in front of or behind it.
+   */
+  private _addCabinetSprite(): void {
+    const anims = this.scene.anims;
+    if (!anims.exists(ARCADE_CABINET_ANIMATION)) {
+      anims.create({
+        key: ARCADE_CABINET_ANIMATION,
+        frames: anims.generateFrameNumbers(ARCADE_CABINET_TEXTURE, {
+          start: 0,
+          end: ARCADE_FRAME_COUNT - 1,
+        }),
+        frameRate: ARCADE_FRAME_RATE,
+        repeat: -1,
+      });
+    }
+
+    const cabinet = this.scene.add.sprite(this.x, this.y, ARCADE_CABINET_TEXTURE);
+    cabinet.setOrigin(arcadeOrigin.x, arcadeOrigin.y);
+    cabinet.play({ key: ARCADE_CABINET_ANIMATION, startFrame: startFrame(this.name) });
+
+    const updateDepth = (): void => {
+      const playerSprite = this.townController.ourPlayer.gameObjects?.sprite;
+      cabinet.setDepth(cabinetDepth(playerSprite?.y ?? this.y + 1000, this.y));
+    };
+    updateDepth();
+    this.scene.events.on(Phaser.Scenes.Events.UPDATE, updateDepth);
+    this.once(Phaser.GameObjects.Events.DESTROY, () => {
+      this.scene.events.off(Phaser.Scenes.Events.UPDATE, updateDepth);
+      cabinet.destroy();
+    });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Makes the whole cabinet a static Arcade body and stops our player at it. The
+   * box covers the whole drawn cabinet but ends 8 px inside the 64 x 64 interaction zone at the
+   * front and sides, so a player standing against it there still overlaps the zone and Space
+   * keeps working. Used for both the art and the placeholder.
+   */
+  private _addSolidFootprint(): void {
+    const footprint = cabinetFootprint(this.x, this.y);
+    const solid = this.scene.add.zone(
+      footprint.x + footprint.width / 2,
+      footprint.y + footprint.height / 2,
+      footprint.width,
+      footprint.height,
+    );
+    this.scene.physics.add.existing(solid, true);
+    // The scene creates map objects before our player's sprite, so the collider is added on the
+    // first frame that sprite exists rather than here.
+    let collider: Phaser.Physics.Arcade.Collider | undefined;
+    const attachCollider = (): void => {
+      const playerSprite = this.townController.ourPlayer.gameObjects?.sprite;
+      if (!collider && playerSprite) {
+        collider = this.scene.physics.add.collider(playerSprite, solid);
+        this.scene.events.off(Phaser.Scenes.Events.UPDATE, attachCollider);
+      }
+    };
+    attachCollider();
+    if (!collider) {
+      this.scene.events.on(Phaser.Scenes.Events.UPDATE, attachCollider);
+    }
+    this.once(Phaser.GameObjects.Events.DESTROY, () => {
+      this.scene.events.off(Phaser.Scenes.Events.UPDATE, attachCollider);
+      collider?.destroy();
+      solid.destroy();
+    });
+  }
+
+  /** Draws the old grey cabinet, used only if the cabinet art failed to load. */
+  private _drawPlaceholderCabinet(): void {
     const cabinet = this.scene.add.graphics();
 
     cabinet.fillStyle(0x555b66, 1);
@@ -46,23 +156,6 @@ export default class ImpostorArcade extends Interactable {
     cabinet.fillCircle(this.x, this.y + 1, 3);
 
     cabinet.setDepth(4);
-
-    const title = this.name || 'Graveyard Shift';
-    this._labelText = this.scene.add.text(this.x, this.y - 45, `Press space to enter ${title}`, {
-      fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
-      fontSize: '15px',
-      fontStyle: 'bold',
-      color: '#FFFFFF',
-      backgroundColor: '#0f172a',
-      padding: { x: 10, y: 6 },
-      resolution: 2,
-    });
-
-    this._labelText.setOrigin(0.5);
-    this._labelText.setVisible(false);
-    this._labelText.setDepth(5);
-
-    this.townController.addListener('interactableAreasChanged', this._updatePromptListener);
   }
 
   private _getSessionController(): ImpostorSessionController | undefined {

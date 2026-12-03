@@ -1,5 +1,11 @@
 import assert from 'assert';
 import Phaser from 'phaser';
+import {
+  ARCADE_CABINET_PATH,
+  ARCADE_CABINET_TEXTURE,
+  ARCADE_FRAME_HEIGHT,
+  ARCADE_FRAME_WIDTH,
+} from './interactables/ImpostorArcade/ArcadeCabinetLook';
 import ImpostorArcade from './interactables/ImpostorArcade/ImpostorArcade';
 import ImpostorSessionController from '../../classes/interactable/ImpostorSessionController';
 import PlayerController, { MOVEMENT_SPEED } from '../../classes/PlayerController';
@@ -133,6 +139,11 @@ export default class TownGameScene extends Phaser.Scene {
       '16_Grocery_store_32x32',
       this._resourcePathPrefix + '/assets/tilesets/16_Grocery_store_32x32.png',
     );
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    this.load.spritesheet(ARCADE_CABINET_TEXTURE, this._resourcePathPrefix + ARCADE_CABINET_PATH, {
+      frameWidth: ARCADE_FRAME_WIDTH,
+      frameHeight: ARCADE_FRAME_HEIGHT,
+    });
     this.load.tilemapTiledJSON('map', this._resourcePathPrefix + '/assets/tilemaps/indoors.json');
     this.load.atlas(
       'atlas',
