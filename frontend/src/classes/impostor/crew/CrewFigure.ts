@@ -4,6 +4,7 @@
 // multiplied in, so the visor, glass, badge and ink lines never take the colour. A third sprite
 // shows the visor shut over the same frame when the figure blinks.
 import Phaser from 'phaser';
+import { applySightMask } from '../vision/SightMask';
 import { CrewBlink, blinkFrameName } from './CrewBlink';
 import {
   CrewClock,
@@ -259,6 +260,16 @@ export default class CrewFigure {
    */
   public setVisible(visible: boolean): void {
     this._root.setVisible(visible);
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Draws the figure through the local player's sight mask (EX-13), or without one.
+   *
+   * @param mask the mask, or undefined for none
+   */
+  public setSightMask(mask: Phaser.Display.Masks.BitmapMask | undefined): void {
+    applySightMask(this._root, mask);
   }
 
   /**

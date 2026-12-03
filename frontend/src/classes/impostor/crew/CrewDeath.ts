@@ -3,6 +3,7 @@
 // away, a little blood splashes, the body falls back. It stays on its last frame as the body. It
 // is drawing only: the server decides every kill, and the killer is free to move at once.
 import Phaser from 'phaser';
+import { SightDraw, applySightMask } from '../vision/SightMask';
 import { deathFrameName } from './CrewLook';
 
 const DEATH_PATH = '/assets/ui/crew3d';
@@ -74,6 +75,18 @@ export default class CrewDeath {
     this._elapsedS += Math.min(Math.max(dtMs, 0), 100) / 1000;
     const name = deathFrameName(this._elapsedS);
     this._sprites.forEach(sprite => sprite.setFrame(name, false, false));
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Draws the body as the local player's sight allows (EX-13): hidden out of sight, through the
+   * sight mask, or faded as a whole where there is no mask.
+   *
+   * @param sight how to draw it this frame
+   */
+  public setSight(sight: SightDraw): void {
+    this._root.setVisible(sight.visible).setAlpha(sight.alpha);
+    applySightMask(this._root, sight.mask);
   }
 
   /** Removes the body from the scene. */

@@ -222,12 +222,15 @@ describe('KillFlow with the real Town as its host (3.B2)', () => {
       const aboutVictim = receivedBy(bystander).filter(eachEvent => eachEvent.endsWith(':victim'));
       expect(aboutVictim).toEqual(['playerDisconnect:victim']);
     });
-    it('Tells the killer about their own move, the forced move and the victim leaving', () => {
+    it('Tells the killer about their own move, the victim leaving and the forced move', () => {
       flow.kill(idOf(killer), idOf(victim));
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      // Since EX-13 a move brings the mover's own player list in line, so the killer learns the
+      // victim is gone during the forced move itself, before the forceMove event.
       expect(receivedBy(killer)).toEqual([
         'playerMoved:killer',
-        'forceMove',
         'playerDisconnect:victim',
+        'forceMove',
       ]);
     });
     it('Lets the victim, now a ghost, see everyone, including the ghost hidden while alive', () => {

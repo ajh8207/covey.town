@@ -1310,6 +1310,10 @@ describe('Town', () => {
             visibilityClassOf: classifiedID => classByPlayer.get(classifiedID) ?? 'spectator',
           }),
         );
+        // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+        // The session resyncs right after installing a policy (SessionHost call order); since
+        // EX-13 a move would otherwise do it for the mover's pairs, with a playerDisconnect
+        town.resyncPositions();
         for (const eachPlayer of [playerTestData, alice, bob, carol]) {
           eachPlayer.socket.emit.mockClear();
         }

@@ -408,9 +408,14 @@ export default class Town implements SessionHost {
     // them as a ghost or as an Impostor in a vent: leaving the game below forgets both, and may end
     // the match and clear its policy, which would announce them to everyone (G19 finding 2). With
     // no policy and nobody aboard nobody is hidden, so the starter's room broadcast is kept.
+    // Only a client that has the player in its list is told (EX-13): with limited vision the
+    // estimate may let someone see the leaver who was never sent them, and their disconnect
+    // would carry a position they were not allowed.
     if (this._hasActiveVisibilityPolicy() || this._playersAboard.size > 0) {
-      const audience = [...this._socketByPlayer.keys()].filter(viewerID =>
-        this._mayReceive(viewerID, player.id),
+      const audience = [...this._socketByPlayer.keys()].filter(
+        viewerID =>
+          this._mayReceive(viewerID, player.id) &&
+          (this._knownPlayersByViewer.get(viewerID)?.has(player.id) ?? true),
       );
       this._departingAudiences.set(player.id, new Set(audience));
     }
@@ -499,16 +504,18 @@ export default class Town implements SessionHost {
       location.interactableID = prevInteractable.id;
     }
 
+    const previousLocation = player.location;
     player.location = location;
     this._positions.record(player.id, location, this._clock.now());
 
-    this._emitPlayerMoved(player);
+    this._emitPlayerMoved(player, previousLocation);
   }
 
   /**
    * Installs (or, with undefined, removes) the policy that decides which players may receive
    * which other players' positions. With no policy, positions are broadcast to the whole town.
-   * Clients learn about the change only when resyncPositions is called.
+   * Clients learn about the change when resyncPositions is called, or, for the pairs that
+   * involve a player who moves, with that move (EX-13).
    *
    * @param policy the policy to consult for every position update, or undefined for none
    */
@@ -1116,6 +1123,7 @@ export default class Town implements SessionHost {
     return this._interactables.map(eachArea => this._areaModelFor(viewerID, eachArea.toModel()));
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
   /**
    * The single choke point for sending a player's position to other clients.
    *
@@ -1123,10 +1131,103 @@ export default class Town implements SessionHost {
    * update goes to each connected player's own socket that the policy allows; the subject always
    * receives its own update, because the client learns its interactableID from it.
    *
+   * With a policy installed, what a viewer may see can change because someone moved (limited
+   * vision, EX-13), so each move also brings the two player lists involving the mover in line,
+   * instead of a full resync: see `_sendMoveTo` and `_bringKnownInLine`.
+   *
    * @param subject the player whose position changed
+   * @param previousLocation where the subject was before this move, which every client that
+   * knows the subject was sent; carried by a `playerDisconnect` so it reveals nothing new
    */
-  private _emitPlayerMoved(subject: Player): void {
-    this._emitToViewersOf(subject, 'playerMoved', subject.toPlayerModel());
+  private _emitPlayerMoved(subject: Player, previousLocation?: PlayerLocation): void {
+    const model = subject.toPlayerModel();
+    if (!this._sendsPerViewer(subject.id)) {
+      this._emitToViewersOf(subject, 'playerMoved', model);
+      return;
+    }
+    const lastSeenModel = { ...model, location: previousLocation ?? model.location };
+    const subjectSocket = this._socketByPlayer.get(subject.id);
+    // The subject always receives its own move: the client learns its interactableID from it
+    subjectSocket?.emit('playerMoved', model);
+    for (const other of this._players) {
+      if (other.id !== subject.id) {
+        const otherSocket = this._socketByPlayer.get(other.id);
+        if (otherSocket) {
+          this._sendMoveTo(other.id, otherSocket, model, lastSeenModel);
+        }
+        if (subjectSocket) {
+          // The mover's own view changed too: players may have come into or gone out of sight
+          this._bringKnownInLine(subject.id, subjectSocket, other);
+        }
+      }
+    }
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Tells one viewer about a subject's move, as their player list needs it: a `playerJoined` if
+   * the subject just came into sight (it carries the new position, so no `playerMoved` follows),
+   * a `playerDisconnect` if the subject just went out of sight, a `playerMoved` if the viewer
+   * still sees them, and nothing otherwise.
+   *
+   * @param viewerID the player whose browser may be told
+   * @param socket the viewer's socket
+   * @param model the subject's model after the move
+   * @param lastSeenModel the subject's model at the position before the move
+   */
+  private _sendMoveTo(
+    viewerID: PlayerID,
+    socket: CoveyTownSocket,
+    model: PlayerModel,
+    lastSeenModel: PlayerModel,
+  ): void {
+    const mayReceive = this._mayReceive(viewerID, model.id);
+    const knownIDs = this._knownPlayersByViewer.get(viewerID);
+    const known = knownIDs ? knownIDs.has(model.id) : mayReceive;
+    if (mayReceive && known) {
+      socket.emit('playerMoved', model);
+    } else if (mayReceive) {
+      socket.emit('playerJoined', model);
+      this._recordSent(viewerID, 'playerJoined', model.id);
+    } else if (known) {
+      socket.emit('playerDisconnect', lastSeenModel);
+      this._recordSent(viewerID, 'playerDisconnect', model.id);
+    }
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Brings one viewer's knowledge of one other player in line with what they may see now, as
+   * `resyncPositions` does for every pair. The other player did not move, so a `playerDisconnect`
+   * carries the position the viewer was last sent, and a `playerJoined` one they may now see.
+   *
+   * @param viewerID the player whose browser may be told
+   * @param socket the viewer's socket
+   * @param other the player the viewer may have come to see or stopped seeing
+   */
+  private _bringKnownInLine(viewerID: PlayerID, socket: CoveyTownSocket, other: Player): void {
+    const knownIDs = this._knownPlayersByViewer.get(viewerID);
+    if (!knownIDs) {
+      return;
+    }
+    const mayReceive = this._mayReceive(viewerID, other.id);
+    if (mayReceive !== knownIDs.has(other.id)) {
+      const event = mayReceive ? 'playerJoined' : 'playerDisconnect';
+      socket.emit(event, other.toPlayerModel());
+      this._recordSent(viewerID, event, other.id);
+    }
+  }
+
+  /**
+   * @returns true if position events about the subject go to each socket separately (a policy is
+   * installed, someone is aboard, or the subject is leaving); false for the starter's broadcast
+   */
+  private _sendsPerViewer(subjectID: PlayerID): boolean {
+    return (
+      this._hasActiveVisibilityPolicy() ||
+      this._playersAboard.size > 0 ||
+      this._departingAudiences.has(subjectID)
+    );
   }
 
   /** @returns true if a legacy or area-scoped visibility policy is currently installed */
@@ -1147,11 +1248,7 @@ export default class Town implements SessionHost {
    * @param model the payload, always the subject's model
    */
   private _emitToViewersOf(subject: Player, event: PositionEvent, model: PlayerModel): void {
-    if (
-      !this._hasActiveVisibilityPolicy() &&
-      this._playersAboard.size === 0 &&
-      !this._departingAudiences.has(subject.id)
-    ) {
+    if (!this._sendsPerViewer(subject.id)) {
       this._broadcastEmitter.emit(event, model);
       this._knownPlayersByViewer.forEach((_knownIDs, viewerID) =>
         this._recordSent(viewerID, event, subject.id),

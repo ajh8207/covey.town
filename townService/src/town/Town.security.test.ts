@@ -547,9 +547,13 @@ describe('Town security (G19)', () => {
         expect(positionLeaks(viewer, players, idOf(venter), elec)).toEqual([]);
       }
     });
-    it('(c) A living player disconnecting: everyone still gets playerDisconnect', async () => {
+    it('(c) A living player leaving: everyone who sees them gets playerDisconnect', async () => {
       await startMatch(5, 1);
       const [leaver, ...stayers] = crewmates();
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      // Everyone within sight of each other (limited vision, EX-13): the seats are up to 600 px
+      // apart, wider than a Crewmate's vision
+      players.forEach((each, index) => placeAt(town, each, 5000 + 40 * index, 4000));
       clearAllEmits(players);
 
       disconnect(leaver);

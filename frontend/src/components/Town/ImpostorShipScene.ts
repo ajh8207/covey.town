@@ -24,6 +24,11 @@ import O2KeypadTask from '../../classes/impostor/tasks/O2KeypadTask';
 import { newO2Code } from '../../classes/impostor/tasks/O2KeypadEngine';
 import { ShipTask } from '../../classes/impostor/tasks/ShipTask';
 import { preloadTaskPanelFrame } from '../../classes/impostor/tasks/TaskPanelFrame';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+import SightMask, { applySightMask, fullSight } from '../../classes/impostor/vision/SightMask';
+import { sightRadiiFor } from '../../classes/impostor/vision/VisionFog';
+import VisionFogLayer from '../../classes/impostor/vision/VisionFogLayer';
+import WallMap from '../../classes/impostor/vision/WallMap';
 import {
   EDGE_RANGE,
   StationSpot,
@@ -463,6 +468,16 @@ export default class ImpostorShipScene extends Phaser.Scene {
   /** The other crewmates aboard, drawn where the server says they are. */
   private _remoteCrew?: RemoteCrew;
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** The tint outside this player's sight while they are alive in a match (EX-13). */
+  private _visionFog?: VisionFogLayer;
+
+  /** What this player can see of the others and the bodies, drawn through it (EX-13). */
+  private _sightMask?: SightMask;
+
+  /** The walls that block sight, from the map's Collision layer (EX-9). */
+  private _sightWalls?: WallMap;
+
   /** This player's ship position now, which the movement heartbeat resends while walking. */
   private _shipLocation?: PlayerLocation;
 
@@ -761,6 +776,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
     // AI assistance: written with Claude Code, prompted by Kush. The ship's outer line, from its
     // rooms, hallways and walls, so a ghost never floats out into space.
     const collisionShapes = map.getObjectLayer('Collision')?.objects ?? [];
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    this._sightWalls = WallMap.fromTiledObjects(collisionShapes);
     const hullShapes = [...collisionShapes, ...shapes.filter(o => o.type === 'ShipRoom')]
       .filter(o => (o.polygon?.length ?? 0) >= 3)
       .map(pointsOf);
@@ -1022,9 +1039,29 @@ export default class ImpostorShipScene extends Phaser.Scene {
   update(_time: number, delta: number): void {
     this._updateInput();
     this._stepPhysics(delta);
+    this._drawVisionFog();
     this._keepGhostInShip();
     this._updateTaskHudAndMap();
     this._placeLeaveButton();
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Keeps the fog and the sight (EX-13) around this player, only while they are alive in a running
+   * match and no meeting is on, the same times the server limits what they are sent; and draws the
+   * bodies through the sight, so one out of sight is not shown (the crew draw themselves).
+   */
+  private _drawVisionFog(): void {
+    const session = this._sessionController;
+    const radii = session ? sightRadiiFor(session) : undefined;
+    const viewer = { x: this._player.x, y: this._player.y };
+    this._visionFog?.update(viewer, radii);
+    this._sightMask?.update(viewer, radii);
+    session?.bodies.forEach(body =>
+      this._bodies
+        .get(body.playerID)
+        ?.setSight(this._sightMask?.drawFor(body.location) ?? fullSight),
+    );
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -1219,6 +1256,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
         return;
       }
       drawScanRings(scan.beam, player.location, this.time.now);
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      const sight = this._sightMask?.drawFor(player.location) ?? fullSight;
+      scan.beam.setVisible(sight.visible).setAlpha(sight.alpha);
+      applySightMask(scan.beam, sight.mask);
     });
   }
 
@@ -1608,6 +1649,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._player.setVisible(false);
     this._crew = new CrewFigure(this, crewColour(this._townController.ourPlayer.id));
     this._remoteCrew = new RemoteCrew(this, this._textResolution, FEET_BELOW_BODY);
+    this._sightMask = new SightMask(this, this._sightWalls);
+    this._visionFog = new VisionFogLayer(this, this._sightMask);
+    this._remoteCrew.useSight(this._sightMask);
     const draw = () => this._updateCrew();
     this.events.on('postupdate', draw);
     const devKeys = this._devCrewKeys();
@@ -2435,6 +2479,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
     const colour = crewColour(playerID);
     const jumper = this.add.graphics({ x: vent.x, y: vent.y }).setDepth(0.25);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    if (playerID !== this._townController.ourPlayer.id) {
+      const sight = this._sightMask?.drawFor(vent) ?? fullSight;
+      jumper.setVisible(sight.visible);
+      applySightMask(jumper, sight.mask);
+    }
     jumper.fillStyle(colour, 1);
     jumper.fillRoundedRect(-18, -38, 36, 44, 14);
     jumper.fillStyle(0x93c5fd, 1);

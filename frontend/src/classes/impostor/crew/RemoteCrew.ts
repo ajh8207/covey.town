@@ -5,6 +5,7 @@
 import Phaser from 'phaser';
 import { PlayerID, PlayerLocation } from '../../../types/CoveyTownSocket';
 import { KIT_BODY_FONT } from '../hud/KitStyle';
+import SightMask, { fullSight, applySightMask } from '../vision/SightMask';
 import CrewFigure from './CrewFigure';
 import { CrewTuning } from './CrewLook';
 import { followTarget } from './ShipMotion';
@@ -69,6 +70,9 @@ export default class RemoteCrew {
 
   private readonly _drawn = new Map<PlayerID, Drawn>();
 
+  /** The local player's sight (EX-13), which decides how much of each crewmate shows */
+  private _sight?: SightMask;
+
   /**
    * @param scene the ship scene
    * @param textResolution the text resolution for the name tags
@@ -98,6 +102,17 @@ export default class RemoteCrew {
     crew.forEach(each => this._draw(each, dtMs, tuning));
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Draws every crewmate (figure and name) through the local player's sight from now on, so they
+   * fade out and in at the edge of sight instead of popping.
+   *
+   * @param sight the local player's sight
+   */
+  public useSight(sight: SightMask): void {
+    this._sight = sight;
+  }
+
   /** Removes every crewmate from the scene. */
   public destroy(): void {
     this._drawn.forEach((drawn, id) => this._remove(id, drawn));
@@ -116,7 +131,11 @@ export default class RemoteCrew {
     const feetY = pose.y + this._feetBelowBody;
     drawn.figure.setGhost(crewmate.ghost);
     drawn.figure.update(pose.x, feetY, dtMs, pose.intentX, pose.walking, tuning);
-    drawn.figure.setAlpha(crewmate.ghost ? REMOTE_GHOST_ALPHA : 1);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    const sight = this._sight?.drawFor(pose) ?? fullSight;
+    drawn.figure.setVisible(sight.visible);
+    drawn.figure.setSightMask(sight.mask);
+    drawn.figure.setAlpha((crewmate.ghost ? REMOTE_GHOST_ALPHA : 1) * sight.alpha);
     if (crewmate.name !== drawn.name) {
       drawn.name = crewmate.name;
       drawn.tag.setText(crewmate.name);
@@ -126,8 +145,10 @@ export default class RemoteCrew {
       drawn.tag.setColor(crewmate.nameColour);
     }
     drawn.tag
-      .setAlpha(crewmate.ghost ? 0.6 : 1)
+      .setVisible(sight.visible)
+      .setAlpha((crewmate.ghost ? 0.6 : 1) * sight.alpha)
       .setPosition(pose.x, feetY - tuning.figureHeightMapPx - 10);
+    applySightMask(drawn.tag, sight.mask);
   }
 
   private _add(crewmate: RemoteCrewmate): Drawn {

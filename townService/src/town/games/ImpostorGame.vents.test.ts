@@ -95,6 +95,9 @@ describe('ImpostorGame Vent Network & Visibility (Task DS-5)', () => {
     const elec = network.getVent('VentElectrical');
     if (!elec) throw new Error('Expected VentElectrical');
     locations.set(impostor.id, makeLocation(elec.x + 20, elec.y));
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Within crew1's vision (EX-13), so only the vent rule can hide the Impostor
+    locations.set(crew1.id, makeLocation(elec.x + 200, elec.y));
 
     expect(activePolicy?.canSee(crew1.id, impostor.id)).toBe(true);
 
@@ -182,6 +185,9 @@ describe('ImpostorGame Vent Network & Visibility (Task DS-5)', () => {
     const elec = network.getVent('VentElectrical');
     if (!elec) throw new Error('Expected VentElectrical');
     locations.set(impostor.id, makeLocation(elec.x, elec.y));
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Within crew1's vision (EX-13), so only the vent rule can hide the Impostor
+    locations.set(crew1.id, makeLocation(elec.x + 200, elec.y));
 
     game.applyMove({
       playerID: impostor.id,

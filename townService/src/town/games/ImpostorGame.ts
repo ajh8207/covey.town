@@ -56,6 +56,7 @@ import SessionVisibilityPolicy, {
   VisibilityRoster,
   VisibilityRule,
 } from '../impostor/visibility/SessionVisibilityPolicy';
+import VisionRule from '../impostor/visibility/VisionRule';
 import VentNetwork, { VENT_EFFECT_VIEW_RADIUS_PX } from '../impostor/vents/VentNetwork';
 import { VoteOutcome } from '../impostor/VoteTally';
 import Game from './Game';
@@ -701,7 +702,11 @@ export default class ImpostorGame
         (this.visibilityClassOf(viewerID) === 'alive' ||
           this.visibilityClassOf(viewerID) === 'outsider'),
     };
-    this._visibilityPolicy = new SessionVisibilityPolicy(this, [ventHidingRule]);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Limited vision (EX-13). Listed first so it is asked even while the vent rule hides someone,
+    // which keeps its memory of who sees whom current for when they leave the vent.
+    const visionRule = new VisionRule(this, id => this._host.estimatedLocationOf(id));
+    this._visibilityPolicy = new SessionVisibilityPolicy(this, [visionRule, ventHidingRule]);
     this._host.setVisibilityPolicy(this._visibilityPolicy);
     this._host.resyncPositions();
 
