@@ -229,10 +229,11 @@ describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
       q3 = mockPlayer(town.townID);
       q4 = mockPlayer(town.townID);
 
-      for (const p of [p1, p2, p3, p4, q1, q2, q3, q4]) {
-        // eslint-disable-next-line no-await-in-loop
-        p.player = await town.addPlayer(p.userName, p.socket);
-      }
+      await Promise.all(
+        [p1, p2, p3, p4, q1, q2, q3, q4].map(async p => {
+          p.player = await town.addPlayer(p.userName, p.socket);
+        }),
+      );
 
       // 4 players join Arcade 1
       for (const p of [p1, p2, p3, p4]) {

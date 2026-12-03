@@ -445,14 +445,10 @@ describe('ImpostorGame', () => {
         'between 5 and 60 seconds',
       );
       expect(() =>
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        game.updateSettings(players[0], { maxPlayers: 100 }),
+        game.updateSettings(players[0], { maxPlayers: 100 } as unknown as Record<string, unknown>),
       ).toThrow("unrecognized setting 'maxPlayers'");
       expect(() =>
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        game.updateSettings(players[0], { rogueKey: 'bad' }),
+        game.updateSettings(players[0], { rogueKey: 'bad' } as unknown as Record<string, unknown>),
       ).toThrow("unrecognized setting 'rogueKey'");
     });
 

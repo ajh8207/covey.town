@@ -97,11 +97,12 @@ describe('Town Venting Integration (Task DS-5)', () => {
     arcade = town.getInteractable('Arcade1') as ImpostorArcadeArea;
 
     players = Array.from({ length: 4 }, () => mockPlayer(town.townID));
-    for (const p of players) {
-      // eslint-disable-next-line no-await-in-loop
-      p.player = await town.addPlayer(p.userName, p.socket);
-      arcade.handleCommand({ type: 'JoinGame' }, playerOf(p));
-    }
+    await Promise.all(
+      players.map(async p => {
+        p.player = await town.addPlayer(p.userName, p.socket);
+        arcade.handleCommand({ type: 'JoinGame' }, playerOf(p));
+      }),
+    );
 
     game = arcade.game as ImpostorGame;
     arcade.handleCommand({ type: 'StartGame', gameID: game.id }, playerOf(players[0]));
