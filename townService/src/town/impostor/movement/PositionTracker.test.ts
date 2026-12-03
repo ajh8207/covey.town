@@ -76,6 +76,15 @@ describe('PositionTracker', () => {
       first.x = -1;
       expect(tracker.estimate('p1', 10)?.x).toBe(100);
     });
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    it.each(['foo', '__proto__', 'constructor', 'toString'])(
+      'Does not walk (or throw) for an unknown rotation %p: it keeps the last position',
+      rotation => {
+        const odd = { x: 100, y: 200, rotation, moving: true } as unknown as PlayerLocation;
+        tracker.record('p1', odd, 1000);
+        expect(tracker.estimate('p1', 1100)).toEqual(odd);
+      },
+    );
   });
 
   describe('record', () => {

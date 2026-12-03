@@ -14,6 +14,7 @@ import {
 import Player from '../../lib/Player';
 import { PlayerLocation } from '../../types/CoveyTownSocket';
 import FakeClock from '../impostor/FakeClock';
+import { emergencyButtonSpot, taskConsoles } from '../impostor/InteractionReach';
 import {
   SHIELD_DURATION_MS,
   SHIELD_NOT_ALLOWED_MESSAGE,
@@ -36,6 +37,19 @@ import ImpostorGame, {
   MIN_IMPOSTOR_PLAYERS,
   TASKS_PER_PLAYER,
 } from './ImpostorGame';
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * The middle of a station's console, where the ship scene lets a player use it; the server
+ * refuses a CompleteTask from far away, so tests stand the player here first.
+ */
+function atConsole(stationID: string): PlayerLocation {
+  const box = taskConsoles[stationID];
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, moving: false, rotation: 'front' };
+}
+
+/** Standing at the emergency button, where a CallMeeting is accepted. */
+const atButton: PlayerLocation = { ...emergencyButtonSpot, moving: false, rotation: 'front' };
 
 describe('ImpostorGame', () => {
   let game: ImpostorGame;
@@ -318,6 +332,17 @@ describe('ImpostorGame', () => {
     });
 
     it('Ends the game with TASKS_COMPLETED when total tasks are reached via applyMove', () => {
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      // A host that knows where each player stands, so each crewmate can walk to the console.
+      const spots = new Map<string, PlayerLocation>();
+      const host = mock<SessionHost>({
+        estimatedLocationOf: (id: string) => spots.get(id),
+      });
+      game = new ImpostorGame(host);
+      for (let i = 0; i < MIN_IMPOSTOR_PLAYERS; i++) {
+        game.join(players[i]);
+      }
+      game.startGame(players[0]);
       const crewmates = Object.entries(game.assignedRoles || {}).filter(
         ([, role]) => role === 'Crewmate',
       );
@@ -333,6 +358,7 @@ describe('ImpostorGame', () => {
         ),
       );
       assignedStations.forEach(({ playerID, stationID }, index) => {
+        spots.set(playerID, atConsole(stationID));
         game.applyMove({
           gameID: game.id,
           playerID,
@@ -788,6 +814,7 @@ describe('ImpostorGame', () => {
         const before = orchGame.state.tasksCompleted;
         const stations = orchGame.tasksForPlayer(crewmate.id)[0].stationIds ?? [];
         stations.forEach((station, index) => {
+          locations.set(crewmate.id, atConsole(station));
           orchGame.applyMove({
             gameID: orchGame.id,
             playerID: crewmate.id,
@@ -804,6 +831,7 @@ describe('ImpostorGame', () => {
         const other = ['StartReactor', 'PrimeShields', 'ClearAsteroids', 'ChartCourse'].find(
           station => !theirs.includes(station),
         ) as string;
+        locations.set(crewmate.id, atConsole(other));
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crewmate.id,
@@ -812,13 +840,14 @@ describe('ImpostorGame', () => {
         expect(orchGame.state.tasksCompleted).toBe(before);
       });
       it('Takes the finished tasks of a leaving crewmate off the bar', () => {
-        orchGame.tasksForPlayer(crewmate.id)[0].stationIds.forEach(station =>
+        orchGame.tasksForPlayer(crewmate.id)[0].stationIds.forEach(station => {
+          locations.set(crewmate.id, atConsole(station));
           orchGame.applyMove({
             gameID: orchGame.id,
             playerID: crewmate.id,
             move: { moveType: 'CompleteTask', taskID: station },
-          }),
-        );
+          });
+        });
         const before = orchGame.state.tasksCompleted;
         orchGame.leave(crewmate);
         expect(orchGame.state.tasksCompleted).toBe(before - 1);
@@ -920,6 +949,7 @@ describe('ImpostorGame', () => {
         expect(() => protect(ghost, bystander)).toThrow(SHIELD_OUT_OF_REACH_MESSAGE);
       });
       it('Refuses during a meeting', () => {
+        locations.set(target.id, atButton);
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: target.id,
@@ -959,6 +989,7 @@ describe('ImpostorGame', () => {
         });
         expect(orchGame.state.bodies).toHaveLength(1);
 
+        locations.set(crewmates[1].id, atButton);
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crewmates[1].id,
@@ -1061,6 +1092,7 @@ describe('ImpostorGame', () => {
       });
 
       it('Voting ejects player, marks them ghost, and triggers crewmate win if impostor', () => {
+        locations.set(crewmates[0].id, atButton);
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crewmates[0].id,
@@ -1108,6 +1140,7 @@ describe('ImpostorGame', () => {
       });
 
       it('Resetting kill cooldown after meeting concludes without ejection', () => {
+        locations.set(crewmates[0].id, atButton);
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crewmates[0].id,
@@ -1143,6 +1176,7 @@ describe('ImpostorGame', () => {
       });
 
       it('Concludes voting immediately when all living players vote', () => {
+        locations.set(crewmates[0].id, atButton);
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crewmates[0].id,
@@ -1203,6 +1237,7 @@ describe('ImpostorGame', () => {
         );
 
         assignedStations.forEach(({ playerID, stationID }) => {
+          locations.set(playerID, atConsole(stationID));
           orchGame.applyMove({
             gameID: orchGame.id,
             playerID,
@@ -1232,6 +1267,7 @@ describe('ImpostorGame', () => {
         }
 
         assignedStations.forEach(stationID => {
+          locations.set(crew.id, atConsole(stationID));
           orchGame.applyMove({
             gameID: orchGame.id,
             playerID: crew.id,
@@ -1242,6 +1278,7 @@ describe('ImpostorGame', () => {
         expect(orchGame.state.tasksCompleted).toBe(tasksBefore + 1);
 
         // Duplicate submission should not advance tasksCompleted.
+        locations.set(crew.id, atConsole(firstStation));
         orchGame.applyMove({
           gameID: orchGame.id,
           playerID: crew.id,

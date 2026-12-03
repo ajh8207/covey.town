@@ -99,6 +99,12 @@ export default class PositionTracker {
     if (!location.moving || walkedMs <= 0) {
       return { ...location };
     }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // An own-property lookup, so a rotation such as 'foo' or '__proto__' that got recorded anyway
+    // is not walked at all instead of throwing or giving NaN (G19 finding 3)
+    if (!Object.prototype.hasOwnProperty.call(stepByRotation, location.rotation)) {
+      return { ...location };
+    }
     const distance = (this._speedOf(playerID) * walkedMs) / 1000;
     const { dx, dy } = stepByRotation[location.rotation];
     return { ...location, x: location.x + dx * distance, y: location.y + dy * distance };

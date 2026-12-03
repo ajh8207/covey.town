@@ -607,7 +607,8 @@ describe('Town', () => {
       chatHandler(chatMessage);
 
       const emittedMessage = getLastEmittedEvent(townEmitter, 'chatMessage');
-      expect(emittedMessage).toEqual(chatMessage);
+      // The server sets the author to the user name the sender joined with (G19)
+      expect(emittedMessage).toEqual({ ...chatMessage, author: player.userName });
     });
   });
   describe('addConversationArea', () => {
@@ -1203,10 +1204,16 @@ describe('Town', () => {
           .map(eachCall => eachCall[1] as ChatMessage);
       }
 
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      /** @returns the message as relayed: the server writes the sender's user name as author */
+      function relayedFrom(sender: MockedPlayer): ChatMessage {
+        return { ...message, author: sender.userName };
+      }
+
       it('With no policy, broadcasts to the whole town and keeps it in the history', () => {
         getEventListener(alice.socket, 'chatMessage')(message);
-        expect(getLastEmittedEvent(townEmitter, 'chatMessage')).toEqual(message);
-        expect(town.getChatMessages(undefined)).toContain(message);
+        expect(getLastEmittedEvent(townEmitter, 'chatMessage')).toEqual(relayedFrom(alice));
+        expect(town.getChatMessages(undefined)).toContainEqual(relayedFrom(alice));
       });
       it('Sends only to players who may see the sender, judged by the socket, not author', () => {
         // alice is a ghost: carol (living) cannot see her, bob (a ghost) can
@@ -1221,13 +1228,13 @@ describe('Town', () => {
       it('Always echoes the message back to its sender', () => {
         town.setVisibilityPolicy({ canSee: () => false });
         getEventListener(alice.socket, 'chatMessage')(message);
-        expect(chatSentTo(alice)).toEqual([message]);
+        expect(chatSentTo(alice)).toEqual([relayedFrom(alice)]);
         expect(chatSentTo(bob)).toHaveLength(0);
       });
       it('Does not keep the message in the history, so the REST endpoint cannot leak it', () => {
         town.setVisibilityPolicy({ canSee: () => false });
         getEventListener(alice.socket, 'chatMessage')(message);
-        expect(town.getChatMessages(undefined)).not.toContain(message);
+        expect(town.getChatMessages(undefined)).not.toContainEqual(relayedFrom(alice));
       });
 
       describe('Between players in the match', () => {
@@ -1238,12 +1245,12 @@ describe('Town', () => {
         it('Blocks it outside a meeting, but still echoes it to the sender', () => {
           getEventListener(alice.socket, 'chatMessage')(message);
           expect(chatSentTo(bob)).toHaveLength(0);
-          expect(chatSentTo(alice)).toEqual([message]);
+          expect(chatSentTo(alice)).toEqual([relayedFrom(alice)]);
         });
         it('Delivers it while a meeting is active', () => {
           town.setMeetingActive(true);
           getEventListener(alice.socket, 'chatMessage')(message);
-          expect(chatSentTo(bob)).toEqual([message]);
+          expect(chatSentTo(bob)).toEqual([relayedFrom(alice)]);
         });
         it('Blocks it again once the meeting ends', () => {
           town.setMeetingActive(true);
@@ -1262,7 +1269,7 @@ describe('Town', () => {
         });
         it('Leaves chat between town players alone, meeting or not', () => {
           getEventListener(carol.socket, 'chatMessage')(message);
-          expect(chatSentTo(playerTestData)).toEqual([message]);
+          expect(chatSentTo(playerTestData)).toEqual([relayedFrom(carol)]);
         });
         it('Applies even with no visibility policy installed', () => {
           town.setVisibilityPolicy(undefined);
@@ -1696,7 +1703,8 @@ describe('Town', () => {
         it('Still relays a viewing area update from a client to the rest of the town', () => {
           const update = { ...town.getInteractable('Name3').toModel(), isPlaying: true };
           getEventListener(bob.socket, 'interactableUpdate')(update as ViewingAreaModel);
-          expect(getLastEmittedEvent(bob.socketToRoomMock, 'interactableUpdate')).toBe(update);
+          // A checked copy is relayed (G19), so it is equal to the update, not the same object
+          expect(getLastEmittedEvent(bob.socketToRoomMock, 'interactableUpdate')).toEqual(update);
         });
         it('Removes a player from a game area upon disconnect when not inside area bounds', () => {
           const gameArea = town.getInteractable('Game1') as GameArea<TicTacToeGame>;

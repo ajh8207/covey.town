@@ -5,7 +5,6 @@ import InvalidParametersError from '../lib/InvalidParametersError';
 import IVideoClient from '../lib/IVideoClient';
 import Player from '../lib/Player';
 import AgoraVideo from '../lib/AgoraVideo';
-import { isViewingArea } from '../TestUtils';
 import {
   ChatMessage,
   ConversationArea as ConversationAreaModel,
@@ -15,8 +14,6 @@ import {
   ImpostorTaskEffect,
   ImpostorVentEffect,
   Interactable,
-  InteractableCommand,
-  InteractableCommandBase,
   InteractableID,
   Player as PlayerModel,
   PlayerID,
@@ -32,14 +29,22 @@ import GameAreaFactory from './games/GameAreaFactory';
 import ImpostorArcadeArea from './games/ImpostorArcadeArea';
 import Clock, { systemClock } from './impostor/Clock';
 import ForceMoveTracker from './impostor/movement/ForceMoveTracker';
+import sanitizedMovement from './impostor/movement/MovementInput';
+import { MovementGate } from './impostor/movement/MovementGate';
 import {
   SHIP_MOVEMENT_SPEED_PX_PER_S,
   TOWN_MOVEMENT_SPEED_PX_PER_S,
 } from './impostor/movement/MovementSpeeds';
+import MovementValidator from './impostor/movement/MovementValidator';
 import PositionTracker, { RecordedPosition } from './impostor/movement/PositionTracker';
 import SessionHost from './impostor/SessionHost';
 import VisibilityPolicy from './impostor/visibility/VisibilityPolicy';
 import InteractableArea from './InteractableArea';
+import {
+  isWellFormedCommand,
+  sanitizedChatMessage,
+  sanitizedViewingAreaUpdate,
+} from './SocketInput';
 import ViewingArea from './ViewingArea';
 
 /** The events that carry a player's model, and so their location */
@@ -166,7 +171,22 @@ export default class Town implements SessionHost {
   /** Each player's last accepted position and when, for estimating where they are now */
   private readonly _positions: PositionTracker;
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** Judges whether a player in the match could have walked to the position they report (DS-6) */
+  private readonly _movementValidator = new MovementValidator();
+
+  /** Per area ID, the session's rule for who may not walk right now (see `setMovementGate`) */
+  private readonly _movementGatesByArea = new Map<string, MovementGate>();
+
   private _chatMessages: ChatMessage[] = [];
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * For each player being removed right now, the players who may be told about them, decided
+   * before their game forgets them (see `_removePlayer`). Consulted by `_mayReceive` instead of
+   * the policy while the departure is announced.
+   */
+  private readonly _departingAudiences = new Map<PlayerID, Set<PlayerID>>();
 
   /**
    * @param clock schedules the forced-move acknowledgement timeout and times accepted positions;
@@ -232,7 +252,13 @@ export default class Town implements SessionHost {
     // Set up a listener to forward all chat messages to all clients in the town. While a game
     // runs, a message only goes where _mayReceiveChat allows, judged by this socket's player,
     // never message.author, which the browser makes up.
-    socket.on('chatMessage', (message: ChatMessage) => {
+    socket.on('chatMessage', (rawMessage: unknown) => {
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      // Rebuilt from checked fields, with the author the server knows (G19 findings 1 and 6)
+      const message = sanitizedChatMessage(rawMessage, newPlayer.userName);
+      if (!message) {
+        return;
+      }
       if (this._hasActiveVisibilityPolicy() || this._playersInMatch.size > 0) {
         for (const [viewerID, viewerSocket] of this._socketByPlayer) {
           if (this._mayReceiveChat(viewerID, newPlayer.id)) {
@@ -253,11 +279,23 @@ export default class Town implements SessionHost {
     // location, inform the CoveyTownController. Ignored while the player still owes the server
     // an acknowledgement of a forced move: a move sent before the client saw the teleport must
     // not undo it.
-    socket.on('playerMovement', (movementData: PlayerLocation) => {
+    // A player the session does not let walk (a gate says so) is ignored the same way. A player
+    // in the match must also have been able to walk to the position (DS-6); only the match is
+    // checked, so the town behaves exactly as the starter's does.
+    socket.on('playerMovement', (rawMovement: unknown) => {
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      // A malformed move is dropped whole: no record, no broadcast (G19 findings 3 and 8)
+      const movementData = sanitizedMovement(rawMovement);
+      if (!movementData) {
+        return;
+      }
       if (this._forceMoves.isPending(newPlayer.id)) {
         return;
       }
       try {
+        if (this._isMovementBlocked(newPlayer.id) || this._refusesSpeed(newPlayer, movementData)) {
+          return;
+        }
         this._updatePlayerLocation(newPlayer, movementData);
       } catch (err) {
         logError(err);
@@ -277,65 +315,83 @@ export default class Town implements SessionHost {
     // With a visibility policy installed, the client's own model is not relayed: its occupant
     // list is what that client may see (a ghost sees everyone), so the server's model is sent
     // instead, filtered for each viewer.
-    socket.on('interactableUpdate', (update: Interactable) => {
-      if (isViewingArea(update)) {
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Only a well-formed update naming an existing viewing area is used; anything else (null, an
+    // update naming the arcade, which has no updateModel) used to throw and stop the server.
+    socket.on('interactableUpdate', (rawUpdate: unknown) => {
+      try {
+        const update = sanitizedViewingAreaUpdate(rawUpdate);
+        const viewingArea = this._interactables.find(
+          eachInteractable => eachInteractable.id === update?.id,
+        );
+        if (!update || !(viewingArea instanceof ViewingArea)) {
+          return;
+        }
         if (!this._hasActiveVisibilityPolicy()) {
           newPlayer.townEmitter.emit('interactableUpdate', update);
           const sentModel = JSON.stringify(update);
           this._sentAreasByViewer.forEach(sentByArea => sentByArea.set(update.id, sentModel));
         }
-        const viewingArea = this._interactables.find(
-          eachInteractable => eachInteractable.id === update.id,
-        );
-        if (viewingArea) {
-          (viewingArea as ViewingArea).updateModel(update);
-          if (this._hasActiveVisibilityPolicy()) {
-            this._emitAreaUpdate(viewingArea, newPlayer.id);
-          }
+        viewingArea.updateModel(update);
+        if (this._hasActiveVisibilityPolicy()) {
+          this._emitAreaUpdate(viewingArea, newPlayer.id);
         }
+      } catch (err) {
+        logError(err);
       }
     });
 
     // Set up a listener to process commands to interactables.
     // Dispatches commands to the appropriate interactable and sends the response back to the client
-    socket.on('interactableCommand', (command: InteractableCommand & InteractableCommandBase) => {
-      const interactable = this._interactables.find(
-        eachInteractable => eachInteractable.id === command.interactableID,
-      );
-      if (interactable) {
-        try {
-          const payload = interactable.handleCommand(command, newPlayer);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // A payload that is not a command object with a string interactableID is ignored, and the
+    // whole body is guarded, so no command can throw out of the listener (G19 finding 1).
+    socket.on('interactableCommand', (rawCommand: unknown) => {
+      if (!isWellFormedCommand(rawCommand)) {
+        return;
+      }
+      const command = rawCommand;
+      try {
+        const interactable = this._interactables.find(
+          eachInteractable => eachInteractable.id === command.interactableID,
+        );
+        if (interactable) {
+          try {
+            const payload = interactable.handleCommand(command, newPlayer);
+            socket.emit('commandResponse', {
+              commandID: command.commandID,
+              interactableID: command.interactableID,
+              isOK: true,
+              payload,
+            });
+          } catch (err) {
+            if (err instanceof InvalidParametersError) {
+              socket.emit('commandResponse', {
+                commandID: command.commandID,
+                interactableID: command.interactableID,
+                isOK: false,
+                error: err.message,
+              });
+            } else {
+              logError(err);
+              socket.emit('commandResponse', {
+                commandID: command.commandID,
+                interactableID: command.interactableID,
+                isOK: false,
+                error: 'Unknown error',
+              });
+            }
+          }
+        } else {
           socket.emit('commandResponse', {
             commandID: command.commandID,
             interactableID: command.interactableID,
-            isOK: true,
-            payload,
+            isOK: false,
+            error: `No such interactable ${command.interactableID}`,
           });
-        } catch (err) {
-          if (err instanceof InvalidParametersError) {
-            socket.emit('commandResponse', {
-              commandID: command.commandID,
-              interactableID: command.interactableID,
-              isOK: false,
-              error: err.message,
-            });
-          } else {
-            logError(err);
-            socket.emit('commandResponse', {
-              commandID: command.commandID,
-              interactableID: command.interactableID,
-              isOK: false,
-              error: 'Unknown error',
-            });
-          }
         }
-      } else {
-        socket.emit('commandResponse', {
-          commandID: command.commandID,
-          interactableID: command.interactableID,
-          isOK: false,
-          error: `No such interactable ${command.interactableID}`,
-        });
+      } catch (err) {
+        logError(err);
       }
     });
     return newPlayer;
@@ -347,17 +403,21 @@ export default class Town implements SessionHost {
    * @param session PlayerSession to destroy
    */
   private _removePlayer(player: Player): void {
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Who may be told about the leaving player is decided first, while their game still knows
+    // them as a ghost or as an Impostor in a vent: leaving the game below forgets both, and may end
+    // the match and clear its policy, which would announce them to everyone (G19 finding 2). With
+    // no policy and nobody aboard nobody is hidden, so the starter's room broadcast is kept.
+    if (this._hasActiveVisibilityPolicy() || this._playersAboard.size > 0) {
+      const audience = [...this._socketByPlayer.keys()].filter(viewerID =>
+        this._mayReceive(viewerID, player.id),
+      );
+      this._departingAudiences.set(player.id, new Set(audience));
+    }
     this._socketByPlayer.delete(player.id);
     this._forceMoves.forget(player.id);
     this._positions.forget(player.id);
-    this._playersInMatch.delete(player.id);
-    for (const players of this._playersInMatchByArea.values()) {
-      players.delete(player.id);
-    }
-    this._playersAboard.delete(player.id);
-    for (const players of this._playersAboardByArea.values()) {
-      players.delete(player.id);
-    }
+    this._movementValidator.forget(player.id);
     if (player.location.interactableID) {
       try {
         this._removePlayerFromInteractable(player);
@@ -387,6 +447,16 @@ export default class Town implements SessionHost {
     // Announce before dropping the player from the list: a visibility policy may need to look
     // the leaving player up while deciding who may be told about them.
     this._emitToViewersOf(player, 'playerDisconnect', player.toPlayerModel());
+    // Only now that every announcement is sent does the player leave their area's lists
+    this._playersInMatch.delete(player.id);
+    for (const players of this._playersInMatchByArea.values()) {
+      players.delete(player.id);
+    }
+    this._playersAboard.delete(player.id);
+    for (const players of this._playersAboardByArea.values()) {
+      players.delete(player.id);
+    }
+    this._departingAudiences.delete(player.id);
     this._players = this._players.filter(p => p.id !== player.id);
     this._knownPlayersByViewer.delete(player.id);
     this._knownPlayersByViewer.forEach(eachKnownSet => eachKnownSet.delete(player.id));
@@ -463,6 +533,26 @@ export default class Town implements SessionHost {
     location: Partial<PlayerLocation>,
     reason: ForceMoveReason,
   ): void {
+    this._sendForceMove(playerID, location, reason, true);
+  }
+
+  /**
+   * The work of `forceMove`.
+   *
+   * @param playerID the player to move
+   * @param location the new position; fields left out keep their current value
+   * @param reason why the player is being moved
+   * @param startSpeedCheckHere true for a move the session ordered: the player may legitimately
+   * be at the new position, so the speed check (DS-6) measures from it with a full bank. false
+   * for the correction of a refused move, which must not refill the bank: a cheater would get a
+   * free jump out of every correction.
+   */
+  private _sendForceMove(
+    playerID: PlayerID,
+    location: Partial<PlayerLocation>,
+    reason: ForceMoveReason,
+    startSpeedCheckHere: boolean,
+  ): void {
     const player = this._players.find(eachPlayer => eachPlayer.id === playerID);
     const socket = this._socketByPlayer.get(playerID);
     if (!player || !socket) {
@@ -473,7 +563,84 @@ export default class Town implements SessionHost {
     // The player is held at the forced position until they acknowledge it, so the estimate must
     // not walk them on from there even if they were walking before.
     this._positions.record(playerID, { ...player.location, moving: false }, this._clock.now());
+    if (startSpeedCheckHere && this._playersInMatch.has(playerID)) {
+      // A teleport the server ordered is legal: the speed check measures from here on.
+      this._movementValidator.rebase(playerID, player.location, this._clock.now());
+    }
     socket.emit('forceMove', { location, seq, reason });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Installs or clears the rule that stops a player of an area's match from walking, for example
+   * while an Impostor is inside a vent. For every `playerMovement` of a player in that area's
+   * match, the Town asks the gate first; if it answers true the move is dropped silently: not
+   * recorded, not sent to anyone, and the player is not sent a correction (the session moves a
+   * player itself with `forceMove`). Players who are in no match are never asked.
+   *
+   * @param areaID the arcade area ID (or `DEFAULT_SESSION_AREA` for a single-session Town)
+   * @param gate the rule to ask, or undefined to remove it (when the match ends)
+   */
+  public setMovementGateForArea(areaID: string, gate: MovementGate | undefined): void {
+    if (gate) {
+      this._movementGatesByArea.set(areaID, gate);
+    } else {
+      this._movementGatesByArea.delete(areaID);
+    }
+  }
+
+  /**
+   * Same as `setMovementGateForArea` for the single session of a Town that has no arcade areas.
+   *
+   * @param gate the rule to ask, or undefined to remove it
+   */
+  public setMovementGate(gate: MovementGate | undefined): void {
+    this.setMovementGateForArea(DEFAULT_SESSION_AREA, gate);
+  }
+
+  /**
+   * @param playerID the player whose move arrived
+   * @returns true if the gate of the player's match says they may not walk right now
+   */
+  private _isMovementBlocked(playerID: PlayerID): boolean {
+    const areaID = this.getMatchAreaForPlayer(playerID);
+    return areaID !== undefined && this._movementGatesByArea.get(areaID)?.(playerID) === true;
+  }
+
+  /**
+   * The speed check (DS-6) for a player in the match; anyone else is never refused. A refused
+   * move is neither recorded nor sent to anyone. The client is sent back to the last position
+   * the server accepted, through `forceMove`: that is the only correction there is, and it also
+   * makes the server ignore the player's own moves until they acknowledge it, so a cheater who
+   * keeps sending is not corrected again and again.
+   *
+   * The reason sent is 'SPAWN' (the type has no 'CORRECTION', and the shared types are not this
+   * file's to change). The client's forceMove handler does not look at the reason: it puts the
+   * player at the position, stops their walk and acknowledges.
+   *
+   * @param player the player who reported a position
+   * @param location the position they reported
+   * @returns true if the move must be dropped
+   */
+  private _refusesSpeed(player: Player, location: PlayerLocation): boolean {
+    if (!this._playersInMatch.has(player.id)) {
+      return false;
+    }
+    if (
+      this._movementValidator.check(
+        player.id,
+        location,
+        this._clock.now(),
+        SHIP_MOVEMENT_SPEED_PX_PER_S,
+      )
+    ) {
+      return false;
+    }
+    const lastAccepted = this._movementValidator.lastAcceptedOf(player.id);
+    if (lastAccepted) {
+      this._sendForceMove(player.id, { ...lastAccepted, moving: false }, 'SPAWN', false);
+    }
+    return true;
   }
 
   /**
@@ -545,10 +712,28 @@ export default class Town implements SessionHost {
         viewerID !== effect.playerID &&
         this._playersInMatch.has(viewerID) &&
         (senderArea === undefined || this.getMatchAreaForPlayer(viewerID) === senderArea) &&
-        (!canViewerSee || canViewerSee(viewerID, this.estimatedLocationOf(viewerID)))
+        (!canViewerSee || this._ventEffectVisibleTo(viewerID, canViewerSee))
       ) {
         socket.emit('impostorVentEffect', effect);
       }
+    }
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * @returns the session's answer for one viewer, or false (fail closed: the effect is not sent)
+   * if working it out throws, so one viewer's broken position cannot stop the effect reaching the
+   * others or make the vent command fail half-way (G19 finding 3)
+   */
+  private _ventEffectVisibleTo(
+    viewerID: PlayerID,
+    canViewerSee: (viewerID: PlayerID, location: PlayerLocation | undefined) => boolean,
+  ): boolean {
+    try {
+      return canViewerSee(viewerID, this.estimatedLocationOf(viewerID));
+    } catch (err) {
+      logError(err);
+      return false;
     }
   }
 
@@ -653,10 +838,23 @@ export default class Town implements SessionHost {
   }
 
   private _rebuildPlayersInMatch(): void {
+    const before = new Set(this._playersInMatch);
     this._playersInMatch.clear();
     for (const players of this._playersInMatchByArea.values()) {
       for (const id of players) {
         this._playersInMatch.add(id);
+      }
+    }
+    // Joining or leaving the match changes what the coordinates mean (ship or town), so the
+    // speed check starts over for whoever changed.
+    for (const id of before) {
+      if (!this._playersInMatch.has(id)) {
+        this._movementValidator.forget(id);
+      }
+    }
+    for (const id of this._playersInMatch) {
+      if (!before.has(id)) {
+        this._movementValidator.forget(id);
       }
     }
   }
@@ -949,7 +1147,11 @@ export default class Town implements SessionHost {
    * @param model the payload, always the subject's model
    */
   private _emitToViewersOf(subject: Player, event: PositionEvent, model: PlayerModel): void {
-    if (!this._hasActiveVisibilityPolicy() && this._playersAboard.size === 0) {
+    if (
+      !this._hasActiveVisibilityPolicy() &&
+      this._playersAboard.size === 0 &&
+      !this._departingAudiences.has(subject.id)
+    ) {
       this._broadcastEmitter.emit(event, model);
       this._knownPlayersByViewer.forEach((_knownIDs, viewerID) =>
         this._recordSent(viewerID, event, subject.id),
@@ -985,6 +1187,12 @@ export default class Town implements SessionHost {
   private _mayReceive(viewerID: PlayerID, subjectID: PlayerID): boolean {
     if (viewerID === subjectID) {
       return true;
+    }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // A leaving player's audience was fixed before their game forgot them (see _removePlayer)
+    const departingAudience = this._departingAudiences.get(subjectID);
+    if (departingAudience) {
+      return departingAudience.has(viewerID);
     }
     const viewerGameArea = this.getGameAreaForPlayer(viewerID);
     const subjectGameArea = this.getGameAreaForPlayer(subjectID);

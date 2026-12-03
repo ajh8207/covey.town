@@ -201,6 +201,21 @@ describe('TownsController integration tests', () => {
       expect(socket.emit).not.toHaveBeenCalled();
       expect(socket.disconnect).toHaveBeenCalled();
     });
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    it.each<[string, unknown]>([
+      ['userName is an object', { userName: { name: 'x' } }],
+      ['userName is a number', { userName: 42 }],
+      ['userName is missing', {}],
+      ['townID is an array', { userName: 'kush', townID: ['a'] }],
+    ])('Disconnects the socket without joining if %s', async (_label, auth) => {
+      const town = await createTownForTesting(undefined, true);
+      const { socket } = mockPlayer(town.townID);
+      socket.handshake.auth = { townID: town.townID, ...(auth as Record<string, unknown>) };
+      await controller.joinTown(socket);
+      expect(socket.emit).not.toHaveBeenCalled();
+      expect(socket.disconnect).toHaveBeenCalled();
+      expect(TownsStore.getInstance().getTownByID(town.townID)?.occupancy).toBe(0);
+    });
     it('Admits a user to a valid public or private town and sends back initial data', async () => {
       const joinAndCheckInitialData = async (publiclyListed: boolean) => {
         const town = await createTownForTesting(undefined, publiclyListed);

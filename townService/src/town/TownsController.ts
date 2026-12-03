@@ -200,7 +200,13 @@ export class TownsController extends Controller {
     // Parse the client's requested username from the connection
     const { userName, townID } = socket.handshake.auth as { userName: string; townID: string };
 
-    const town = this._townsStore.getTownByID(townID);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // The auth object comes from the browser: a user name that is not a string would be sent to
+    // every other browser in the town, which shows it as text (G19)
+    const town =
+      typeof userName === 'string' && typeof townID === 'string'
+        ? this._townsStore.getTownByID(townID)
+        : undefined;
     if (!town) {
       socket.disconnect(true);
       return;

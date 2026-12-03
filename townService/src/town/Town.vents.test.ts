@@ -118,14 +118,23 @@ describe('Town Venting Integration (Task DS-5)', () => {
     game.endGame();
   });
 
+  /**
+   * Puts a player somewhere by a server-forced move. A player in the match cannot jump there by
+   * sending a position (the speed check, DS-6, refuses a teleport), but the server may move them.
+   */
+  function placeAt(who: MockedPlayer, x: number, y: number): void {
+    town.forceMove(playerOf(who).id, { x, y }, 'SPAWN');
+    ackLatestForceMove(who);
+  }
+
   it('scopes impostorVentEffect to nearby living Crewmates and ghosts', () => {
     const elec = network.getVent('VentElectrical');
     const sec = network.getVent('VentSecurity');
     if (!elec || !sec) throw new Error('Expected vents');
 
     // Eliminate ghostCrew so we can verify ghosts still see distant vent animations
-    impostor.moveTo(elec.x, elec.y);
-    ghostCrew.moveTo(elec.x + 20, elec.y);
+    placeAt(impostor, elec.x, elec.y);
+    placeAt(ghostCrew, elec.x + 20, elec.y);
     const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
     arcade.handleCommand(
       {
@@ -140,10 +149,10 @@ describe('Town Venting Integration (Task DS-5)', () => {
     expect(game.state.deadPlayers).toContain(playerOf(ghostCrew).id);
 
     // Position players: nearCrew near Electrical, farCrew 4800+ px away in Navigation
-    impostor.moveTo(elec.x, elec.y);
-    nearCrew.moveTo(elec.x + 200, elec.y);
-    farCrew.moveTo(8200, 3100);
-    ghostCrew.moveTo(8200, 3100);
+    placeAt(impostor, elec.x, elec.y);
+    placeAt(nearCrew, elec.x + 200, elec.y);
+    placeAt(farCrew, 8200, 3100);
+    placeAt(ghostCrew, 8200, 3100);
 
     players.forEach(p => p.socket.emit.mockClear());
 
@@ -179,7 +188,7 @@ describe('Town Venting Integration (Task DS-5)', () => {
     expect(ventEffectsSentTo(nearCrew)).toHaveLength(0);
 
     // Exit at VentSecurity (nearCrew is at ~3650,3650 -> >900 px from Security 2700,3000)
-    nearCrew.moveTo(sec.x + 150, sec.y);
+    placeAt(nearCrew, sec.x + 150, sec.y);
     players.forEach(p => p.socket.emit.mockClear());
     arcade.handleCommand(
       {
@@ -203,8 +212,8 @@ describe('Town Venting Integration (Task DS-5)', () => {
     const elec = network.getVent('VentElectrical');
     if (!elec) throw new Error('Expected VentElectrical');
 
-    impostor.moveTo(elec.x, elec.y);
-    farCrew.moveTo(4768, 1834);
+    placeAt(impostor, elec.x, elec.y);
+    placeAt(farCrew, 4768, 1834);
 
     arcade.handleCommand(
       {

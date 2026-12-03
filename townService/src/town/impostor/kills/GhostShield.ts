@@ -75,7 +75,8 @@ export default class GhostShields {
     }
     const from = request.ghostLocation;
     const to = request.targetLocation;
-    if (!from || !to || Math.hypot(to.x - from.x, to.y - from.y) > SHIELD_REACH_PX) {
+    // Written as "not within reach" so a NaN distance is refused, as in KillValidator (G19)
+    if (!from || !to || !(Math.hypot(to.x - from.x, to.y - from.y) <= SHIELD_REACH_PX)) {
       throw new InvalidParametersError(SHIELD_OUT_OF_REACH_MESSAGE);
     }
     const endsAtMs = request.nowMs + SHIELD_DURATION_MS;

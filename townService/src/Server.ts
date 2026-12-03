@@ -60,6 +60,13 @@ registerDevForceMoveRoutes(app, TownsStore.getInstance());
 // DEV_POSITION_ROUTES=true.
 registerDevPositionRoutes(app, TownsStore.getInstance());
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+// Defence in depth (G19): an error that escapes a socket listener or a promise must not stop the
+// whole server and every town on it. It is logged and the server keeps running; the listeners
+// check their payloads and catch their own errors first.
+process.on('uncaughtException', err => logError(err));
+process.on('unhandledRejection', reason => logError(reason));
+
 // Add a middleware for Express to handle errors
 app.use(
   (

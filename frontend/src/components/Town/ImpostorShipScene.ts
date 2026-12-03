@@ -404,6 +404,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
   /** Stations whose finished task is already reported (or was finished outside a match). */
   private readonly _reportedTasks = new Set<string>();
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Finished tasks the server refused (out of range, or a meeting started first). They are sent
+   * again only while the player stands at that station, not every frame from anywhere.
+   */
+  private readonly _refusedTasks = new Set<string>();
+
   /** Where each station's outline is (map px), so the E hint can sit just above it. */
   private readonly _highlightEntries = new Map<string, HighlightEntry>();
 
@@ -2824,6 +2831,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._unlockManifoldsTask.reset();
     this._o2Code = newO2Code();
     this._reportedTasks.clear();
+    this._refusedTasks.clear();
     this._tasks = [this._unlockManifoldsTask, ...this._stationTasks()];
   }
 
@@ -2847,15 +2855,23 @@ export default class ImpostorShipScene extends Phaser.Scene {
         !task.isCompleted ||
         task === this._unlockManifoldsTask ||
         sabotageFixes.has(station) ||
-        this._reportedTasks.has(station)
+        this._reportedTasks.has(station) ||
+        (this._refusedTasks.has(station) && this._stationInReach?.name !== station)
       ) {
         return;
       }
       this._reportedTasks.add(station);
-      session.completeTask(station).catch(err => {
-        this._reportedTasks.delete(station);
-        console.error('Error completing task:', err);
-      });
+      session
+        .completeTask(station)
+        .then(() => this._refusedTasks.delete(station))
+        .catch(err => {
+          // The server checks range and phase (G19). After a refusal the report waits until the
+          // player is back at the console, so a task finished as a meeting began still counts
+          // later, and nothing is re-sent every frame.
+          this._reportedTasks.delete(station);
+          this._refusedTasks.add(station);
+          console.error('Error completing task:', err);
+        });
     });
   }
 

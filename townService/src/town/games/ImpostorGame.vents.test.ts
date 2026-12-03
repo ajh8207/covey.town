@@ -7,6 +7,7 @@ import {
   PlayerLocation,
 } from '../../types/CoveyTownSocket';
 import FakeClock from '../impostor/FakeClock';
+import { emergencyButtonSpot } from '../impostor/InteractionReach';
 import { KILL_NOT_ALLOWED } from '../impostor/kills/KillValidator';
 import SessionHost from '../impostor/SessionHost';
 import VentNetwork from '../impostor/vents/VentNetwork';
@@ -249,6 +250,9 @@ describe('ImpostorGame Vent Network & Visibility (Task DS-5)', () => {
       }),
     ).toThrow(KILL_NOT_ALLOWED);
 
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // The caller walks to the emergency button first: the server refuses a call from elsewhere.
+    locations.set(crew1.id, makeLocation(emergencyButtonSpot.x, emergencyButtonSpot.y));
     game.applyMove({
       playerID: crew1.id,
       gameID: game.id,

@@ -23,6 +23,16 @@ import {
   PlayerLocation,
 } from '../../types/CoveyTownSocket';
 import Clock, { systemClock } from '../impostor/Clock';
+import {
+  EMERGENCY_BUTTON_OUT_OF_RANGE_MESSAGE,
+  POSITION_UNKNOWN_MESSAGE,
+  TASK_NOT_IN_PLAY_MESSAGE,
+  TASK_OUT_OF_RANGE_MESSAGE,
+  UNKNOWN_TASK_STATION_MESSAGE,
+  isWithinEmergencyReach,
+  isWithinTaskReach,
+  taskConsoleOf,
+} from '../impostor/InteractionReach';
 import KillFlow, { KillBody, KillRoster } from '../impostor/kills/KillFlow';
 import KillValidator, {
   KILL_INVALID_TARGET,
@@ -54,7 +64,8 @@ import TaskManager, { TaskDefinition } from '../impostor/TaskManager';
 export const MIN_IMPOSTOR_PLAYERS = defaultSessionSettings.minPlayers;
 export const MAX_IMPOSTOR_PLAYERS = defaultSessionSettings.maxPlayers;
 export const TASKS_PER_PLAYER = defaultSessionSettings.tasksPerCrewmate;
-const TASK_POOL: TaskDefinition[] = [
+/** Every task a crewmate can be handed, and the map stations each one is done at. */
+export const TASK_POOL: TaskDefinition[] = [
   {
     id: 'Wiring',
     stages: [
@@ -778,6 +789,23 @@ export default class ImpostorGame
         if (this._assignedRoles?.[move.playerID] !== 'Crewmate') {
           break;
         }
+        // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+        // Tasks count only during play and only at the console: the client shows a station's glow
+        // within its reach, so a command from elsewhere is refused before anything changes.
+        if (!this.inPlayPhase()) {
+          throw new InvalidParametersError(TASK_NOT_IN_PLAY_MESSAGE);
+        }
+        const taskConsole = taskConsoleOf(moveData.taskID);
+        if (!taskConsole) {
+          throw new InvalidParametersError(UNKNOWN_TASK_STATION_MESSAGE);
+        }
+        const workerLocation = this._host.estimatedLocationOf(move.playerID);
+        if (!workerLocation) {
+          throw new InvalidParametersError(POSITION_UNKNOWN_MESSAGE);
+        }
+        if (!isWithinTaskReach(workerLocation, taskConsole)) {
+          throw new InvalidParametersError(TASK_OUT_OF_RANGE_MESSAGE);
+        }
 
         this._taskManager.markStationComplete(move.playerID, moveData.taskID);
 
@@ -843,6 +871,15 @@ export default class ImpostorGame
         const remaining = this._emergencyMeetingsRemaining.get(move.playerID) ?? 0;
         if (remaining <= 0) {
           throw new InvalidParametersError('No emergency meetings remaining');
+        }
+        // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+        // Only at the button: the client shows it within its reach of the meeting table.
+        const callerLocation = this._host.estimatedLocationOf(move.playerID);
+        if (!callerLocation) {
+          throw new InvalidParametersError(POSITION_UNKNOWN_MESSAGE);
+        }
+        if (!isWithinEmergencyReach(callerLocation)) {
+          throw new InvalidParametersError(EMERGENCY_BUTTON_OUT_OF_RANGE_MESSAGE);
         }
         this._emergencyMeetingsRemaining.set(move.playerID, remaining - 1);
         this._sendPrivateStateForPlayer(move.playerID);

@@ -293,7 +293,9 @@ describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
       getEventListener(p1.socket, 'chatMessage')(message);
       expect(chatSentTo(p2)).toHaveLength(0);
       expect(chatSentTo(q1)).toHaveLength(0);
-      expect(chatSentTo(p1)).toEqual([message]);
+      // The server writes the sender's user name as author (G19)
+      const relayed = { ...message, author: p1.userName };
+      expect(chatSentTo(p1)).toEqual([relayed]);
 
       // Cabinet 1 calls a meeting
       town.setMeetingActiveForArea('Arcade1', true);
@@ -304,11 +306,11 @@ describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
       getEventListener(p1.socket, 'chatMessage')(message);
 
       // p2 (Cabinet 1) receives the message
-      expect(chatSentTo(p2)).toEqual([message]);
+      expect(chatSentTo(p2)).toEqual([relayed]);
       // q1 (Cabinet 2) does NOT receive the message
       expect(chatSentTo(q1)).toHaveLength(0);
       // p1 (author) receives its own message echoed
-      expect(chatSentTo(p1)).toEqual([message]);
+      expect(chatSentTo(p1)).toEqual([relayed]);
 
       // Message from q1 in Cabinet 2 (not in meeting) is still blocked
       p1.socket.emit.mockClear();
@@ -325,7 +327,7 @@ describe('Town Multi-Machine Arcade Sessions (Task DS-9)', () => {
       getEventListener(q1.socket, 'chatMessage')(qMessage);
       expect(chatSentTo(q2)).toHaveLength(0);
       expect(chatSentTo(p1)).toHaveLength(0);
-      expect(chatSentTo(q1)).toEqual([qMessage]);
+      expect(chatSentTo(q1)).toEqual([{ ...qMessage, author: q1.userName }]);
     });
 
     it('Isolates task visual effects to the same match area', () => {

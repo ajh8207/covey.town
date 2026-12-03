@@ -71,6 +71,17 @@ describe('GhostShields', () => {
     const edge = { x: 100 + SHIELD_REACH_PX, y: 100 };
     expect(() => shields.protect(request({ targetLocation: edge }))).not.toThrow();
   });
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  it('Refuses a position that is not a number (NaN), so a broken estimate cannot shield', () => {
+    const broken = { x: NaN, y: 100 };
+    expect(() => shields.protect(request({ targetLocation: broken }))).toThrow(
+      SHIELD_OUT_OF_REACH_MESSAGE,
+    );
+    expect(() => shields.protect(request({ ghostLocation: { x: 100, y: NaN } }))).toThrow(
+      SHIELD_OUT_OF_REACH_MESSAGE,
+    );
+    expect(shields.hasUsed('ghost')).toBe(false);
+  });
   it('Stops one kill: the shield breaks on it, and a second kill gets through', () => {
     shields.protect(request());
     expect(shields.breakIfShielded('crew', NOW + 500)).toBe(true);
