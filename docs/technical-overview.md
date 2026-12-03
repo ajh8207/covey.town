@@ -138,6 +138,9 @@ sequenceDiagram
 
 ## 3. Visibility Layer, Movement & Elimination Engine (Task 4.B2)
 
+The full section on this layer (every emit path, public and private state, `forceMove`, the kill
+flow, two diagrams) is in [`visibility-and-kill-flow.md`](visibility-and-kill-flow.md).
+
 The visibility system guarantees that living crewmates cannot see or hear eliminated players
 (ghosts), while ghosts and spectators can observe all participants across the ship.
 

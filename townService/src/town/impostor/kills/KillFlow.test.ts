@@ -489,6 +489,11 @@ describe('KillFlow', () => {
       { name: 'killer is not in the match', message: KILL_NOT_ALLOWED, killerID: TOWN_PLAYER_ID },
       { name: 'killer targets themself', message: KILL_INVALID_TARGET, victimID: KILLER_ID },
       {
+        name: 'victim is another Impostor',
+        message: KILL_INVALID_TARGET,
+        victimID: OTHER_IMPOSTOR_ID,
+      },
+      {
         name: 'victim is dead',
         message: KILL_INVALID_TARGET,
         setUp: () => {
@@ -606,6 +611,42 @@ describe('KillFlow', () => {
       expect(callNames().filter(eachName => eachName === 'host.forceMove')).toHaveLength(1);
       expect(callNames().filter(eachName => eachName === 'host.resyncPositions')).toHaveLength(1);
       expect(roster.cooldowns.size).toBe(1);
+    });
+  });
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  describe('an Impostor aiming at another Impostor (DS-16)', () => {
+    it('Is rejected by the default validator, which has no extra check', () => {
+      expect(rejectionOf(KILLER_ID, OTHER_IMPOSTOR_ID)).toBe(KILL_INVALID_TARGET);
+    });
+    it('Changes nothing: no death, no body, no cooldown, no move, no resync', () => {
+      rejectionOf(KILLER_ID, OTHER_IMPOSTOR_ID);
+      const names = callNames();
+      ['roster.markDead', 'roster.addBody', 'roster.setKillCooldownEndsAt'].forEach(eachName =>
+        expect(names).not.toContain(eachName),
+      );
+      ['host.forceMove', 'host.resyncPositions', 'host.sendPrivateState'].forEach(eachName =>
+        expect(names).not.toContain(eachName),
+      );
+      expect(roster.living.has(OTHER_IMPOSTOR_ID)).toBe(true);
+      expect(roster.bodies).toEqual([]);
+      expect(roster.cooldowns.size).toBe(0);
+    });
+    it('Says the same thing when the partner is out of range or the killer is on cooldown', () => {
+      const answers = [rejectionOf(KILLER_ID, OTHER_IMPOSTOR_ID)];
+      host.locations.set(OTHER_IMPOSTOR_ID, { ...victimAt, x: 9000 });
+      answers.push(rejectionOf(KILLER_ID, OTHER_IMPOSTOR_ID));
+      roster.cooldowns.set(KILLER_ID, START_MS + 5000);
+      answers.push(rejectionOf(KILLER_ID, OTHER_IMPOSTOR_ID));
+      host.locations.delete(OTHER_IMPOSTOR_ID);
+      answers.push(rejectionOf(KILLER_ID, OTHER_IMPOSTOR_ID));
+      expect(answers).toEqual(Array(4).fill(KILL_INVALID_TARGET));
+    });
+    it('Still lets the same Impostor kill a Crewmate afterwards', () => {
+      rejectionOf(KILLER_ID, OTHER_IMPOSTOR_ID);
+      expect(rejectionOf(KILLER_ID, VICTIM_ID)).toBeUndefined();
+      expect(roster.living.has(OTHER_IMPOSTOR_ID)).toBe(true);
+      expect(roster.bodies).toHaveLength(1);
     });
   });
 

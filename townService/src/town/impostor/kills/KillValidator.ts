@@ -120,6 +120,15 @@ function victimVentingRejection(context: KillContext): string | undefined {
   return context.ventingPlayerIDs?.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
 }
 
+/**
+ * DS-16: an Impostor may not kill another Impostor, dead or alive. It sits before the position,
+ * cooldown and range checks, so refusing such a target never tells the killer that they were in
+ * range or off cooldown.
+ */
+function impostorVictimRejection(context: KillContext): string | undefined {
+  return context.impostorIDs.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
+}
+
 function unknownPositionRejection(context: KillContext): string | undefined {
   return context.killerLocation === undefined || context.victimLocation === undefined
     ? KILL_POSITION_UNKNOWN
@@ -157,6 +166,7 @@ const BUILT_IN_CHECKS: ReadonlyArray<KillCheck> = [
   selfKillRejection,
   victimAliveRejection,
   victimVentingRejection,
+  impostorVictimRejection,
   unknownPositionRejection,
   cooldownRejection,
   rangeRejection,
@@ -171,35 +181,49 @@ const BUILT_IN_CHECKS: ReadonlyArray<KillCheck> = [
  * 1. the game is in the play phase (`KILL_WRONG_PHASE`);
  * 2. the killer is alive (`KILL_NOT_ALLOWED`);
  * 3. the killer is an Impostor (`KILL_NOT_ALLOWED`);
- * 4. the victim is not the killer (`KILL_INVALID_TARGET`);
- * 5. the victim is alive (`KILL_INVALID_TARGET`);
- * 6. both positions are known (`KILL_POSITION_UNKNOWN`);
- * 7. the cooldown has ended, at the exact end time or later (`KILL_ON_COOLDOWN`);
- * 8. the straight-line distance is at most the kill distance (`KILL_OUT_OF_RANGE`).
+ * 4. the killer is not hidden in a vent (`KILL_NOT_ALLOWED`, DS-5);
+ * 5. the victim is not the killer (`KILL_INVALID_TARGET`);
+ * 6. the victim is alive (`KILL_INVALID_TARGET`);
+ * 7. the victim is not hidden in a vent (`KILL_INVALID_TARGET`, DS-5);
+ * 8. the victim is not an Impostor (`KILL_INVALID_TARGET`, DS-16);
+ * 9. both positions are known (`KILL_POSITION_UNKNOWN`);
+ * 10. the cooldown has ended, at the exact end time or later (`KILL_ON_COOLDOWN`);
+ * 11. the straight-line distance is at most the kill distance (`KILL_OUT_OF_RANGE`).
  *
  * The order is a privacy rule, in two parts. The phase and the killer's own standing come before
  * anything that looks at a position or a cooldown, so a Crewmate who tries to kill during play
  * always gets `KILL_NOT_ALLOWED` and learns nothing about ranges, however far away or unknown the
- * target is. And a dead or absent victim is rejected before any position is looked at, so a
- * reply never tells a living player how far away a ghost is.
+ * target is. And a dead, hidden or Impostor victim is rejected before any position or cooldown
+ * is looked at, so a reply never tells a living player how far away a ghost is, and an Impostor
+ * who aims at a partner never learns whether they were in range or off cooldown.
  *
  * Anything that is not a number in the cooldown or range inputs is rejected, never accepted.
  *
- * Further rules plug in through the constructor as {@link KillCheck} functions. DS-16 still adds
- * "no Impostor victims" and "simultaneous kills count once" this way. They run after the
- * built-in checks, in the order given, and only for a kill that passed all of them. A rule that
- * needs more than the context holds closes over the session (the way a `VisibilityRule` closes
- * over its roster) and returns a message constant of its own:
+ * The three DS-16 rules are enforced like this:
+ * - Impostors cannot eliminate other Impostors: the built-in check 8 above.
+ * - Nobody can be eliminated during a meeting: `inPlayPhase` is false while a meeting runs, so
+ *   check 1 rejects every request with `KILL_WRONG_PHASE`, whoever the killer and the victim are.
+ * - Simultaneous eliminations of the same player register once: a successful kill removes the
+ *   victim from `livingPlayerIDs`, so check 6 rejects the next request on that victim. Node runs
+ *   one socket handler at a time, so two requests that arrive "at the same moment" are still
+ *   judged one after the other: the first one kills, the second one is rejected, and there is
+ *   exactly one body.
+ *
+ * Further rules plug in through the constructor as {@link KillCheck} functions. They run after
+ * the built-in checks, in the order given, and only for a kill that passed all of them. A rule
+ * that needs more than the context holds closes over the session (the way a `VisibilityRule`
+ * closes over its roster) and returns a message constant of its own:
  *
  * ```ts
- * const noImpostorVictims: KillCheck = context =>
- *   context.impostorIDs.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
- * const validator = new KillValidator([noImpostorVictims]);
+ * const noKillsOnWitnesses: KillCheck = context =>
+ *   witnessIDs.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
+ * const validator = new KillValidator([noKillsOnWitnesses]);
  * ```
  *
  * Because extra checks run last, one of their rejections also tells the killer that they are in
  * range and off cooldown. A rule that must not reveal that, such as hiding a venting Impostor
- * (DS-5), has to be a built-in check placed before the range check, not an extra check.
+ * (DS-5) or refusing an Impostor victim (DS-16), has to be a built-in check placed before the
+ * range check, not an extra check.
  */
 export default class KillValidator {
   private readonly _checks: ReadonlyArray<KillCheck>;

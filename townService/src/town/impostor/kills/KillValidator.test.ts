@@ -99,6 +99,11 @@ const BREAKERS: ReadonlyArray<Breaker> = [
     apply: context => withoutPlayer(context, VICTIM_ID),
   },
   {
+    name: 'victim is an Impostor',
+    message: KILL_INVALID_TARGET,
+    apply: context => ({ ...context, impostorIDs: new Set([...context.impostorIDs, VICTIM_ID]) }),
+  },
+  {
     name: 'killer position is unknown',
     message: KILL_POSITION_UNKNOWN,
     apply: context => ({ ...context, killerLocation: undefined }),
@@ -235,9 +240,9 @@ describe('KillValidator', () => {
       const context = validContext({ impostorIDs: new Set([BYSTANDER_ID, KILLER_ID]) });
       expect(rejectionOf(validator, context)).toBeUndefined();
     });
-    it('Does not stop an Impostor from targeting another Impostor (a later DS-16 rule)', () => {
+    it('Stops an Impostor from targeting another Impostor (DS-16)', () => {
       const context = validContext({ impostorIDs: new Set([KILLER_ID, VICTIM_ID]) });
-      expect(rejectionOf(validator, context)).toBeUndefined();
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
     });
     it('Still rejects a dead Impostor, who stays listed in impostorIDs', () => {
       const context = withoutPlayer(validContext(), KILLER_ID);
@@ -315,6 +320,59 @@ describe('KillValidator', () => {
         victimLocation: at(9000, 9000),
       };
       expect(rejectionOf(validator, context)).toBe(KILL_NOT_ALLOWED);
+    });
+  });
+
+  describe('victim is not an Impostor (DS-16)', () => {
+    const bothImpostors = (overrides: Partial<KillContext> = {}): KillContext =>
+      validContext({ impostorIDs: new Set([KILLER_ID, VICTIM_ID]), ...overrides });
+
+    it('Rejects an Impostor victim with KILL_INVALID_TARGET and nothing else wrong', () => {
+      expect(rejectionOf(validator, bothImpostors())).toBe(KILL_INVALID_TARGET);
+    });
+    it('Still passes a Crewmate victim when other Impostors are in the match', () => {
+      const context = validContext({ impostorIDs: new Set([KILLER_ID, 'partner']) });
+      expect(rejectionOf(validator, context)).toBeUndefined();
+    });
+    it.each([
+      ['out of range', { killDistancePx: 1 }],
+      ['far away', { victimLocation: at(9000, 9000) }],
+      ['on cooldown', { killCooldownEndsAtMs: NOW_MS + 5000 }],
+      ['with no position for the victim', { victimLocation: undefined }],
+      [
+        'with no position for either player',
+        { killerLocation: undefined, victimLocation: undefined },
+      ],
+    ] as ReadonlyArray<readonly [string, Partial<KillContext>]>)(
+      'Gives the same answer when the Impostor victim is %s (leaks no range or cooldown)',
+      (_name, overrides) => {
+        expect(rejectionOf(validator, bothImpostors(overrides))).toBe(KILL_INVALID_TARGET);
+      },
+    );
+    it('Gives one answer whatever the range, cooldown and positions are', () => {
+      const answers = [
+        bothImpostors(),
+        bothImpostors({ killDistancePx: 1 }),
+        bothImpostors({ killCooldownEndsAtMs: NOW_MS + 5000 }),
+        bothImpostors({ victimLocation: undefined }),
+      ].map(eachContext => rejectionOf(validator, eachContext));
+      expect(new Set(answers)).toEqual(new Set([KILL_INVALID_TARGET]));
+    });
+    it('Runs before the position, cooldown and range checks but after the phase and killer', () => {
+      expect(rejectionOf(validator, bothImpostors({ inPlayPhase: false }))).toBe(KILL_WRONG_PHASE);
+      const deadKiller = withoutPlayer(bothImpostors(), KILLER_ID);
+      expect(rejectionOf(validator, deadKiller)).toBe(KILL_NOT_ALLOWED);
+      const crewmate = bothImpostors({ impostorIDs: new Set([VICTIM_ID]) });
+      expect(rejectionOf(validator, crewmate)).toBe(KILL_NOT_ALLOWED);
+    });
+    it('Rejects a dead Impostor victim too, who stays listed in impostorIDs', () => {
+      const context = withoutPlayer(bothImpostors(), VICTIM_ID);
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
+    });
+    it('Needs no extra check: the built-in rule rejects without one', () => {
+      const extra = jest.fn<string | undefined, [KillContext]>(() => undefined);
+      expect(rejectionOf(new KillValidator([extra]), bothImpostors())).toBe(KILL_INVALID_TARGET);
+      expect(extra).not.toHaveBeenCalled();
     });
   });
 
@@ -498,6 +556,15 @@ describe('KillValidator', () => {
       const context = withoutPlayer(validContext({ victimLocation: undefined }), VICTIM_ID);
       expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
     });
+    it('Puts an Impostor victim before an unknown position, the cooldown and the range', () => {
+      const context = validContext({
+        impostorIDs: new Set([KILLER_ID, VICTIM_ID]),
+        killerLocation: undefined,
+        killCooldownEndsAtMs: NOW_MS + 5000,
+        killDistancePx: 1,
+      });
+      expect(rejectionOf(validator, context)).toBe(KILL_INVALID_TARGET);
+    });
     it('Puts the cooldown before the range', () => {
       const context = validContext({ killCooldownEndsAtMs: NOW_MS + 1, killDistancePx: 1 });
       expect(rejectionOf(validator, context)).toBe(KILL_ON_COOLDOWN);
@@ -573,26 +640,19 @@ describe('KillValidator', () => {
       extraChecks.push(() => 'added later');
       expect(rejectionOf(extraValidator, validContext())).toBeUndefined();
     });
-    it('Takes the DS-16 checks still to come, one using the context, one the session', () => {
-      // "No Impostor victims" needs only the context. "Simultaneous kills count once" needs
-      // the session's own state, so that check closes over it, runs after the built-in checks
+    it('Takes a rule of the session as an extra check, run after the built-in ones', () => {
+      // A rule that needs the session's own state closes over it, runs after the built-in checks
       // and returns a message of its own.
-      const noImpostorVictims: KillCheck = context =>
-        context.impostorIDs.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
-      const session = { alreadyBeingKilled: new Set<PlayerID>() };
-      const killedOnlyOnce: KillCheck = context =>
-        session.alreadyBeingKilled.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
-      const ds16Validator = new KillValidator([noImpostorVictims, killedOnlyOnce]);
+      const session = { witnessIDs: new Set<PlayerID>() };
+      const noKillsOnWitnesses: KillCheck = context =>
+        session.witnessIDs.has(context.victimID) ? KILL_INVALID_TARGET : undefined;
+      const sessionValidator = new KillValidator([noKillsOnWitnesses]);
 
-      expect(rejectionOf(ds16Validator, validContext())).toBeUndefined();
+      expect(rejectionOf(sessionValidator, validContext())).toBeUndefined();
 
-      session.alreadyBeingKilled.add(VICTIM_ID);
-      expect(rejectionOf(ds16Validator, validContext())).toBe(KILL_INVALID_TARGET);
-      session.alreadyBeingKilled.clear();
-
-      const impostorVictim = validContext({ impostorIDs: new Set([KILLER_ID, VICTIM_ID]) });
-      expect(rejectionOf(ds16Validator, impostorVictim)).toBe(KILL_INVALID_TARGET);
-      expect(rejectionOf(validator, impostorVictim)).toBeUndefined();
+      session.witnessIDs.add(VICTIM_ID);
+      expect(rejectionOf(sessionValidator, validContext())).toBe(KILL_INVALID_TARGET);
+      expect(rejectionOf(validator, validContext())).toBeUndefined();
     });
     it('Does not run an extra check outside the play phase', () => {
       const extra = jest.fn<string | undefined, [KillContext]>(() => undefined);

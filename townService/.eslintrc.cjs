@@ -50,4 +50,12 @@ module.exports = {
       },
     ],
   },
+  overrides: [
+    {
+      // scripts/ holds developer tools (the bot script) that the server build never compiles
+      files: ['scripts/**/*.ts'],
+      parserOptions: { project: './scripts/tsconfig.json' },
+      rules: { 'import/no-extraneous-dependencies': ['error', { devDependencies: true }] },
+    },
+  ],
 };
