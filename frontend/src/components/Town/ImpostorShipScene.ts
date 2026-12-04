@@ -43,6 +43,8 @@ import { isImpostorArea } from '../../types/TypeUtils';
 import TownGameScene from './TownGameScene';
 import { isPageScrollKey } from './gameFullscreen';
 import CrewFigure, { preloadCrewFigure } from '../../classes/impostor/crew/CrewFigure';
+import { lookOf } from '../../classes/impostor/cosmetics/CosmeticsCatalogue';
+import { preloadCosmeticArt } from '../../classes/impostor/cosmetics/CosmeticTextures';
 import { killGapMapPx, preloadCrewKills } from '../../classes/impostor/crew/CrewKill';
 import KillPopup, {
   freeSharpKill,
@@ -624,6 +626,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       },
     );
     preloadCrewFigure(this);
+    preloadCosmeticArt(this);
     preloadCrewKills(this);
     preloadCrewDeath(this);
     preloadKillFloors(this);
@@ -1983,6 +1986,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const intent = this._walkIntent;
     const walking = intent.x !== 0 || intent.y !== 0;
     const walkingNow = walking && !this._openTask() && !this._isPausedForDialog;
+    this._crew?.setLook(lookOf(crewProfiles.profileOf(this._townController.ourPlayer.id)));
     this._crew?.update(
       this._player.x,
       this._player.y + FEET_BELOW_BODY,
@@ -2113,6 +2117,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
                 colour: crewColour(id),
                 name: crewProfiles.displayNameOf(id, player.userName),
                 nameColour: nameTagColour(role, teammates.has(id)),
+                look: lookOf(crewProfiles.profileOf(id)),
               },
             ]
           : [];
@@ -2488,7 +2493,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
       .setAlpha(this._isGhost ? 0.6 : 1)
       .setPosition(
         this._player.x,
-        this._player.y + FEET_BELOW_BODY - this._tuning.figureHeightMapPx - 10,
+        this._player.y +
+          FEET_BELOW_BODY -
+          this._tuning.figureHeightMapPx -
+          (this._crew?.nameLiftPx(this._tuning.figureHeightMapPx) ?? 0) -
+          10,
       );
   }
 

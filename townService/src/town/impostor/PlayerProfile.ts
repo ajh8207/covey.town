@@ -4,6 +4,7 @@
 // here before it is shown to the other players.
 import InvalidParametersError from '../../lib/InvalidParametersError';
 import { ImpostorPlayerProfile } from '../../types/CoveyTownSocket';
+import { COSMETIC_SLOTS, isCosmeticId } from './Cosmetics';
 
 /**
  * How many suit colours there are. A profile's colour is a number from 0 to one less than this.
@@ -22,6 +23,7 @@ const NAME_LIMIT = `${DISPLAY_NAME_MAX_LENGTH} characters`;
 export const PROFILE_NAME_TOO_LONG_MESSAGE = `A display name can have at most ${NAME_LIMIT}`;
 export const PROFILE_NAME_TAKEN_MESSAGE = 'That name is already taken';
 export const PROFILE_COLOUR_INVALID_MESSAGE = 'Invalid suit colour';
+export const PROFILE_COSMETIC_INVALID_MESSAGE = 'Invalid cosmetic';
 
 /**
  * A display name with control characters removed, every run of spaces made one space, and no
@@ -83,5 +85,18 @@ export function checkedProfile(
     }
     checked.colour = colour as number;
   }
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  // Cosmetics are only ever one of the ids the server lists, so a browser cannot pass on a made-up
+  // string (or a huge one) to every other player.
+  COSMETIC_SLOTS.forEach(slot => {
+    const chosen = (profile as Record<string, unknown>)[slot];
+    if (chosen === undefined) {
+      return;
+    }
+    if (!isCosmeticId(slot, chosen)) {
+      throw new InvalidParametersError(PROFILE_COSMETIC_INVALID_MESSAGE);
+    }
+    checked[slot] = chosen;
+  });
   return checked;
 }

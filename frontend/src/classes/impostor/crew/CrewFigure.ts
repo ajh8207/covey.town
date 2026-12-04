@@ -4,6 +4,20 @@
 // multiplied in, so the visor, glass, badge and ink lines never take the colour. A third sprite
 // shows the visor shut over the same frame when the figure blinks.
 import Phaser from 'phaser';
+import { HAT_BASE_Y, hatFit, HAT_SIZE } from '../cosmetics/CosmeticArt';
+import { CosmeticLook, sameLook, visorColour } from '../cosmetics/CosmeticsCatalogue';
+import {
+  ensureHatTextures,
+  ensureItemTexture,
+  ensureSkinTexture,
+  ensureVisorMask,
+  headSpotsOf,
+  petRigTexture,
+  petWalkTexture,
+} from '../cosmetics/CosmeticTextures';
+import CrewPet from '../cosmetics/CrewPet';
+import { gaitOf } from '../cosmetics/PetMotion';
+import { domeTop, hatPlacement, hatRise } from '../cosmetics/HeadAnchors';
 import { applySightMask } from '../vision/SightMask';
 import { CrewBlink, blinkFrameName } from './CrewBlink';
 import {
@@ -102,6 +116,30 @@ export default class CrewFigure {
   /** Where the figure stood last frame, to measure how far it walked */
   private _lastSpot?: { x: number; y: number };
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** What the figure wears and carries: a hat, a visor colour, a suit pattern and a pet */
+  private _look: CosmeticLook = {};
+
+  /** The name of the frame shown now, which the hat is placed by */
+  private _frameName = 'idle_00';
+
+  private _hat?: Phaser.GameObjects.Image;
+
+  /** The part of the hat behind the helmet, for a hat that wraps around the head */
+  private _hatBack?: Phaser.GameObjects.Image;
+
+  /** How far the hat reaches above the antenna, in frame pixels */
+  private _hatRise = 0;
+
+  private _visorSprite?: Phaser.GameObjects.Sprite;
+
+  private _pet?: CrewPet;
+
+  /** What the figure was last told, kept so a pet made later starts the same way */
+  private _shown = { visible: true, alpha: 1 };
+
+  private _mask?: Phaser.Display.Masks.BitmapMask;
+
   /**
    * Builds the figure. The atlases must already be loaded.
    *
@@ -173,6 +211,8 @@ export default class CrewFigure {
       const ghostName = ghostFrameName(this._ghostS);
       this._base.setFrame(ghostName, false, false);
       this._suit.setFrame(ghostName, false, false);
+      this._visorSprite?.setFrame(ghostName, false, false);
+      this._frameName = ghostName;
     } else {
       // The legs follow the ground covered since the last frame, so the steps match the pace.
       // AI assistance: Claude Code, prompted by Kush. The move keeps its direction, so a body
@@ -185,8 +225,11 @@ export default class CrewFigure {
       );
       this._base.setFrame(name, false, false);
       this._suit.setFrame(name, false, false);
+      this._visorSprite?.setFrame(name, false, false);
+      this._frameName = name;
       this._showBlink(name, dtMs);
     }
+    this._placeHat();
     const scale = tuning.figureHeightMapPx / this._figurePx;
     // A ghost hovers above where it stands, bobbing up and down; a walking crewmate hops a little
     // on each step (AI assistance: Claude Code, prompted by Kush). The figure scales about its
@@ -199,6 +242,7 @@ export default class CrewFigure {
     this._root.setScale((this._flipped ? -scale : scale) * hop.scaleX, scale * hop.scaleY);
     this._root.setDepth(0.5 + y / 100000);
     this._lastSpot = { x, y };
+    this._pet?.update(x, y, this._flipped, dtMs, tuning.figureHeightMapPx);
   }
 
   /**
@@ -245,6 +289,9 @@ export default class CrewFigure {
       }
     });
     this._blinkSprite?.setVisible(false);
+    this._applySuit();
+    this._applyVisor();
+    this._syncPet();
   }
 
   /** True while the figure is drawn as the floating ghost. */
@@ -269,7 +316,9 @@ export default class CrewFigure {
    * @param visible whether to draw it
    */
   public setVisible(visible: boolean): void {
+    this._shown.visible = visible;
     this._root.setVisible(visible);
+    this._syncPet();
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -279,7 +328,9 @@ export default class CrewFigure {
    * @param mask the mask, or undefined for none
    */
   public setSightMask(mask: Phaser.Display.Masks.BitmapMask | undefined): void {
+    this._mask = mask;
     applySightMask(this._root, mask);
+    this._pet?.setSightMask(mask);
   }
 
   /**
@@ -288,7 +339,9 @@ export default class CrewFigure {
    * @param alpha from 0 (invisible) to 1 (solid)
    */
   public setAlpha(alpha: number): void {
+    this._shown.alpha = alpha;
     this._root.setAlpha(alpha);
+    this._pet?.setAlpha(alpha);
   }
 
   /**
@@ -308,6 +361,189 @@ export default class CrewFigure {
 
   /** Removes the figure from the scene. */
   public destroy(): void {
+    this._pet?.destroy();
+    this._pet = undefined;
     this._root.destroy();
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Dresses the figure: a hat on the helmet, a visor colour, a pattern on the suit and a pet that
+   * follows it. Only what changed is redone, so this can be called every frame.
+   *
+   * @param look what to wear and carry; anything left out is taken off
+   */
+  public setLook(look: CosmeticLook): void {
+    if (sameLook(look, this._look)) {
+      return;
+    }
+    const before = this._look;
+    this._look = look;
+    if (look.skin !== before.skin) this._applySuit();
+    if (look.visor !== before.visor) this._applyVisor();
+    if (look.hat !== before.hat) this._applyHat();
+    if (look.pet !== before.pet) this._applyPet();
+  }
+
+  /**
+   * How far the figure's name must be raised so its hat does not cover it.
+   *
+   * @param figureHeightMapPx the figure's height on the map
+   * @returns the extra height, in map pixels
+   */
+  public nameLiftPx(figureHeightMapPx: number): number {
+    return (this._hatRise * figureHeightMapPx) / this._figurePx;
+  }
+
+  /** The atlas the frame being shown comes from. */
+  private get _atlasKey(): string {
+    return this._ghost ? CREW_GHOST_KEY : CREW_FIGURE_KEY;
+  }
+
+  /** Puts the suit mask with the chosen pattern on the suit layer (the plain one for a ghost). */
+  private _applySuit(): void {
+    const plain = this._ghost ? CREW_GHOST_SUIT_KEY : CREW_SUIT_KEY;
+    const key =
+      !this._ghost && this._look.skin
+        ? ensureSkinTexture(this._scene, CREW_SUIT_KEY, this._look.skin) ?? plain
+        : plain;
+    if (this._suit.texture.key !== key) {
+      this._suit.setTexture(key, this._frameName);
+      this._suit.setOrigin(this._base.originX, this._base.originY);
+    }
+  }
+
+  /** Lays the chosen visor colour over the glass, or takes it off. */
+  private _applyVisor(): void {
+    const colour = visorColour(this._look.visor);
+    const key = colour === undefined ? undefined : ensureVisorMask(this._scene, this._atlasKey);
+    if (colour === undefined || !key) {
+      this._visorSprite?.setVisible(false);
+      return;
+    }
+    if (!this._visorSprite) {
+      this._visorSprite = new Phaser.GameObjects.Sprite(this._scene, 0, 0, key, this._frameName);
+      // above the suit, below the blink, so a blink still closes the visor
+      this._root.addAt(this._visorSprite, 2);
+    } else if (this._visorSprite.texture.key !== key) {
+      this._visorSprite.setTexture(key, this._frameName);
+    }
+    this._visorSprite
+      .setOrigin(this._base.originX, this._base.originY)
+      .setTint(colour)
+      .setVisible(true);
+  }
+
+  /** Puts the chosen hat on the helmet, or takes it off. */
+  private _applyHat(): void {
+    const textures = this._look.hat ? ensureHatTextures(this._scene, this._look.hat) : undefined;
+    if (this._hat?.texture.key === textures?.front) {
+      return;
+    }
+    this._hat?.destroy();
+    this._hatBack?.destroy();
+    this._hat = undefined;
+    this._hatBack = undefined;
+    this._hatRise = 0;
+    if (!textures) {
+      return;
+    }
+    const make = (key: string) =>
+      new Phaser.GameObjects.Image(this._scene, 0, 0, key).setOrigin(0.5, HAT_BASE_Y / HAT_SIZE);
+    this._hat = make(textures.front);
+    // the front last, so it is drawn over everything else on the figure; the back first, so the
+    // helmet is drawn over it and the hat wraps around the head
+    this._root.add(this._hat);
+    if (textures.back) {
+      this._hatBack = make(textures.back);
+      this._root.addAt(this._hatBack, 0);
+    }
+    this._placeHat();
+    this._measureHatRise();
+  }
+
+  /**
+   * Puts the hat where the helmet is in the frame being shown. One scale for both directions, so a
+   * hat is never stretched; it turns a little with the head, and moves with the figure's own
+   * squash and flip because it is part of the figure.
+   */
+  private _placeHat(): void {
+    const hat = this._hat;
+    const fit = this._look.hat ? hatFit[this._look.hat] : undefined;
+    const spot = headSpotsOf(this._scene, this._atlasKey).get(this._frameName);
+    this._showAntenna(!(hat && fit?.hidesAntenna && spot), spot);
+    if (!hat || !fit || !spot) {
+      hat?.setVisible(false);
+      this._hatBack?.setVisible(false);
+      return;
+    }
+    const place = hatPlacement(spot, fit.fitWidth, fit.dy);
+    const frame = this._base.frame;
+    [hat, this._hatBack].forEach(layer =>
+      layer
+        ?.setVisible(true)
+        .setPosition(
+          place.x - this._base.originX * frame.realWidth,
+          place.y - this._base.originY * frame.realHeight,
+        )
+        .setRotation(place.rotation)
+        .setScale((place.scale * HAT_SIZE) / layer.height),
+    );
+  }
+
+  /**
+   * Draws the figure with or without its antenna: a hat worn over the whole helmet hides it. The
+   * frame is cropped at the top of the dome, so nothing else changes.
+   */
+  private _showAntenna(show: boolean, spot: { baseY: number; width: number } | undefined): void {
+    const layers = [this._base, this._suit, this._visorSprite];
+    if (show || !spot) {
+      layers.forEach(layer => layer?.isCropped && layer.setCrop());
+      return;
+    }
+    const top = domeTop({ x: 0, tilt: 0, ...spot });
+    const { frame } = this._base;
+    layers.forEach(layer => layer?.setCrop(0, top, frame.realWidth, frame.realHeight - top));
+  }
+
+  /** Works out once per hat how far it reaches above the antenna, from the standing frame. */
+  private _measureHatRise(): void {
+    const fit = this._look.hat ? hatFit[this._look.hat] : undefined;
+    const spot = headSpotsOf(this._scene, CREW_FIGURE_KEY).get('idle_00');
+    const { frame } = this._base;
+    this._hatRise =
+      fit && spot
+        ? hatRise(
+            hatPlacement(spot, fit.fitWidth, fit.dy),
+            HAT_BASE_Y - fit.topY,
+            this._base.originY * frame.realHeight - this._figurePx,
+          )
+        : 0;
+  }
+
+  /** Gives the figure the chosen pet, or takes it away. */
+  private _applyPet(): void {
+    this._pet?.destroy();
+    this._pet = undefined;
+    const key = this._look.pet ? ensureItemTexture(this._scene, 'pet', this._look.pet) : undefined;
+    if (!key) {
+      return;
+    }
+    const id = this._look.pet ?? '';
+    this._pet = new CrewPet(
+      this._scene,
+      key,
+      gaitOf(id),
+      petWalkTexture(this._scene, id),
+      petRigTexture(this._scene, id),
+    );
+    this._pet.setAlpha(this._shown.alpha);
+    this._pet.setSightMask(this._mask);
+    this._syncPet();
+  }
+
+  /** A pet shows exactly when its owner does, and not while the owner is a ghost. */
+  private _syncPet(): void {
+    this._pet?.setVisible(this._shown.visible && !this._ghost && this._lastSpot !== undefined);
   }
 }

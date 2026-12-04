@@ -4,6 +4,7 @@
 // move, are the pure rules in ShipMotion.ts.
 import Phaser from 'phaser';
 import { PlayerID, PlayerLocation } from '../../../types/CoveyTownSocket';
+import { CosmeticLook } from '../cosmetics/CosmeticsCatalogue';
 import { KIT_BODY_FONT } from '../hud/KitStyle';
 import SightMask, { fullSight, applySightMask } from '../vision/SightMask';
 import CrewFigure from './CrewFigure';
@@ -26,6 +27,8 @@ export interface RemoteCrewmate {
   nameColour: string;
   /** Whether to draw them see-through, as a ghost */
   ghost: boolean;
+  /** Their hat, pet, visor and suit pattern, if they chose any */
+  look?: CosmeticLook;
 }
 
 /** A crewmate on screen. */
@@ -152,6 +155,7 @@ export default class RemoteCrew {
     }
     const feetY = pose.y + this._feetBelowBody;
     drawn.figure.setGhost(crewmate.ghost);
+    drawn.figure.setLook(crewmate.look ?? {});
     drawn.figure.update(pose.x, feetY, dtMs, pose.intentX, pose.walking, tuning);
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
     const sight = this._fullSight ? fullSight : this._sight?.drawFor(pose) ?? fullSight;
@@ -169,7 +173,10 @@ export default class RemoteCrew {
     drawn.tag
       .setVisible(sight.visible)
       .setAlpha((crewmate.ghost ? 0.6 : 1) * sight.alpha)
-      .setPosition(pose.x, feetY - tuning.figureHeightMapPx - 10);
+      .setPosition(
+        pose.x,
+        feetY - tuning.figureHeightMapPx - drawn.figure.nameLiftPx(tuning.figureHeightMapPx) - 10,
+      );
     applySightMask(drawn.tag, sight.mask);
   }
 

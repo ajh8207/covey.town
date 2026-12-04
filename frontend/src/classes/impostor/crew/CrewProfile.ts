@@ -4,6 +4,7 @@
 // browser shows the same names and colours. This player's own choices are also kept here from
 // the moment they are made, so the screen changes at once while the server is being told.
 import { ImpostorPlayerProfile } from '../../../types/CoveyTownSocket';
+import { COSMETIC_SLOTS, CosmeticSlot, isCosmeticId } from '../cosmetics/CosmeticsCatalogue';
 import { CREW_COLOURS, chooseCrewColour } from './CrewLook';
 
 /** The longest display name allowed, in characters: the server's DISPLAY_NAME_MAX_LENGTH. */
@@ -45,11 +46,15 @@ export function cleanDisplayName(raw: string): string {
  *
  * @param a one profile
  * @param b the other, or undefined for a player with no profile
- * @returns true if both have the same name and colour
+ * @returns true if both have the same name, colour and cosmetics
  */
 export function sameProfile(a: CrewProfile, b: CrewProfile | undefined): boolean {
   const name = (profile: CrewProfile | undefined) => profile?.displayName?.trim() ?? '';
-  return name(a) === name(b) && a.colour === b?.colour;
+  return (
+    name(a) === name(b) &&
+    a.colour === b?.colour &&
+    COSMETIC_SLOTS.every(slot => a[slot] === b?.[slot])
+  );
 }
 
 /** Keeps every player's choices and tells listeners when one changes. */
@@ -100,12 +105,10 @@ export class CrewProfileStore {
    * @param raw the text from the name box
    */
   public setDisplayName(playerID: string, raw: string): void {
-    const { colour } = this.profileOf(playerID);
+    const rest: CrewProfile = { ...this.profileOf(playerID) };
+    delete rest.displayName;
     const displayName = cleanDisplayName(raw);
-    this._own.set(playerID, {
-      ...(displayName ? { displayName } : {}),
-      ...(colour !== undefined ? { colour } : {}),
-    });
+    this._own.set(playerID, displayName ? { ...rest, displayName } : rest);
     this._notify();
   }
 
@@ -122,6 +125,25 @@ export class CrewProfileStore {
     }
     this._own.set(playerID, { ...this.profileOf(playerID), colour });
     this._repaint(playerID);
+    this._notify();
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Sets one cosmetic of a player in this browser: a hat, pet, visor, skin or name plate. An id
+   * that is not a real item of that slot is ignored; undefined takes the cosmetic off.
+   *
+   * @param playerID the player's ID
+   * @param slot which kind of cosmetic
+   * @param id the item's id, or undefined for none
+   */
+  public setCosmetic(playerID: string, slot: CosmeticSlot, id: string | undefined): void {
+    if (id !== undefined && !isCosmeticId(slot, id)) {
+      return;
+    }
+    const rest: CrewProfile = { ...this.profileOf(playerID) };
+    delete rest[slot];
+    this._own.set(playerID, id === undefined ? rest : { ...rest, [slot]: id });
     this._notify();
   }
 

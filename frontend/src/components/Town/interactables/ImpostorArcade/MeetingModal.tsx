@@ -30,6 +30,8 @@ import {
   useFitScale,
 } from './GraveyardKit';
 import CrewPortrait from './CrewPortrait';
+import { lookOf } from '../../../../classes/impostor/cosmetics/CosmeticsCatalogue';
+import { nameplateStyle } from '../../../../classes/impostor/cosmetics/Nameplates';
 
 /** The tablet art's size, in pixels. Everything on it is laid out in these pixels, then scaled. */
 const TABLET_WIDTH = 1280;
@@ -312,8 +314,19 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
                         data-testid={`vote-portrait-${player.id}`}>
                         {/* AI assistance: written with Claude Code, prompted by Kush; see the PR
                             discussion. The crewmate in their suit colour, head and chest. */}
-                        <Box as='span' display='block' position='absolute' left='6px' top='3px'>
-                          <CrewPortrait colour={crewColourCss(player.id)} height='64px' />
+                        {/* with a hat the crewmate is drawn smaller and lower, so that the
+                            round window never cuts the hat off */}
+                        <Box
+                          as='span'
+                          display='block'
+                          position='absolute'
+                          left={crewProfiles.profileOf(player.id).hat ? '11px' : '6px'}
+                          top={crewProfiles.profileOf(player.id).hat ? '19px' : '3px'}>
+                          <CrewPortrait
+                            colour={crewColourCss(player.id)}
+                            height={crewProfiles.profileOf(player.id).hat ? '48px' : '64px'}
+                            look={lookOf(crewProfiles.profileOf(player.id))}
+                          />
                         </Box>
                       </Box>
                       <Text
@@ -322,14 +335,27 @@ export default function MeetingModal({ controller }: MeetingModalProps): JSX.Ele
                         left='98px'
                         top={note ? '17px' : '31px'}
                         maxW='300px'
-                        overflow='hidden'
+                        // a name plate shortens the name itself; cutting here would flatten
+                        // the plate's ends and square off its glow
+                        overflow={
+                          !isDead && crewProfiles.profileOf(player.id).nameplate
+                            ? 'visible'
+                            : 'hidden'
+                        }
                         textOverflow='ellipsis'
                         whiteSpace='nowrap'
                         fontSize='24px'
                         fontWeight={700}
                         lineHeight={1.2}
                         color={isDead ? kitColours.muted : kitColours.cream}>
-                        {crewProfiles.displayNameOf(player.id, player.userName)}
+                        <Box
+                          as='span'
+                          style={nameplateStyle(
+                            isDead ? undefined : crewProfiles.profileOf(player.id).nameplate,
+                          )}
+                          data-testid={`vote-name-${player.id}`}>
+                          {crewProfiles.displayNameOf(player.id, player.userName)}
+                        </Box>
                       </Text>
                       {note && (
                         <Text

@@ -257,3 +257,51 @@ describe('LobbyScreen', () => {
     });
   });
 });
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+describe('LobbyScreen wardrobe', () => {
+  let session: FakeSession;
+
+  beforeEach(() => {
+    crewProfiles.clear();
+    session = new FakeSession();
+    const town = { ourPlayer: { id: OUR_ID, userName: 'user-ours' }, inShipScene: true };
+    render(
+      <ChakraProvider>
+        <TownControllerContext.Provider value={town as unknown as TownController}>
+          <LobbyScreen controller={session as unknown as ImpostorSessionController} />
+        </TownControllerContext.Provider>
+      </ChakraProvider>,
+    );
+    act(() => lobbyUi.open());
+  });
+
+  afterEach(() => {
+    act(() => lobbyUi.close());
+    crewProfiles.clear();
+  });
+
+  it('sends the picked cosmetics to the server with the rest of the profile', async () => {
+    fireEvent.click(screen.getByTestId('lobby-wardrobe'));
+    fireEvent.click(await screen.findByTestId('wardrobe-item-hat-witch'));
+    fireEvent.click(screen.getByTestId('wardrobe-tab-pet'));
+    fireEvent.click(screen.getByTestId('wardrobe-item-pet-bat'));
+    await waitFor(
+      () =>
+        expect(session.setProfile).toHaveBeenLastCalledWith({
+          hat: 'witch',
+          pet: 'bat',
+        }),
+      { timeout: PROFILE_SEND_DELAY_MS + 2000 },
+    );
+    // the CI runner renders the wardrobe more slowly than the default 5 s allows (Gurdeep's review)
+  }, 10000);
+
+  it('takes a cosmetic off again with None', async () => {
+    fireEvent.click(screen.getByTestId('lobby-wardrobe'));
+    fireEvent.click(await screen.findByTestId('wardrobe-item-hat-crown'));
+    expect(crewProfiles.profileOf(OUR_ID).hat).toBe('crown');
+    fireEvent.click(screen.getByTestId('wardrobe-item-hat-none'));
+    expect(crewProfiles.profileOf(OUR_ID).hat).toBeUndefined();
+  });
+});

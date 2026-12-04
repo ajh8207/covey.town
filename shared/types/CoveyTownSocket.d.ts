@@ -581,6 +581,17 @@ export interface ImpostorPlayerProfile {
   displayName?: string;
   /** The suit colour, as a position in the crew colour list (0 to 9) */
   colour?: number;
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** The hat chosen: an item id from the cosmetics list (see townService Cosmetics.ts) */
+  hat?: string;
+  /** The pet that follows the player */
+  pet?: string;
+  /** The visor colour */
+  visor?: string;
+  /** The suit pattern, laid over the suit colour */
+  skin?: string;
+  /** The style of the plate behind the player's name in meetings */
+  nameplate?: string;
 }
 /**
  * Command to set the sending player's own profile. Only allowed in the lobby, before a match

@@ -22,6 +22,7 @@ import {
 } from '@chakra-ui/react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CREW_COLOURS } from '../../../../classes/impostor/crew/CrewLook';
+import { COSMETIC_SLOTS, lookOf } from '../../../../classes/impostor/cosmetics/CosmeticsCatalogue';
 import {
   CREW_COLOUR_NAMES,
   DISPLAY_NAME_MAX,
@@ -46,9 +47,13 @@ import {
   kitStampIn,
 } from './GraveyardKit';
 import CrewPortrait from './CrewPortrait';
+import Wardrobe from './Wardrobe';
 
 /** How tall a crewmate stands in the line-up. */
-const CREW_HEIGHT = 'clamp(84px, 19vh, 200px)';
+const CREW_HEIGHT = 'clamp(74px, 16vh, 180px)';
+
+/** Room kept above the line-up for the tallest hat, so no hat is cut off. */
+const HAT_HEADROOM = '9vh';
 
 /** A slow breath up and down, so the line-up never stands still. */
 const crewBob = keyframes`
@@ -154,6 +159,8 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
     };
   }, [controller, refresh]);
 
+  const [isWardrobeOpen, setWardrobeOpen] = useState(false);
+
   const ourID = townController.ourPlayer.id;
   const ourUserName = townController.ourPlayer.userName;
   const players = controller.players;
@@ -172,7 +179,9 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
   const isShared = wanted !== undefined && sameProfile(wanted, controller.profiles[ourID]);
   const wantedKey =
     wanted && inLobby && !isShared
-      ? `${controller.instanceID}|${wanted.displayName?.trim() ?? ''}|${wanted.colour ?? ''}`
+      ? `${controller.instanceID}|${wanted.displayName?.trim() ?? ''}|${
+          wanted.colour ?? ''
+        }|${COSMETIC_SLOTS.map(slot => wanted[slot] ?? '').join('|')}`
       : undefined;
   useEffect(() => {
     if (!inLobby) {
@@ -188,6 +197,9 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
         .setProfile({
           ...(displayName ? { displayName } : {}),
           ...(wanted.colour !== undefined ? { colour: wanted.colour } : {}),
+          ...Object.fromEntries(
+            COSMETIC_SLOTS.flatMap(slot => (wanted[slot] ? [[slot, wanted[slot]]] : [])),
+          ),
         })
         .catch((err: unknown) => {
           sentProfile.current = undefined;
@@ -319,6 +331,7 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
                     spacingY={2}
                     h='100%'
                     p={3}
+                    pt={HAT_HEADROOM}
                     alignItems='end'
                     aria-label='crew in the lobby'>
                     {Array.from({ length: maxPlayers }, (_unused, seat) => {
@@ -355,6 +368,8 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
                               <CrewPortrait
                                 colour={crewColourCss(player.id)}
                                 height={CREW_HEIGHT}
+                                look={lookOf(crewProfiles.profileOf(player.id))}
+                                showPet
                               />
                             </Box>
                           </Box>
@@ -385,8 +400,13 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
                   overflowY='auto'>
                   <Box {...wellProps}>
                     <Heading {...wellTitleProps}>YOUR SUIT</Heading>
-                    <HStack spacing={3} align='center'>
-                      <CrewPortrait colour={ourColour} height='78px' />
+                    <HStack spacing={3} align='flex-end'>
+                      <CrewPortrait
+                        colour={ourColour}
+                        height='78px'
+                        look={lookOf(ourProfile)}
+                        headroom
+                      />
                       <FormControl>
                         <FormLabel {...kitLabel}>Display name</FormLabel>
                         <Input
@@ -431,8 +451,22 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
                         );
                       })}
                     </SimpleGrid>
+                    <Button
+                      {...kitButtonProps('amber', 40)}
+                      w='100%'
+                      mt={3}
+                      onClick={() => setWardrobeOpen(true)}
+                      data-testid='lobby-wardrobe'>
+                      Wardrobe
+                    </Button>
+                    <Wardrobe
+                      isOpen={isWardrobeOpen}
+                      onClose={() => setWardrobeOpen(false)}
+                      playerID={ourID}
+                      playerName={crewProfiles.displayNameOf(ourID, ourUserName)}
+                    />
                     <Text fontSize='xs' color={kitColours.muted} mt={2}>
-                      Everyone sees your name and colour.
+                      Everyone sees your name, colour and cosmetics.
                     </Text>
                   </Box>
 

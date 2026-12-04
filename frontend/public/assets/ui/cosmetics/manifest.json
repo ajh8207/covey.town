@@ -1,0 +1,42 @@
+{
+  "hats": [
+    "witch",
+    "pumpkin",
+    "crown",
+    "beanie",
+    "catears",
+    "halo",
+    "chef",
+    "cowboy",
+    "tophat",
+    "headphones",
+    "sprout",
+    "party"
+  ],
+  "pets": [
+    "ghostling",
+    "bat",
+    "blackcat",
+    "pumpkinpal",
+    "skullpup",
+    "spider"
+  ],
+  "petWalks": {
+    "bat": 8,
+    "blackcat": 4
+  },
+  "petRigs": {
+    "pumpkinpal": {
+      "feet": [
+        {
+          "x": 138,
+          "y": 291
+        },
+        {
+          "x": 203,
+          "y": 291
+        }
+      ]
+    }
+  }
+}

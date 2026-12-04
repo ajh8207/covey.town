@@ -21,6 +21,7 @@ import { crewProfiles } from '../../../../classes/impostor/crew/CrewProfile';
 import { KIT_DISPLAY_FONT } from '../../../../classes/impostor/hud/KitStyle';
 import { GameStatus } from '../../../../types/CoveyTownSocket';
 import CrewPortrait from './CrewPortrait';
+import { lookOf } from '../../../../classes/impostor/cosmetics/CosmeticsCatalogue';
 import {
   crewColourCss,
   kitColours,
@@ -125,7 +126,12 @@ export default function EjectReveal({ controller }: EjectRevealProps): JSX.Eleme
               pointerEvents='none'
               data-testid='eject-reveal-tumble'
               sx={kitMotion(`${kitTumble} 7s cubic-bezier(0.2, 0.5, 0.5, 1) both`)}>
-              <CrewPortrait colour={crewColourCss(ejected.id)} height='26vh' pose='tumble' />
+              <CrewPortrait
+                colour={crewColourCss(ejected.id)}
+                height='26vh'
+                pose='tumble'
+                look={lookOf(crewProfiles.profileOf(ejected.id))}
+              />
             </Box>
           ) : (
             <Image
