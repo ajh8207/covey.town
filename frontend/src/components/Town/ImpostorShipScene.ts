@@ -86,6 +86,12 @@ import { hasLeftLobby, isLobbyStatus, lobbyUi } from '../../classes/impostor/hud
 import { crewProfiles } from '../../classes/impostor/crew/CrewProfile';
 import { nameTagColour } from '../../classes/impostor/crew/NameTag';
 import RemoteCrew, { addNameTag } from '../../classes/impostor/crew/RemoteCrew';
+import CameraMonitor from '../../classes/impostor/cameras/CameraMonitor';
+import {
+  MONITOR_DESK_NAME,
+  MONITOR_DESK_REACH_PX,
+} from '../../classes/impostor/cameras/SecurityCameras';
+import WallCameras from '../../classes/impostor/cameras/WallCameras';
 import {
   SKELD_VENTS,
   findNearestVent,
@@ -369,6 +375,25 @@ export default class ImpostorShipScene extends Phaser.Scene {
   /** The admin table's light yellow glow, shown while this player can use it. */
   private _adminGlow?: Phaser.GameObjects.Image;
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** The ship's painted background, the one thing the security monitor's pictures always show. */
+  private _shipBackground?: Phaser.GameObjects.Image;
+
+  /** The monitor desk in Security (its collider on the ship map), where the cameras are watched. */
+  private _securityDesk?: MapBox;
+
+  /** The monitor desk's glow, shown while this player can sit down at it. */
+  private _securityGlow?: Phaser.GameObjects.Image;
+
+  /** The four wall cameras and their red lights. */
+  private _wallCameras?: WallCameras;
+
+  /** The four live pictures, on the screen while this player watches the cameras. */
+  private _cameraMonitor?: CameraMonitor;
+
+  /** Set when this player puts the monitors away, so they stay away until the server agrees. */
+  private _monitorPutAway = false;
+
   /** Highlight rings drawn around vent grates when an Impostor is in range. */
   private _ventRings = new Map<string, Phaser.GameObjects.Arc>();
 
@@ -615,6 +640,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const map = this.make.tilemap({ key: 'skeld-map' });
     // Display the complete map as one image.
     const background = this.add.image(0, 0, 'skeld-bg').setOrigin(0, 0);
+    this._shipBackground = background;
     // AI assistance: written with Claude Code, prompted by Kush. The game config has
     // pixelArt: true, which forces nearest-neighbour sampling and a CSS 'pixelated' canvas. The
     // ship is smooth painted art shown at zoom 0.4, so sample it with linear filtering and let the
@@ -773,6 +799,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       (bench): bench is MapBox => bench !== undefined,
     );
     this._adminTable = collider('Admin Map Table');
+    this._securityDesk = collider(MONITOR_DESK_NAME);
     // AI assistance: written with Claude Code, prompted by Kush. The ship's outer line, from its
     // rooms, hallways and walls, so a ghost never floats out into space.
     const collisionShapes = map.getObjectLayer('Collision')?.objects ?? [];
@@ -997,6 +1024,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
         this._shipMap.close();
         return;
       }
+      // Nor the one that puts the security monitors away.
+      if (this._cameraMonitor?.isOpen) {
+        this._putMonitorsAway();
+        return;
+      }
       // The Escape that closes the lobby screen must not also leave the ship.
       if (lobbyUi.isOpen || lobbyUi.closedWithin(300)) {
         return;
@@ -1043,6 +1075,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._keepGhostInShip();
     this._updateTaskHudAndMap();
     this._placeLeaveButton();
+    this._updateSecurityCameras(delta);
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -1057,10 +1090,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const viewer = { x: this._player.x, y: this._player.y };
     this._visionFog?.update(viewer, radii);
     this._sightMask?.update(viewer, radii);
+    // While the security monitors are on, a body in a hallway far away is drawn too
+    const monitorOn = this._cameraMonitor?.isOpen === true;
     session?.bodies.forEach(body =>
       this._bodies
         .get(body.playerID)
-        ?.setSight(this._sightMask?.drawFor(body.location) ?? fullSight),
+        ?.setSight(monitorOn ? fullSight : this._sightMask?.drawFor(body.location) ?? fullSight),
     );
   }
 
@@ -1164,6 +1199,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _createTaskHudAndMap(): void {
     this._taskHud = new TaskHud(this, this._renderScale);
     this._createAdminGlow();
+    this._createSecurityCameras();
     this._shipMap = new ShipMap(this, this._blueprint, this._mapSize);
     const onMapKey = () => {
       const active = typeof document === 'undefined' ? null : document.activeElement;
@@ -1306,6 +1342,128 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this.events.once('shutdown', () => {
       this._adminGlow = undefined;
     });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Hangs the four security cameras on the hallway walls, makes the monitor their pictures appear
+   * on, and the glow of the desk they are watched from. The red lights blink for everyone while a
+   * living player watches (see `_updateSecurityCameras`).
+   */
+  private _createSecurityCameras(): void {
+    this._wallCameras = new WallCameras(this);
+    this._cameraMonitor = new CameraMonitor(this, () => [
+      ...(this._shipBackground ? [this._shipBackground] : []),
+      ...(this._remoteCrew?.displayObjects() ?? []),
+      ...Array.from(this._bodies.values()).map(body => body.displayObject),
+    ]);
+    const desk = this._securityDesk;
+    if (desk) {
+      const pad = 22;
+      const width = Math.round(desk.width + pad * 2);
+      const height = Math.round(desk.height + pad * 2);
+      const key = bakeTexture(
+        this,
+        'security-desk-glow',
+        width,
+        height,
+        Phaser.Textures.FilterMode.LINEAR,
+        pen => {
+          pen.lineStyle(26, 0xffffff, 0.35);
+          pen.strokeRoundedRect(8, 8, width - 16, height - 16, 26);
+          pen.lineStyle(11, 0xffffff, 1);
+          pen.strokeRoundedRect(8, 8, width - 16, height - 16, 26);
+        },
+      );
+      this._securityGlow = this.add
+        .image(desk.x - pad, desk.y - pad, key)
+        .setOrigin(0, 0)
+        .setTint(USABLE_GLOW)
+        .setDepth(0.2)
+        .setVisible(false);
+      this.tweens.add({
+        targets: this._securityGlow,
+        alpha: { from: 1, to: 0.45 },
+        duration: 700,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.InOut',
+      });
+    }
+    this.events.once('shutdown', () => {
+      // The scene's cameras and objects go with the scene: only let go of ours
+      this._wallCameras = undefined;
+      this._cameraMonitor = undefined;
+      this._securityGlow = undefined;
+      this._shipBackground = undefined;
+      this._monitorPutAway = false;
+    });
+  }
+
+  /**
+   * Once a frame: blinks the wall cameras' red lights while a living player watches, and keeps the
+   * security monitor on the screen exactly while the server says this player is watching (it
+   * ends by itself when a meeting starts or this player is killed).
+   *
+   * @param dtMs milliseconds since the last frame
+   */
+  private _updateSecurityCameras(dtMs: number): void {
+    const monitor = this._cameraMonitor;
+    if (!monitor) {
+      return;
+    }
+    const session = this._sessionController;
+    const inMatch = !!session && session.status === 'IN_PROGRESS' && session.isPlayer;
+    this._wallCameras?.update(inMatch && !!session?.camerasWatched, this.time.now);
+    const watching = inMatch && !!session && session.isWatchingCameras && !session.isMeetingActive;
+    if (!watching) {
+      this._monitorPutAway = false;
+    }
+    if (watching && !monitor.isOpen && !this._monitorPutAway) {
+      monitor.open();
+    } else if (!watching && monitor.isOpen) {
+      monitor.close();
+    }
+    monitor.update(dtMs);
+    this._remoteCrew?.setFullSight(monitor.isOpen);
+  }
+
+  /** Whether this player stands at the monitor desk and may sit down at it now. */
+  private _canWatchCameras(): boolean {
+    const session = this._sessionController;
+    const desk = this._securityDesk;
+    if (
+      !desk ||
+      !session ||
+      session.status !== 'IN_PROGRESS' ||
+      !session.isPlayer ||
+      session.isMeetingActive ||
+      session.currentVentID ||
+      this._selfDead ||
+      this._killPopup
+    ) {
+      return false;
+    }
+    const spot = { name: 'SecurityMonitorDesk', x: desk.x, y: desk.y, bounds: desk };
+    return distanceToStation(this._player, spot) <= MONITOR_DESK_REACH_PX;
+  }
+
+  /** Asks the server to let this player watch the cameras; the monitor opens when it agrees. */
+  private _watchCameras(): void {
+    const session = this._sessionController;
+    if (session) {
+      this._sendAction(() => session.watchCameras(), 'Cannot watch the cameras');
+    }
+  }
+
+  /** Puts the monitors away at once and tells the server, which turns the red lights off. */
+  private _putMonitorsAway(): void {
+    this._monitorPutAway = true;
+    this._cameraMonitor?.close();
+    const session = this._sessionController;
+    if (session) {
+      this._sendAction(() => session.stopWatchingCameras(), 'Cannot put the monitors away');
+    }
   }
 
   /** Whether this player stands at the admin map table (a dead player lying down cannot). */
@@ -1498,6 +1656,18 @@ export default class ImpostorShipScene extends Phaser.Scene {
       }
       return;
     }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // At the security monitors the player sits still; E (or Escape) puts them away.
+    if (this._cameraMonitor?.isOpen) {
+      const seated = this._player.body as MatterJS.BodyType;
+      this.matter.body.setVelocity(seated, { x: 0, y: 0 });
+      this._showWalk(0, 0);
+      this._securityGlow?.setVisible(false);
+      if (Phaser.Input.Keyboard.JustDown(this._interactKey)) {
+        this._putMonitorsAway();
+      }
+      return;
+    }
     if (
       this._isPausedForDialog ||
       this._openTask() ||
@@ -1580,6 +1750,18 @@ export default class ImpostorShipScene extends Phaser.Scene {
         .setVisible(true);
       if (pressedUse) {
         this._shipMap?.open('admin');
+        return;
+      }
+    }
+    const desk = this._securityDesk;
+    const atDesk = !this._stationInReach && !atClock && !atTable && this._canWatchCameras();
+    this._securityGlow?.setVisible(atDesk);
+    if (atDesk && desk) {
+      this._keyHint
+        .setPosition(desk.x + desk.width + KEY_HINT_SIZE, desk.y + desk.height / 2)
+        .setVisible(true);
+      if (pressedUse) {
+        this._watchCameras();
         return;
       }
     }

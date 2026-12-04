@@ -73,6 +73,9 @@ export default class RemoteCrew {
   /** The local player's sight (EX-13), which decides how much of each crewmate shows */
   private _sight?: SightMask;
 
+  /** Whether to draw everyone in full (the security monitor is on the screen) */
+  private _fullSight = false;
+
   /**
    * @param scene the ship scene
    * @param textResolution the text resolution for the name tags
@@ -113,6 +116,25 @@ export default class RemoteCrew {
     this._sight = sight;
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Draws every crewmate in full, through no sight, while the security monitor is on the screen:
+   * the pictures show hallways far from the player, where their own sight would hide everyone.
+   * The server only sends the crewmates a camera shows, so nothing extra is revealed.
+   *
+   * @param on whether to ignore the local player's sight
+   */
+  public setFullSight(on: boolean): void {
+    this._fullSight = on;
+  }
+
+  /** @returns every crewmate's figure and name in the scene, for the monitor's pictures to show */
+  public displayObjects(): ReadonlyArray<Phaser.GameObjects.GameObject> {
+    const objects: Phaser.GameObjects.GameObject[] = [];
+    this._drawn.forEach(drawn => objects.push(drawn.figure.displayObject, drawn.tag));
+    return objects;
+  }
+
   /** Removes every crewmate from the scene. */
   public destroy(): void {
     this._drawn.forEach((drawn, id) => this._remove(id, drawn));
@@ -132,7 +154,7 @@ export default class RemoteCrew {
     drawn.figure.setGhost(crewmate.ghost);
     drawn.figure.update(pose.x, feetY, dtMs, pose.intentX, pose.walking, tuning);
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
-    const sight = this._sight?.drawFor(pose) ?? fullSight;
+    const sight = this._fullSight ? fullSight : this._sight?.drawFor(pose) ?? fullSight;
     drawn.figure.setVisible(sight.visible);
     drawn.figure.setSightMask(sight.mask);
     drawn.figure.setAlpha((crewmate.ghost ? REMOTE_GHOST_ALPHA : 1) * sight.alpha);

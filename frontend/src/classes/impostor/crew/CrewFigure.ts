@@ -290,6 +290,12 @@ export default class CrewFigure {
     this._suit.setTint(colour);
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** The figure's object in the scene, which the security monitor's pictures are told to show. */
+  get displayObject(): Phaser.GameObjects.Container {
+    return this._root;
+  }
+
   /** Removes the figure from the scene. */
   public destroy(): void {
     this._root.destroy();

@@ -280,6 +280,13 @@ export interface ImpostorGameState extends GameState {
   isConcluding?: boolean;
   /** Configurable settings for the session (cooldowns, task counts, timers, etc.) */
   settings?: ImpostorGameSettings;
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Whether a living player is watching the security cameras now. It makes the red light blink on
+   * every wall camera, as in Among Us; it never says who is watching. A ghost watching does not
+   * count.
+   */
+  camerasWatched?: boolean;
 }
 
 /**
@@ -332,6 +339,8 @@ export interface ImpostorPrivateState {
   sabotageCooldownEndsAt?: number;
   /** ID of the vent this impostor is currently inside, if any (impostor only) */
   currentVentID?: string;
+  /** Whether this player is watching the security cameras now (shown to this player only) */
+  watchingCameras?: boolean;
 }
 
 /**
@@ -424,6 +433,22 @@ export interface ImpostorExitVentMove {
   moveType: 'ExitVent';
 }
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * Move for a player at the Security monitor desk to start watching the four security cameras.
+ * The server adds the sight of each camera to what this player is sent.
+ */
+export interface ImpostorWatchCamerasMove {
+  moveType: 'WatchCameras';
+}
+
+/**
+ * Move to stop watching the security cameras (the monitor is put away).
+ */
+export interface ImpostorStopWatchingCamerasMove {
+  moveType: 'StopWatchingCameras';
+}
+
 export type ImpostorMove =
   | ImpostorCallMeetingMove
   | ImpostorReportBodyMove
@@ -434,7 +459,9 @@ export type ImpostorMove =
   | ImpostorProtectMove
   | ImpostorEnterVentMove
   | ImpostorTravelVentMove
-  | ImpostorExitVentMove;
+  | ImpostorExitVentMove
+  | ImpostorWatchCamerasMove
+  | ImpostorStopWatchingCamerasMove;
 
 export type InteractableID = string;
 export type GameInstanceID = string;

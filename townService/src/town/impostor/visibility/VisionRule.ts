@@ -57,6 +57,12 @@ export interface VisionRoster {
 export type TrustedLocationSource = (playerID: PlayerID) => PlayerLocation | undefined;
 
 /**
+ * Extra sight a viewer has from the security cameras: whether the viewer may see a subject who
+ * stands at the given place even though the subject is beyond the viewer's own send radius.
+ */
+export type CameraSight = (viewerID: PlayerID, subjectLocation: PlayerLocation) => boolean;
+
+/**
  * @param isImpostor whether the viewer is an Impostor
  * @returns how far the viewer sees, in map pixels
  */
@@ -110,16 +116,21 @@ export default class VisionRule implements VisibilityRule {
 
   private readonly _locationOf: TrustedLocationSource;
 
+  /** What a player watching the security cameras may also see, or undefined for no cameras */
+  private readonly _cameraSight?: CameraSight;
+
   /** For each viewer, the subjects they were sent at the last decision */
   private readonly _inSightByViewer = new Map<PlayerID, Set<PlayerID>>();
 
   /**
    * @param roster the match's classes, phase and Impostors
    * @param locationOf where the server believes each player is
+   * @param cameraSight what a viewer watching the security cameras may also see, if there are any
    */
-  constructor(roster: VisionRoster, locationOf: TrustedLocationSource) {
+  constructor(roster: VisionRoster, locationOf: TrustedLocationSource, cameraSight?: CameraSight) {
     this._roster = roster;
     this._locationOf = locationOf;
+    this._cameraSight = cameraSight;
   }
 
   /** @inheritdoc */
@@ -152,7 +163,14 @@ export default class VisionRule implements VisibilityRule {
     } else {
       inSight.delete(subjectID);
     }
-    return !visible;
+    // A watcher of the security cameras also gets whoever a camera shows. This is asked after the
+    // memory above is updated and never changes it, so the hysteresis only ever follows the
+    // viewer's own sight and ends cleanly when they put the monitor away.
+    const onCamera =
+      !visible &&
+      subjectLocation !== undefined &&
+      this._cameraSight?.(viewerID, subjectLocation) === true;
+    return !visible && !onCamera;
   }
 
   /** @returns the viewer's in-sight set, created empty on first use */

@@ -807,6 +807,22 @@ export default class ImpostorSessionController extends GameAreaController<
     return this._privateState?.currentVentID;
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Whether a living player is watching the security cameras now, which makes the red lights on
+   * the wall cameras blink for everyone. It never says who is watching.
+   */
+  get camerasWatched(): boolean {
+    return this._model.game?.state.camerasWatched ?? false;
+  }
+
+  /**
+   * Whether this player is watching the security cameras now (the server confirmed it).
+   */
+  get isWatchingCameras(): boolean {
+    return this._privateState?.watchingCameras ?? false;
+  }
+
   /**
    * Triggers a sabotage event (Impostor only).
    *
@@ -868,6 +884,36 @@ export default class ImpostorSessionController extends GameAreaController<
       gameID: this._instanceID as string,
       move: {
         moveType: 'ExitVent',
+      },
+    });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Sits down at the Security monitors to watch the four wall cameras. The server only allows it
+   * at the monitor desk while the crew roams.
+   */
+  public async watchCameras(): Promise<void> {
+    this._checkGameInProgressAndPlayer();
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'ImpostorCommand',
+      gameID: this._instanceID as string,
+      move: {
+        moveType: 'WatchCameras',
+      },
+    });
+  }
+
+  /**
+   * Puts the monitors away. Safe to send when not watching.
+   */
+  public async stopWatchingCameras(): Promise<void> {
+    this._checkGameInProgressAndPlayer();
+    await this._townController.sendInteractableCommand(this.id, {
+      type: 'ImpostorCommand',
+      gameID: this._instanceID as string,
+      move: {
+        moveType: 'StopWatchingCameras',
       },
     });
   }

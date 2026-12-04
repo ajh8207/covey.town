@@ -57,6 +57,7 @@ import SessionVisibilityPolicy, {
   VisibilityRule,
 } from '../impostor/visibility/SessionVisibilityPolicy';
 import VisionRule from '../impostor/visibility/VisionRule';
+import { isAtMonitor, isOnCamera, isStillAtMonitor } from '../impostor/cameras/SecurityCameras';
 import VentNetwork, { VENT_EFFECT_VIEW_RADIUS_PX } from '../impostor/vents/VentNetwork';
 import { VoteOutcome } from '../impostor/VoteTally';
 import Game from './Game';
@@ -218,6 +219,10 @@ export default class ImpostorGame
 
   /** Current vent ID for each Impostor hidden inside a vent (DS-5). */
   private readonly _ventByPlayer = new Map<PlayerID, string>();
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** Players watching the security cameras from the monitor desk now (the living and ghosts). */
+  private readonly _cameraWatchers = new Set<PlayerID>();
 
   private _roleAssignment?: RoleAssignment;
 
@@ -553,6 +558,9 @@ export default class ImpostorGame
     }
     this._taskManager.removePlayer(player.id);
     this._ventByPlayer.delete(player.id);
+    if (this._cameraWatchers.delete(player.id)) {
+      this._syncCameraLight();
+    }
 
     if (this.state.status === 'IN_PROGRESS') {
       const alivePlayers = this.state.alivePlayers.filter(id => id !== player.id);
@@ -694,6 +702,8 @@ export default class ImpostorGame
     };
 
     this._ventByPlayer.clear();
+    this._cameraWatchers.clear();
+    this.state = { ...this.state, camerasWatched: false };
     this._host.setPlayersInMatch(this._players.map(p => p.id));
     const ventHidingRule: VisibilityRule = {
       name: 'in-vent Impostor hidden from living players (DS-5)',
@@ -705,7 +715,11 @@ export default class ImpostorGame
     // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
     // Limited vision (EX-13). Listed first so it is asked even while the vent rule hides someone,
     // which keeps its memory of who sees whom current for when they leave the vent.
-    const visionRule = new VisionRule(this, id => this._host.estimatedLocationOf(id));
+    const visionRule = new VisionRule(
+      this,
+      id => this._host.estimatedLocationOf(id),
+      (viewerID, subjectLocation) => this._camerasShow(viewerID, subjectLocation),
+    );
     this._visibilityPolicy = new SessionVisibilityPolicy(this, [visionRule, ventHidingRule]);
     this._host.setVisibilityPolicy(this._visibilityPolicy);
     this._host.resyncPositions();
@@ -748,6 +762,8 @@ export default class ImpostorGame
       meetingTimerSec: undefined,
     };
     this._ventByPlayer.clear();
+    this._cameraWatchers.clear();
+    this.state = { ...this.state, camerasWatched: false };
     this._meetingManager?.dispose();
     this._host.setVisibilityPolicy(undefined);
     this._host.setMeetingActive(false);
@@ -957,6 +973,14 @@ export default class ImpostorGame
         this._handleExitVent(move.playerID);
         break;
       }
+      case 'WatchCameras': {
+        this._handleWatchCameras(move.playerID);
+        break;
+      }
+      case 'StopWatchingCameras': {
+        this._handleStopWatchingCameras(move.playerID);
+        break;
+      }
       default:
         throw new InvalidParametersError('Invalid move type');
     }
@@ -1050,12 +1074,90 @@ export default class ImpostorGame
     this._sendPrivateStateForPlayer(playerID);
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Starts a player's watch of the security cameras: they may then be sent every player a camera
+   * shows, which the vision rule asks `_camerasShow` about. Only in the roaming phase, only from
+   * the monitor desk, and never from inside a vent. A ghost may watch too (it sees everyone
+   * anyway) but does not make the red lights blink.
+   *
+   * @param playerID the player who sits down at the monitors
+   */
+  private _handleWatchCameras(playerID: PlayerID): void {
+    if (!this.inPlayPhase()) {
+      throw new InvalidParametersError('The cameras can only be watched while the crew roams');
+    }
+    if (this._ventByPlayer.has(playerID)) {
+      throw new InvalidParametersError('Cannot watch the cameras from inside a vent');
+    }
+    const location = this._host.estimatedLocationOf(playerID);
+    if (!location) {
+      throw new InvalidParametersError(POSITION_UNKNOWN_MESSAGE);
+    }
+    if (!isAtMonitor(location)) {
+      throw new InvalidParametersError('The security monitors are out of range');
+    }
+    if (this._cameraWatchers.has(playerID)) {
+      return;
+    }
+    this._cameraWatchers.add(playerID);
+    this._syncCameraLight();
+    this._host.resyncPositions();
+    this._sendPrivateStateForPlayer(playerID);
+  }
+
+  /**
+   * Ends a player's watch of the cameras. A player who is not watching is ignored, because the
+   * browser may send this twice (a meeting also ends the watch).
+   *
+   * @param playerID the player who puts the monitors away
+   */
+  private _handleStopWatchingCameras(playerID: PlayerID): void {
+    if (!this._cameraWatchers.delete(playerID)) {
+      return;
+    }
+    this._syncCameraLight();
+    this._host.resyncPositions();
+    this._sendPrivateStateForPlayer(playerID);
+  }
+
+  /**
+   * Whether the cameras show a viewer a subject standing at a place: the viewer is watching, still
+   * near the desk, and the subject is inside a camera's picture. Asked by the vision rule for
+   * every position it decides on.
+   *
+   * @param viewerID the player who would receive the position
+   * @param subjectLocation where the subject stands
+   * @returns true if the viewer may be sent the subject through the cameras
+   */
+  private _camerasShow(viewerID: PlayerID, subjectLocation: PlayerLocation): boolean {
+    if (!this._cameraWatchers.has(viewerID) || !isOnCamera(subjectLocation)) {
+      return false;
+    }
+    const viewerLocation = this._host.estimatedLocationOf(viewerID);
+    return viewerLocation !== undefined && isStillAtMonitor(viewerLocation);
+  }
+
+  /**
+   * Sets the public `camerasWatched` flag, which makes the red lights on the wall cameras blink:
+   * true while a LIVING player watches. A ghost watching leaves the lights off, as in Among Us.
+   */
+  private _syncCameraLight(): void {
+    const lit = Array.from(this._cameraWatchers).some(id => this.state.alivePlayers.includes(id));
+    if (lit !== (this.state.camerasWatched ?? false)) {
+      this.state = { ...this.state, camerasWatched: lit };
+    }
+  }
+
   private _startMeeting(callerID: PlayerID): void {
     if (!this._meetingManager) {
       this._initMeetingManager();
     }
     const ventingPlayers = Array.from(this._ventByPlayer.keys());
     this._ventByPlayer.clear();
+    const watchers = Array.from(this._cameraWatchers);
+    this._cameraWatchers.clear();
+    this._syncCameraLight();
     this.state = {
       ...this.state,
       bodies: [],
@@ -1064,9 +1166,9 @@ export default class ImpostorGame
       const seat = DEFAULT_MEETING_SEATS[index % DEFAULT_MEETING_SEATS.length];
       this._host.forceMove(playerID, seat, 'MEETING');
     });
-    if (ventingPlayers.length > 0) {
+    if (ventingPlayers.length > 0 || watchers.length > 0) {
       this._host.resyncPositions();
-      for (const ventingID of ventingPlayers) {
+      for (const ventingID of new Set([...ventingPlayers, ...watchers])) {
         this._sendPrivateStateForPlayer(ventingID);
       }
     }
@@ -1184,6 +1286,9 @@ export default class ImpostorGame
     const currentVentID = role === 'Impostor' ? this._ventByPlayer.get(playerID) : undefined;
     if (currentVentID !== undefined) {
       privateState.currentVentID = currentVentID;
+    }
+    if (this._cameraWatchers.has(playerID)) {
+      privateState.watchingCameras = true;
     }
     this._host.sendPrivateState(playerID, privateState);
   }
@@ -1315,6 +1420,10 @@ export default class ImpostorGame
       alivePlayers: this.state.alivePlayers.filter(id => id !== playerID),
       deadPlayers: [...this.state.deadPlayers.filter(id => id !== playerID), playerID],
     };
+    // A victim at the monitors is cut off, and the lights go out if they were the last watcher
+    if (this._cameraWatchers.delete(playerID)) {
+      this._syncCameraLight();
+    }
   }
 
   /**
