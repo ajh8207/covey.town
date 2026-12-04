@@ -26,6 +26,22 @@ export interface TiledWallObject {
  */
 export const SIGHT_BLOCKING_NAMES: ReadonlyArray<string> = ['Wall', 'Wall Face'];
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * Names of the Collision objects that are the faces of walls: the strip of wall in front of a
+ * wall's top, where the task panels, vents and lights are drawn. A face is lit for a player who
+ * sees it from the front (see WallMap), so the panels on it can be told apart.
+ */
+export const WALL_FACE_NAMES: ReadonlyArray<string> = ['Wall Face'];
+
+/**
+ * @param object a Collision object from the map
+ * @returns true if it is the face of a wall
+ */
+export function isWallFace(object: TiledWallObject): boolean {
+  return WALL_FACE_NAMES.includes(object.name ?? '');
+}
+
 /** Side of one square of the spatial grid, in map pixels. */
 export const WALL_GRID_CELL_PX = 256;
 
@@ -61,6 +77,19 @@ export function outlineOf(object: TiledWallObject): MapSpot[] {
 }
 
 /**
+ * @param polygon the polygon's corners, in order
+ * @returns twice the polygon's signed area (shoelace); its sign tells which way it is wound
+ */
+export function signedArea(polygon: ReadonlyArray<MapSpot>): number {
+  let sum = 0;
+  polygon.forEach((a, index) => {
+    const b = polygon[(index + 1) % polygon.length];
+    sum += a.x * b.y - b.x * a.y;
+  });
+  return sum;
+}
+
+/**
  * @param point the point to test
  * @param polygon the polygon's corners, in order
  * @returns true if the point is inside the polygon (even-odd rule)
@@ -93,6 +122,12 @@ export default class WallMap {
 
   private readonly _cellSize: number;
 
+  /**
+   * For each segment of a lit wall face, the direction it faces away from the face (a unit-less
+   * normal); undefined for every other segment
+   */
+  private readonly _outward: Array<MapSpot | undefined> = [];
+
   /** For each segment, the query that last returned it, so a query lists it once */
   private readonly _seenBy: number[] = [];
 
@@ -101,14 +136,25 @@ export default class WallMap {
   /**
    * @param walls each wall's outline, in map pixels
    * @param cellSize side of one grid square, in map pixels
+   * @param litFaces the indexes of the walls that are wall faces. A player sees the face lit:
+   *   the edges of a face that face the player do not block sight, so the sight reaches in and
+   *   stops at the edges facing away, which is the far side of the face. Nothing past it shows.
    */
-  constructor(walls: ReadonlyArray<ReadonlyArray<MapSpot>>, cellSize = WALL_GRID_CELL_PX) {
+  constructor(
+    walls: ReadonlyArray<ReadonlyArray<MapSpot>>,
+    cellSize = WALL_GRID_CELL_PX,
+    litFaces: ReadonlySet<number> = new Set(),
+  ) {
     this._walls = walls;
     this._cellSize = cellSize;
     walls.forEach((outline, wall) => {
+      // The sign of the outline's area says which way it is wound, and so which side of each of
+      // its edges is outside (this works for a bent strip as well as for a rectangle)
+      const sign = litFaces.has(wall) ? Math.sign(signedArea(outline)) : 0;
       outline.forEach((a, index) => {
         const b = outline[(index + 1) % outline.length];
-        this._add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, wall });
+        const outward = sign === 0 ? undefined : { x: sign * (b.y - a.y), y: -sign * (b.x - a.x) };
+        this._add({ ax: a.x, ay: a.y, bx: b.x, by: b.y, wall }, outward);
       });
     });
   }
@@ -118,12 +164,18 @@ export default class WallMap {
    * @returns the walls among them that block sight
    */
   static fromTiledObjects(objects: ReadonlyArray<TiledWallObject>): WallMap {
-    return new WallMap(
-      objects
-        .filter(blocksSight)
-        .map(outlineOf)
-        .filter(outline => outline.length >= 3),
-    );
+    const walls: MapSpot[][] = [];
+    const faces = new Set<number>();
+    objects.filter(blocksSight).forEach(object => {
+      const outline = outlineOf(object);
+      if (outline.length >= 3) {
+        if (isWallFace(object)) {
+          faces.add(walls.length);
+        }
+        walls.push(outline);
+      }
+    });
+    return new WallMap(walls, WALL_GRID_CELL_PX, faces);
   }
 
   /** How many walls block sight */
@@ -161,7 +213,11 @@ export default class WallMap {
               inside = isInsidePolygon(centre, this._walls[segment.wall]);
               insideWalls.set(segment.wall, inside);
             }
-            if (!inside) {
+            const outward = this._outward[index];
+            const facesViewer =
+              outward !== undefined &&
+              (centre.x - segment.ax) * outward.x + (centre.y - segment.ay) * outward.y > 0;
+            if (!inside && !facesViewer) {
               found.push(segment);
             }
           }
@@ -171,9 +227,10 @@ export default class WallMap {
     return found;
   }
 
-  private _add(segment: WallSegment): void {
+  private _add(segment: WallSegment, outward: MapSpot | undefined): void {
     const index = this._segments.length;
     this._segments.push(segment);
+    this._outward.push(outward);
     this._seenBy.push(0);
     const [minCol, maxCol] = this._cellRange(
       Math.min(segment.ax, segment.bx),
