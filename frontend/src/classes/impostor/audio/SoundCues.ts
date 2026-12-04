@@ -239,6 +239,9 @@ export const cues = cueTable({
   garbageOut: { bus: 'sfx', volume: 0.75, source: sample(['task_dump']) },
   scanHum: { bus: 'sfx', volume: 0.45, source: synth('scan') },
   ventClank: { bus: 'sfx', volume: 0.75, source: sample(['vent']), rateJitter: 0.03 },
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. The duct
+  // whoosh as this Impostor travels between vents: their own browser only (no one else hears it).
+  ventWhoosh: { bus: 'sfx', volume: 0.6, source: synth('ventWhoosh') },
   // Match moments
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. The two
   // meeting alarms are the loudest cues (about 7 dB over the task sounds) and dip the ambience

@@ -95,7 +95,7 @@ import {
 } from '../../classes/impostor/cameras/SecurityCameras';
 import WallCameras from '../../classes/impostor/cameras/WallCameras';
 import {
-  SKELD_VENTS,
+  VentNode,
   findNearestVent,
   getConnectedVents,
   getVentNode,
@@ -125,6 +125,7 @@ import {
   ForceMovePayload,
   ImpostorTask,
   ImpostorTaskEffect,
+  ImpostorVentEffect,
   ImpostorVisualTask,
   PlayerLocation,
 } from '../../types/CoveyTownSocket';
@@ -144,6 +145,17 @@ import {
 import SoundBoard, { preloadShipSounds } from '../../classes/impostor/audio/SoundBoard';
 import ShipSoundscape from '../../classes/impostor/audio/ShipSoundscape';
 import MuteButton from '../../classes/impostor/audio/MuteButton';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Vents.
+import VentFx, { preloadVentArt } from '../../classes/impostor/ventfx/VentFx';
+import {
+  VENT_JUMP_MS,
+  VENT_KEY_GRACE_MS,
+  VENT_TRAVEL_MS,
+  isVentTrip,
+  standsOnVent,
+  ventForNumber,
+  ventInDirection,
+} from '../../classes/impostor/ventfx/VentMotion';
 import { browserStore } from '../../classes/impostor/audio/SoundSettings';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -384,6 +396,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _adminGlow?: Phaser.GameObjects.Image;
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** The vents on the map, their animations and the travel arrows (DS-5). */
+  private _ventFx?: VentFx;
+
   /** The ship's painted background, the one thing the security monitor's pictures always show. */
   private _shipBackground?: Phaser.GameObjects.Image;
 
@@ -402,16 +417,19 @@ export default class ImpostorShipScene extends Phaser.Scene {
   /** Set when this player puts the monitors away, so they stay away until the server agrees. */
   private _monitorPutAway = false;
 
-  /** Highlight rings drawn around vent grates when an Impostor is in range. */
-  private _ventRings = new Map<string, Phaser.GameObjects.Arc>();
+  /** Where this player stood when the server snapped them onto a vent to go in. */
+  private _ventEnterFrom?: { x: number; y: number };
 
-  /** Movable vent grate lids animated on enter/exit (DS-5). */
-  private _ventLids = new Map<string, Phaser.GameObjects.Graphics>();
+  /** Until when (scene ms) this player's own figure stays hidden for a vent jump. */
+  private _ownVentHideUntil = 0;
 
-  /** World-space container holding clickable directional arrows around the current vent. */
-  private _ventArrows?: Phaser.GameObjects.Container;
+  /** When this player last went into a vent (scene ms), to ignore keys still held then. */
+  private _ventEnteredAt = 0;
 
-  /** Cache key so `_ventArrows` is rebuilt only when `currentVentID` changes. */
+  /** Whether the vent code hid this player's own figure, so it shows it again (and only then). */
+  private _ownVentHidden = false;
+
+  /** Cache key so the travel arrows are rebuilt only when `currentVentID` changes. */
   private _lastVentArrowKey = '';
 
   /** Tracks the previous frame's `currentVentID` to trigger enter/exit vent animations. */
@@ -593,6 +611,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
    */
   preload(): void {
     this.load.image('skeld-bg', '/assets/ship/The_Skeld_map.jpg');
+    preloadVentArt(this);
     this.load.tilemapTiledJSON('skeld-map', '/assets/maps/skeld.json');
     UnlockManifoldsTask.preload(this);
     preloadTaskPanelFrame(this);
@@ -980,6 +999,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
         if (payload.reason === 'KILL') {
           this._soundscape?.killerSlash();
         }
+        if (payload.reason === 'VENT') {
+          this._onVentSnap({ x: payload.location.x, y: payload.location.y });
+        }
         this._player.setPosition(payload.location.x, payload.location.y);
         const body = this._player.body as MatterJS.BodyType;
         if (body) {
@@ -1237,10 +1259,10 @@ export default class ImpostorShipScene extends Phaser.Scene {
       this.input.keyboard?.off('keydown-M', onMapKey);
       this._taskHud?.destroy();
       this._taskHud = undefined;
-      this._ventArrows?.destroy();
-      this._ventArrows = undefined;
-      this._ventRings.clear();
-      this._ventLids.clear();
+      this._ventFx = undefined;
+      this._ventEnterFrom = undefined;
+      this._ownVentHideUntil = 0;
+      this._ownVentHidden = false;
       this._lastVentArrowKey = '';
       this._lastVentID = undefined;
       this._shipMap?.destroy();
@@ -2108,7 +2130,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._remoteCrew.update(
       toDraw.flatMap(({ id, ghost }) => {
         const player = known.get(id);
-        return player
+        // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+        // While someone's vent jump plays, the jumping figure stands in for them.
+        return player && !this._ventFx?.hides(id)
           ? [
               {
                 id,
@@ -2451,6 +2475,8 @@ export default class ImpostorShipScene extends Phaser.Scene {
         !session.currentVentID &&
         findNearestVent(this._player.x, this._player.y) !== undefined,
       inVent: shipInView && session?.currentVentID !== undefined,
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      ventCooldownEndsAt: session?.privateState?.ventCooldownEndsAt,
     });
     this._showShieldBreaks();
     // The buttons slide aside, on the same spring, when the emergency button pops into the corner.
@@ -2591,51 +2617,37 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
   }
 
-  /** Draws the 14 Skeld floor vents (dark shaft + movable grate lid + highlight ring). */
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Draws the 14 Skeld floor vents with the art kit's vent art, plays other players' vent jumps
+   * when the server sends them, and binds the travel keys for an Impostor inside a vent: 1 to 3
+   * pick an arrow by its number, the arrow keys pick the vent that lies that way.
+   */
   private _createVents(): void {
-    this._ventRings.clear();
-    this._ventLids.clear();
-    for (const vent of SKELD_VENTS) {
-      const hole = this.add.graphics().setDepth(0.19);
-      hole.fillStyle(0x090d14, 0.98);
-      hole.fillRoundedRect(vent.x - 36, vent.y - 24, 72, 48, 8);
-
-      const lid = this.add.graphics({ x: vent.x, y: vent.y }).setDepth(0.2);
-      lid.fillStyle(0x374151, 0.98);
-      lid.fillRoundedRect(-36, -24, 72, 48, 8);
-      lid.lineStyle(3, 0x9ca3af, 0.95);
-      lid.strokeRoundedRect(-36, -24, 72, 48, 8);
-      for (let i = -20; i <= 20; i += 10) {
-        lid.lineBetween(i, -16, i, 16);
-      }
-      this._ventLids.set(vent.id, lid);
-
-      const ring = this.add
-        .circle(vent.x, vent.y, 54)
-        .setStrokeStyle(4, 0xef4444, 0.95)
-        .setFillStyle(0xef4444, 0.14)
-        .setDepth(0.21)
-        .setVisible(false);
-      this._ventRings.set(vent.id, ring);
-    }
-    this._ventArrows = this.add.container(0, 0).setDepth(30).setVisible(false);
-    const onVentEffect = (effect: {
-      playerID: string;
-      ventID: string;
-      action: 'enter' | 'exit';
-    }) => {
+    this._ventFx = new VentFx(this, this._textResolution);
+    const onVentEffect = (effect: ImpostorVentEffect) => {
       if (this._sessionController?.status === 'IN_PROGRESS') {
-        this._playVentAnim(effect.ventID, effect.action, effect.playerID);
-        // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
-        // Someone else's vent: the server sends this only to players allowed to see it, never
-        // to the Impostor venting (their own vent sounds in _updateVenting).
-        const vent = getVentNode(effect.ventID);
-        if (vent) this._soundscape?.playAt('ventClank', vent);
+        this._playOthersVentJump(effect);
       }
     };
     this._townController.addListener('impostorVentEffect', onVentEffect);
+    const byNumber = (keyNumber: number) => (event: KeyboardEvent) =>
+      this._travelByKey(event, targets => ventForNumber(targets, keyNumber));
+    const byDirection = (dx: number, dy: number) => (event: KeyboardEvent) =>
+      this._travelByKey(event, (targets, from) => ventInDirection(from, targets, dx, dy));
+    const keys: Array<[string, (event: KeyboardEvent) => void]> = [
+      ['keydown-ONE', byNumber(1)],
+      ['keydown-TWO', byNumber(2)],
+      ['keydown-THREE', byNumber(3)],
+      ['keydown-LEFT', byDirection(-1, 0)],
+      ['keydown-RIGHT', byDirection(1, 0)],
+      ['keydown-UP', byDirection(0, -1)],
+      ['keydown-DOWN', byDirection(0, 1)],
+    ];
+    keys.forEach(([name, handler]) => this.input.keyboard?.on(name, handler));
     this.events.once('shutdown', () => {
       this._townController.removeListener('impostorVentEffect', onVentEffect);
+      keys.forEach(([name, handler]) => this.input.keyboard?.off(name, handler));
     });
   }
 
@@ -2661,187 +2673,212 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }
   }
 
-  /** Updates vent visibility, enter/exit animations, highlight rings, and travel arrows. */
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Asks the server to travel to a connected vent, unless a glide is still playing.
+   *
+   * @param target the vent to travel to
+   */
+  private _travelTo(target: VentNode): void {
+    const session = this._sessionController;
+    if (session && !this._ventFx?.travelling) {
+      this._sendAction(() => session.travelVent(target.id), 'Cannot travel vent');
+    }
+  }
+
+  /**
+   * A travel key: picks a connected vent and travels there. Ignores held keys repeating, and keys
+   * pressed just as the player went in (still held from walking up to the vent).
+   *
+   * @param event the key press
+   * @param pick which of the connected vents the key means
+   */
+  private _travelByKey(
+    event: KeyboardEvent,
+    pick: (targets: ReadonlyArray<VentNode>, from: VentNode) => VentNode | undefined,
+  ): void {
+    const currentVentID = this._sessionController?.currentVentID;
+    const current = currentVentID ? getVentNode(currentVentID) : undefined;
+    if (
+      !this._ventFx ||
+      !current ||
+      event.repeat ||
+      this.time.now - this._ventEnteredAt < VENT_KEY_GRACE_MS
+    ) {
+      return;
+    }
+    const target = pick(this._ventFx.arrowTargets, current);
+    if (target) {
+      this._travelTo(target);
+    }
+  }
+
+  /**
+   * The server snapped this player onto a vent (reason VENT). From inside a vent to another spot
+   * it is a trip through the ducts: the camera glides there with a whoosh. From outside it is the
+   * way in: remember where they stood, so the jump starts there, and hide the figure until it
+   * plays (or for a moment, if the server's next message never says they are in).
+   *
+   * @param to where the server put them
+   */
+  private _onVentSnap(to: { x: number; y: number }): void {
+    const from = { x: this._player.x, y: this._player.y };
+    const inVent = this._sessionController?.currentVentID !== undefined;
+    if (isVentTrip(inVent, from, to)) {
+      this._ventFx?.playTravel(from, to, this._player);
+      this._soundscape?.play('ventWhoosh');
+    } else if (!inVent) {
+      this._ventEnterFrom = from;
+      this._ownVentHideUntil = this.time.now + 1000;
+      this._crew?.setVisible(false);
+      this._ownVentHidden = true;
+    }
+  }
+
+  /**
+   * Updates this player's own vent state each frame: plays their jump in or out, keeps their
+   * figure hidden while inside, rings the vent in reach and rebuilds the travel arrows.
+   */
   private _updateVenting(): void {
     const session = this._sessionController;
+    const fx = this._ventFx;
+    const matchRunning = !!session && session.status === 'IN_PROGRESS';
     const canVent =
-      !!session &&
-      session.status === 'IN_PROGRESS' &&
-      session.myRole === 'Impostor' &&
+      matchRunning &&
+      session?.myRole === 'Impostor' &&
       !session.isGhost &&
       !session.isMeetingActive;
     const currentVentID = canVent ? session?.currentVentID : undefined;
     const inVent = currentVentID !== undefined;
+    if (!matchRunning || session?.isMeetingActive) {
+      // A meeting or the end of the match stops every vent jump that was still hiding a figure.
+      fx?.showAllFigures();
+    }
+    if (!canVent) {
+      fx?.stopTravel(this._player);
+    }
 
+    let arrowDelayMs = fx?.travelling ? VENT_TRAVEL_MS : 0;
     if (currentVentID !== this._lastVentID) {
       const prevVentID = this._lastVentID;
       this._lastVentID = currentVentID;
-      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. This
-      // player's own vent clanks here: the server does not send them their own vent event.
-      const ventSpot = getVentNode(currentVentID ?? prevVentID ?? '');
-      if (ventSpot && !!currentVentID !== !!prevVentID) {
-        this._soundscape?.playAt('ventClank', ventSpot);
-      }
+      const prevVent = prevVentID ? getVentNode(prevVentID) : undefined;
       if (currentVentID && !prevVentID) {
-        this._crew?.setVisible(false);
-        this._playVentAnim(currentVentID, 'enter');
-      } else if (!currentVentID && prevVentID) {
-        this._playVentAnim(prevVentID, 'exit');
-        if (!this._isGhost) {
-          this._crew?.setVisible(true);
+        this._ventEnteredAt = this.time.now;
+        arrowDelayMs = VENT_JUMP_MS;
+        this._playOwnVentJump(currentVentID, 'enter');
+      } else if (!currentVentID && prevVent) {
+        // Only a real exit springs out: a meeting also clears the vent, with the player elsewhere.
+        if (canVent && standsOnVent(this._player, [prevVent])) {
+          this._playOwnVentJump(prevVent.id, 'exit');
+        } else {
+          this._ownVentHideUntil = 0;
         }
       }
     }
 
-    if (inVent) {
+    if (inVent || this.time.now < this._ownVentHideUntil) {
       this._crew?.setVisible(false);
+      this._ownVentHidden = true;
+    } else if (this._ownVentHidden) {
+      this._ownVentHidden = false;
+      if (!this._isGhost) {
+        this._crew?.setVisible(true);
+      }
     }
 
     const nearestVent =
       canVent && !inVent ? findNearestVent(this._player.x, this._player.y) : undefined;
+    fx?.highlight(nearestVent?.id);
 
-    for (const [id, ring] of this._ventRings) {
-      ring.setVisible(canVent && !inVent && id === nearestVent?.id);
-    }
-
-    const arrowKey = canVent && currentVentID ? currentVentID : '';
-    if (arrowKey !== this._lastVentArrowKey) {
+    const arrowKey = currentVentID ?? '';
+    if (fx && arrowKey !== this._lastVentArrowKey) {
       this._lastVentArrowKey = arrowKey;
-      this._rebuildVentArrows(canVent ? currentVentID : undefined);
-    }
-  }
-
-  /** Plays a vent open -> jump-in/pop-out -> close animation on `ventID`. */
-  private _playVentAnim(
-    ventID: string,
-    mode: 'enter' | 'exit',
-    playerID: string = this._townController.ourPlayer.id,
-  ): void {
-    const vent = getVentNode(ventID);
-    const lid = this._ventLids.get(ventID);
-    if (!vent || !lid) {
-      return;
-    }
-    this.tweens.killTweensOf(lid);
-    lid.setPosition(vent.x, vent.y);
-
-    this.tweens.add({
-      targets: lid,
-      x: vent.x + 38,
-      y: vent.y - 10,
-      duration: 130,
-      ease: 'Cubic.easeOut',
-      onComplete: () => {
-        this.tweens.add({
-          targets: lid,
-          x: vent.x,
-          y: vent.y,
-          delay: 190,
-          duration: 140,
-          ease: 'Cubic.easeIn',
-        });
-      },
-    });
-
-    const colour = crewColour(playerID);
-    const jumper = this.add.graphics({ x: vent.x, y: vent.y }).setDepth(0.25);
-    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
-    if (playerID !== this._townController.ourPlayer.id) {
-      const sight = this._sightMask?.drawFor(vent) ?? fullSight;
-      jumper.setVisible(sight.visible);
-      applySightMask(jumper, sight.mask);
-    }
-    jumper.fillStyle(colour, 1);
-    jumper.fillRoundedRect(-18, -38, 36, 44, 14);
-    jumper.fillStyle(0x93c5fd, 1);
-    jumper.fillRoundedRect(-6, -30, 22, 13, 6);
-
-    if (mode === 'enter') {
-      jumper
-        .setPosition(vent.x, vent.y - 28)
-        .setScale(1)
-        .setAlpha(1);
-      this.tweens.add({
-        targets: jumper,
-        y: vent.y,
-        scaleX: 0.2,
-        scaleY: 0.2,
-        alpha: 0,
-        duration: 210,
-        ease: 'Quad.easeIn',
-        onComplete: () => jumper.destroy(),
-      });
-    } else {
-      jumper.setPosition(vent.x, vent.y).setScale(0.25).setAlpha(0.8);
-      this.tweens.add({
-        targets: jumper,
-        y: vent.y - 24,
-        scaleX: 1,
-        scaleY: 1,
-        alpha: 0,
-        duration: 200,
-        ease: 'Quad.easeOut',
-        onComplete: () => jumper.destroy(),
-      });
-    }
-  }
-
-  /** Rebuilds clickable directional arrows around the current vent in world space. */
-  private _rebuildVentArrows(currentVentID: string | undefined): void {
-    const arrows = this._ventArrows;
-    const session = this._sessionController;
-    if (!arrows) {
-      return;
-    }
-    arrows.removeAll(true);
-    if (!currentVentID || !session) {
-      arrows.setVisible(false);
-      return;
-    }
-    const current = getVentNode(currentVentID);
-    if (!current) {
-      arrows.setVisible(false);
-      return;
-    }
-    arrows.setPosition(current.x, current.y).setVisible(true);
-
-    const targets = getConnectedVents(currentVentID);
-    const orbitRadius = 145;
-    for (const target of targets) {
-      const angle = Math.atan2(target.y - current.y, target.x - current.x);
-      const ax = Math.cos(angle) * orbitRadius;
-      const ay = Math.sin(angle) * orbitRadius;
-
-      const btn = this.add.container(ax, ay);
-      const hitBg = this.add
-        .circle(0, 0, 48, 0x111827, 0.88)
-        .setStrokeStyle(4, 0xef4444, 0.95)
-        .setInteractive({ useHandCursor: true });
-
-      const chevron = this.add.graphics().setRotation(angle);
-      chevron.fillStyle(0xfef08a, 1);
-      chevron.fillTriangle(-14, -18, 22, 0, -14, 18);
-
-      const labelOffset = 68;
-      const label = this.add
-        .text(Math.cos(angle) * labelOffset, Math.sin(angle) * labelOffset, target.label, {
-          fontSize: '24px',
-          color: '#fef08a',
-          fontStyle: 'bold',
-          backgroundColor: 'rgba(17,24,39,0.85)',
-          padding: { x: 8, y: 4 },
-        })
-        .setOrigin(0.5);
-
-      hitBg.on('pointerover', () => btn.setScale(1.14));
-      hitBg.on('pointerout', () => btn.setScale(1));
-      hitBg.on('pointerdown', () =>
-        this._sendAction(() => session.travelVent(target.id), 'Cannot travel vent'),
+      const current = currentVentID ? getVentNode(currentVentID) : undefined;
+      fx.showArrows(
+        current,
+        current ? getConnectedVents(current.id) : [],
+        target => this._travelTo(target),
+        arrowDelayMs,
       );
-
-      btn.add([hitBg, chevron, label]);
-      arrows.add(btn);
     }
+  }
+
+  /**
+   * Plays this player's own jump into or out of a vent, with its clank (the server does not send
+   * a player their own vent event).
+   *
+   * @param ventID the vent
+   * @param mode going in or coming out
+   */
+  private _playOwnVentJump(ventID: string, mode: 'enter' | 'exit'): void {
+    const vent = getVentNode(ventID);
+    const from = mode === 'enter' ? this._ventEnterFrom : undefined;
+    this._ventEnterFrom = undefined;
+    if (!vent || !this._ventFx) {
+      return;
+    }
+    this._soundscape?.playAt('ventClank', vent);
+    // The jump in starts where they stood before the snap, if that was near (it always is).
+    const start =
+      from && Math.hypot(from.x - vent.x, from.y - vent.y) <= 300 ? from : { x: vent.x, y: vent.y };
+    if (mode === 'exit') {
+      this._ownVentHideUntil = this.time.now + VENT_JUMP_MS;
+    }
+    this._ventFx.playJump(vent, mode, {
+      colour: crewColour(this._townController.ourPlayer.id),
+      figureHeightPx: this._tuning.figureHeightMapPx,
+      feet: { x: start.x, y: start.y + FEET_BELOW_BODY },
+    });
+  }
+
+  /**
+   * Plays another player's jump into or out of a vent. The server sends this only to players
+   * allowed to see it, never to the Impostor venting. The figure is drawn only if this browser
+   * was already drawing that player (the server had told it where they are); otherwise only the
+   * lid, the puff and the clank show, so the animation reveals no one. A ghost gets no figure: the
+   * server keeps showing them the Impostor inside the vent (DS-5), so they see the lid move under
+   * the Impostor standing there.
+   *
+   * @param effect who, which vent, and in or out
+   */
+  private _playOthersVentJump(effect: ImpostorVentEffect): void {
+    const vent = getVentNode(effect.ventID);
+    const fx = this._ventFx;
+    if (!vent || !fx) {
+      return;
+    }
+    this._soundscape?.playAt('ventClank', vent);
+    const player = this._townController.players.find(each => each.id === effect.playerID);
+    const jumper =
+      player && !this._sessionController?.isGhost && this._drawsCrewmate(effect.playerID)
+        ? {
+            colour: crewColour(effect.playerID),
+            figureHeightPx: this._tuning.figureHeightMapPx,
+            feet: { x: player.location.x, y: player.location.y + FEET_BELOW_BODY },
+          }
+        : undefined;
+    // While the jump plays, it stands in for their own figure. Going in, the server then stops
+    // sending a living viewer their position; coming out, their figure is back as the jump lands.
+    if (jumper) {
+      fx.hideFigure(effect.playerID, VENT_JUMP_MS);
+    }
+    fx.playJump(vent, effect.action, jumper);
+  }
+
+  /**
+   * Whether this browser draws another player in the ship now, by the same rule as
+   * _drawRemoteCrew: in this session, and alive unless this player is a ghost.
+   *
+   * @param playerID who
+   * @returns true if their figure is drawn
+   */
+  private _drawsCrewmate(playerID: string): boolean {
+    const session = this._sessionController;
+    if (!session || !session.players.some(each => each.id === playerID)) {
+      return false;
+    }
+    return session.isGhost || !session.deadPlayers.some(each => each.id === playerID);
   }
 
   /** Asks the server to report the closest body; it decides whether the report is allowed. */

@@ -70,6 +70,14 @@ export interface ActionHudHandlers {
   onVent: () => void;
 }
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * Draws a stand-in Vent button, used only if the art kit's vent button art did not load.
+ *
+ * @param scene the scene that shows the buttons
+ * @param key the texture to make
+ * @param lit true for the lit button, false for the grey one
+ */
 function ensureVentArtTexture(scene: Phaser.Scene, key: string, lit: boolean): void {
   bakeTexture(scene, key, ART_SIZE, ART_SIZE, 1, pen => {
     const centre = ART_SIZE / 2;
@@ -95,7 +103,7 @@ function ensureVentArtTexture(scene: Phaser.Scene, key: string, lit: boolean): v
 }
 
 /**
- * Loads the Kill and Report button art (art kit Job A).
+ * Loads the Kill, Report, Protect and Vent button art (art kit Job A).
  *
  * @param scene the scene that will show the buttons
  */
@@ -106,8 +114,10 @@ export function preloadActionHud(scene: Phaser.Scene): void {
   scene.load.image('hud-report-grey', '/assets/ui/hud/btn_report_disabled.png');
   scene.load.image('hud-protect', '/assets/ui/hud/btn_protect.png');
   scene.load.image('hud-protect-grey', '/assets/ui/hud/btn_protect_disabled.png');
-  ensureVentArtTexture(scene, 'hud-vent', true);
-  ensureVentArtTexture(scene, 'hud-vent-grey', false);
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  // The vent button from Kush's art repo (see public/assets/ui/vents/README.md).
+  scene.load.image('hud-vent', '/assets/ui/vents/btn_vent.png');
+  scene.load.image('hud-vent-grey', '/assets/ui/vents/btn_vent_disabled.png');
 }
 
 /**
@@ -524,6 +534,9 @@ export default class ActionHud {
       },
       handlers.onProtect,
     );
+    // Only if the vent art did not load: baking it in preload would stop the loader using the file.
+    ensureVentArtTexture(scene, 'hud-vent', true);
+    ensureVentArtTexture(scene, 'hud-vent-grey', false);
     this._vent = new ActionButton(
       scene,
       {

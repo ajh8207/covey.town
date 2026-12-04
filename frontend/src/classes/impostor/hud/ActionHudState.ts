@@ -19,6 +19,14 @@ export const REPORT_RANGE_PX = 192;
  */
 export const PROTECT_RANGE_PX = 240;
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * How long an Impostor waits after leaving a vent before entering one again, in seconds. A copy of
+ * the server's VENT_COOLDOWN_SEC in townService/src/town/games/ImpostorGame.ts, used only to draw
+ * the ring: the server refuses an early entry whatever the button shows.
+ */
+export const VENT_COOLDOWN_SEC = 10;
+
 /** A point on the ship map. */
 export interface MapSpot {
   x: number;
@@ -51,6 +59,8 @@ export interface ActionHudInput {
   ventInRange?: boolean;
   /** Whether this Impostor is currently inside a vent (DS-5). */
   inVent?: boolean;
+  /** When this Impostor may enter a vent again (ms since the epoch), if they have left one. */
+  ventCooldownEndsAt?: number;
 }
 
 /** How one HUD button should look. */
@@ -101,30 +111,54 @@ export function nearestInRange<T extends { location: MapSpot }>(
   return nearest;
 }
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * How far a cooldown has to go, for its ring and its count.
+ *
+ * @param endsAt when it ends (ms since the epoch), if one was started
+ * @param fullSec its full length, in seconds
+ * @param nowMs the current time, in ms since the epoch
+ * @returns the share left (1 just started, 0 over) and the whole seconds left, rounded up
+ */
+export function cooldownLeft(
+  endsAt: number | undefined,
+  fullSec: number,
+  nowMs: number,
+): { fraction: number; seconds: number } {
+  const remainingMs = Math.max(0, (endsAt ?? 0) - nowMs);
+  const fullMs = fullSec * 1000;
+  const fraction = fullMs > 0 ? Math.min(1, remainingMs / fullMs) : 0;
+  return { fraction, seconds: fraction > 0 ? Math.ceil(remainingMs / 1000) : 0 };
+}
+
 /**
  * Works out how the Kill, Report and Protect buttons should look. Kill is for living Impostors,
  * Report is for every living player, Protect is for a Crewmate ghost with their shield unused,
- * and none shows while something covers the ship.
+ * and none shows while something covers the ship. Vent is for a living Impostor near a vent, inside
+ * one, or waiting out the vent cooldown (so the countdown stays in sight after walking away); the
+ * cooldown greys it only for going in, never for coming out.
  *
  * @param input the current state of the match and the player
  * @returns how each button should look this frame
  */
 export function actionHudView(input: ActionHudInput): ActionHudView {
   const onShip = input.shipInView && input.alive && input.role !== undefined;
-  const remainingMs = Math.max(0, (input.killCooldownEndsAt ?? 0) - input.nowMs);
-  const fullMs = input.killCooldownSec * 1000;
-  const cooldownFraction = fullMs > 0 ? Math.min(1, remainingMs / fullMs) : 0;
-  const coolingDown = cooldownFraction > 0;
+  const killLeft = cooldownLeft(input.killCooldownEndsAt, input.killCooldownSec, input.nowMs);
+  const coolingDown = killLeft.fraction > 0;
   const killShown = onShip && input.role === 'Impostor';
   const protectShown =
     input.shipInView && !input.alive && input.role === 'Crewmate' && !input.shieldUsed;
   const inVent = Boolean(input.inVent);
+  const ventLeft = inVent
+    ? { fraction: 0, seconds: 0 }
+    : cooldownLeft(input.ventCooldownEndsAt, VENT_COOLDOWN_SEC, input.nowMs);
+  const ventNear = Boolean(input.ventInRange);
   return {
     kill: {
       shown: killShown,
       ready: killShown && !inVent && !coolingDown && input.killTargetInRange,
-      cooldownFraction,
-      cooldownSeconds: coolingDown ? Math.ceil(remainingMs / 1000) : 0,
+      cooldownFraction: killLeft.fraction,
+      cooldownSeconds: killLeft.seconds,
     },
     report: {
       shown: onShip,
@@ -139,10 +173,10 @@ export function actionHudView(input: ActionHudInput): ActionHudView {
       cooldownSeconds: 0,
     },
     vent: {
-      shown: killShown && (Boolean(input.ventInRange) || inVent),
-      ready: killShown && (Boolean(input.ventInRange) || inVent),
-      cooldownFraction: 0,
-      cooldownSeconds: 0,
+      shown: killShown && (ventNear || inVent || ventLeft.fraction > 0),
+      ready: killShown && (inVent || (ventNear && ventLeft.fraction === 0)),
+      cooldownFraction: ventLeft.fraction,
+      cooldownSeconds: ventLeft.seconds,
     },
   };
 }

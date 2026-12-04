@@ -212,11 +212,11 @@ it anyway.
 
 ## Synthesized in the browser
 
-The keypad and reactor beeps and boops, the leaf suck, the MedBay scan hum, the kill sting and the
-game-over sting are not recordings: they are synthesized in the browser with Web Audio
-(`frontend/src/classes/impostor/audio/SynthRecipes.ts`), from sine and triangle waves and filtered
-noise only, through a gentle low-pass. The keypad notes stay synthesized because they are pitched
-up to almost two octaves, which a recording could only do by playing faster and shorter.
+The keypad and reactor beeps and boops, the leaf suck, the vent travel whoosh, the MedBay scan hum,
+the kill sting and the game-over sting are not recordings: they are synthesized in the browser with
+Web Audio (`frontend/src/classes/impostor/audio/SynthRecipes.ts`), from sine and triangle waves and
+filtered noise only, through a gentle low-pass. The keypad notes stay synthesized because they are
+pitched up to almost two octaves, which a recording could only do by playing faster and shorter.
 
 <!-- AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. -->
 ## Role reveal stingers (synthesized offline)

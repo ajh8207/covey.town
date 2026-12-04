@@ -12,7 +12,7 @@ import { KILL_NOT_ALLOWED } from '../impostor/kills/KillValidator';
 import SessionHost from '../impostor/SessionHost';
 import VentNetwork from '../impostor/vents/VentNetwork';
 import VisibilityPolicy from '../impostor/visibility/VisibilityPolicy';
-import ImpostorGame from './ImpostorGame';
+import ImpostorGame, { VENT_COOLDOWN_SEC, VENT_ON_COOLDOWN_MESSAGE } from './ImpostorGame';
 
 function makeLocation(x: number, y: number): PlayerLocation {
   return { x, y, rotation: 'front', moving: false };
@@ -268,5 +268,71 @@ describe('ImpostorGame Vent Network & Visibility (Task DS-5)', () => {
     expect(game.ventingPlayerIDs().size).toBe(0);
     expect(privateStates.get(impostor.id)?.currentVentID).toBeUndefined();
     expect(activePolicy?.canSee(crew1.id, impostor.id)).toBe(true);
+  });
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  describe('vent cooldown', () => {
+    const enter = () =>
+      game.applyMove({
+        playerID: impostor.id,
+        gameID: game.id,
+        move: { moveType: 'EnterVent', ventID: 'VentElectrical' },
+      });
+    const exit = () =>
+      game.applyMove({ playerID: impostor.id, gameID: game.id, move: { moveType: 'ExitVent' } });
+
+    beforeEach(() => {
+      const elec = network.getVent('VentElectrical');
+      if (!elec) throw new Error('Expected VentElectrical');
+      locations.set(impostor.id, makeLocation(elec.x, elec.y));
+    });
+
+    it('has no cooldown before the first vent, and none while inside', () => {
+      expect(privateStates.get(impostor.id)?.ventCooldownEndsAt).toBeUndefined();
+      enter();
+      expect(privateStates.get(impostor.id)?.ventCooldownEndsAt).toBeUndefined();
+    });
+
+    it('refuses to enter any vent until the cooldown after an exit is over', () => {
+      enter();
+      clock.advance(3_000);
+      exit();
+      const endsAt = clock.now() + VENT_COOLDOWN_SEC * 1000;
+      expect(privateStates.get(impostor.id)?.ventCooldownEndsAt).toBe(endsAt);
+
+      expect(enter).toThrow(VENT_ON_COOLDOWN_MESSAGE);
+      clock.advance(VENT_COOLDOWN_SEC * 1000 - 1);
+      expect(enter).toThrow(VENT_ON_COOLDOWN_MESSAGE);
+      expect(game.ventingPlayerIDs().has(impostor.id)).toBe(false);
+
+      clock.advance(1);
+      enter();
+      expect(game.ventingPlayerIDs().has(impostor.id)).toBe(true);
+    });
+
+    it('does not stop exiting or travelling, only entering', () => {
+      enter();
+      game.applyMove({
+        playerID: impostor.id,
+        gameID: game.id,
+        move: { moveType: 'TravelVent', targetVentID: 'VentSecurity' },
+      });
+      exit();
+      expect(game.ventingPlayerIDs().has(impostor.id)).toBe(false);
+    });
+
+    it('sends the cooldown to the Impostor only and never in the public state', () => {
+      const before = JSON.parse(JSON.stringify(game.state));
+      enter();
+      exit();
+      expect(game.state).toEqual(before);
+      expect(JSON.stringify(game.state)).not.toContain('ventCooldown');
+      // Calling a meeting resends the caller's private state: a Crewmate's never carries it.
+      privateStates.delete(crew1.id);
+      game.applyMove({ playerID: crew1.id, gameID: game.id, move: { moveType: 'CallMeeting' } });
+      expect(privateStates.get(crew1.id)).toBeDefined();
+      expect(privateStates.get(crew1.id)?.ventCooldownEndsAt).toBeUndefined();
+      expect(privateStates.get(impostor.id)?.ventCooldownEndsAt).toBeDefined();
+    });
   });
 });

@@ -339,6 +339,9 @@ export interface ImpostorPrivateState {
   sabotageCooldownEndsAt?: number;
   /** ID of the vent this impostor is currently inside, if any (impostor only) */
   currentVentID?: string;
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** Epoch timestamp in milliseconds when the vent cooldown expires (impostor only) */
+  ventCooldownEndsAt?: number;
   /** Whether this player is watching the security cameras now (shown to this player only) */
   watchingCameras?: boolean;
 }

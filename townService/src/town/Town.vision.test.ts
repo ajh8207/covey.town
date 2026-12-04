@@ -15,7 +15,7 @@ import {
   TownEmitter,
 } from '../types/CoveyTownSocket';
 import ImpostorArcadeArea from './games/ImpostorArcadeArea';
-import ImpostorGame, { DEFAULT_MEETING_SEATS } from './games/ImpostorGame';
+import ImpostorGame, { DEFAULT_MEETING_SEATS, VENT_COOLDOWN_SEC } from './games/ImpostorGame';
 import FakeClock from './impostor/FakeClock';
 import { SHIP_MOVEMENT_SPEED_PX_PER_S } from './impostor/movement/MovementSpeeds';
 import { defaultSessionSettings } from './impostor/SessionSettings';
@@ -370,10 +370,16 @@ describe('Limited vision on the production path (EX-13)', () => {
     ventCommand({ moveType: 'ExitVent' });
     expect(eventNamesAbout(watcher, impostor)).toEqual([]);
 
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    // Wait out the vent cooldown (PR #53) before going back in
+    const nowSpy = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(Date.now() + VENT_COOLDOWN_SEC * 1000 + 1);
     ventCommand({ moveType: 'EnterVent', ventID: 'VentMedBay' });
     ventCommand({ moveType: 'TravelVent', targetVentID: 'VentElectrical' });
     clearSentEvents();
     ventCommand({ moveType: 'ExitVent' });
+    nowSpy.mockRestore();
     const received = positionEventsAbout(watcher, impostor);
     expect(received.map(each => each.event)).toEqual(['playerJoined']);
     expect(received[0].model.location).toMatchObject(electricalVent);

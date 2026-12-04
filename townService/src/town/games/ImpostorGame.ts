@@ -66,6 +66,18 @@ import TaskManager, { TaskDefinition } from '../impostor/TaskManager';
 export const MIN_IMPOSTOR_PLAYERS = defaultSessionSettings.minPlayers;
 export const MAX_IMPOSTOR_PLAYERS = defaultSessionSettings.maxPlayers;
 export const TASKS_PER_PLAYER = defaultSessionSettings.tasksPerCrewmate;
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+/**
+ * How long an Impostor must wait after leaving a vent before entering any vent again, in seconds.
+ * Long enough to stop popping in and out to dodge a chaser or peek at a room, short enough (half
+ * the default 20 s kill cooldown) to still use a vent to get away after a kill. A meeting does not
+ * reset it: the end time is a clock time, and a meeting lasts longer than this anyway.
+ */
+export const VENT_COOLDOWN_SEC = 10;
+
+/** The refusal when an Impostor tries to enter a vent before their vent cooldown is over. */
+export const VENT_ON_COOLDOWN_MESSAGE = 'Vent is on cooldown';
 /** Every task a crewmate can be handed, and the map stations each one is done at. */
 export const TASK_POOL: TaskDefinition[] = [
   {
@@ -221,6 +233,9 @@ export default class ImpostorGame
   private readonly _ventByPlayer = new Map<PlayerID, string>();
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** For each Impostor who left a vent, when they may enter one again (ms since the epoch). */
+  private readonly _ventCooldowns = new Map<PlayerID, number>();
+
   /** Players watching the security cameras from the monitor desk now (the living and ghosts). */
   private readonly _cameraWatchers = new Set<PlayerID>();
 
@@ -558,6 +573,7 @@ export default class ImpostorGame
     }
     this._taskManager.removePlayer(player.id);
     this._ventByPlayer.delete(player.id);
+    this._ventCooldowns.delete(player.id);
     if (this._cameraWatchers.delete(player.id)) {
       this._syncCameraLight();
     }
@@ -702,6 +718,7 @@ export default class ImpostorGame
     };
 
     this._ventByPlayer.clear();
+    this._ventCooldowns.clear();
     this._cameraWatchers.clear();
     this.state = { ...this.state, camerasWatched: false };
     this._host.setPlayersInMatch(this._players.map(p => p.id));
@@ -762,6 +779,7 @@ export default class ImpostorGame
       meetingTimerSec: undefined,
     };
     this._ventByPlayer.clear();
+    this._ventCooldowns.clear();
     this._cameraWatchers.clear();
     this.state = { ...this.state, camerasWatched: false };
     this._meetingManager?.dispose();
@@ -1022,6 +1040,10 @@ export default class ImpostorGame
     if (this._ventByPlayer.has(playerID)) {
       throw new InvalidParametersError('Player is already inside a vent');
     }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    if (this._clock.now() < (this._ventCooldowns.get(playerID) ?? 0)) {
+      throw new InvalidParametersError(VENT_ON_COOLDOWN_MESSAGE);
+    }
     const vent = this._ventNetwork.getVent(ventID);
     if (!vent) {
       throw new InvalidParametersError(`Unknown vent: ${ventID}`);
@@ -1066,6 +1088,8 @@ export default class ImpostorGame
     }
     const vent = this._ventNetwork.getVent(currentVentID);
     this._ventByPlayer.delete(playerID);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    this._ventCooldowns.set(playerID, this._clock.now() + VENT_COOLDOWN_SEC * 1000);
     if (vent) {
       this._host.forceMove(playerID, { x: vent.x, y: vent.y }, 'VENT');
     }
@@ -1286,6 +1310,11 @@ export default class ImpostorGame
     const currentVentID = role === 'Impostor' ? this._ventByPlayer.get(playerID) : undefined;
     if (currentVentID !== undefined) {
       privateState.currentVentID = currentVentID;
+    }
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+    const ventCooldownEndsAt = role === 'Impostor' ? this._ventCooldowns.get(playerID) : undefined;
+    if (ventCooldownEndsAt !== undefined) {
+      privateState.ventCooldownEndsAt = ventCooldownEndsAt;
     }
     if (this._cameraWatchers.has(playerID)) {
       privateState.watchingCameras = true;

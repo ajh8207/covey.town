@@ -3,7 +3,9 @@ import {
   ActionHudInput,
   KILL_RANGE_PX,
   REPORT_RANGE_PX,
+  VENT_COOLDOWN_SEC,
   actionHudView,
+  cooldownLeft,
   nearestInRange,
 } from './ActionHudState';
 
@@ -176,6 +178,74 @@ describe('ActionHudState', () => {
         expect(crewView.vent.shown).toBe(false);
         const ghostView = actionHudView({ ...base, alive: false, ventInRange: true });
         expect(ghostView.vent.shown).toBe(false);
+      });
+
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+      describe('vent cooldown', () => {
+        const fullMs = VENT_COOLDOWN_SEC * 1000;
+        const cooling = { ...base, ventCooldownEndsAt: startMs + fullMs };
+
+        it('uses the same cooldown as the server, 10 seconds', () => {
+          expect(VENT_COOLDOWN_SEC).toBe(10);
+        });
+
+        it('greys Vent next to a vent while cooling, with a full ring and the seconds left', () => {
+          const view = actionHudView({ ...cooling, ventInRange: true });
+          expect(view.vent).toEqual({
+            shown: true,
+            ready: false,
+            cooldownFraction: 1,
+            cooldownSeconds: 10,
+          });
+        });
+
+        it('keeps the countdown in sight after walking away from the vent', () => {
+          const later = { ...cooling, ventInRange: false, nowMs: startMs + 2_500 };
+          const view = actionHudView(later);
+          expect(view.vent.shown).toBe(true);
+          expect(view.vent.ready).toBe(false);
+          expect(view.vent.cooldownFraction).toBeCloseTo(0.75);
+          expect(view.vent.cooldownSeconds).toBe(8);
+        });
+
+        it('lights Vent again exactly when the cooldown ends, and hides it away from vents', () => {
+          const over = { ...cooling, nowMs: startMs + fullMs };
+          expect(actionHudView({ ...over, ventInRange: true }).vent).toMatchObject({
+            shown: true,
+            ready: true,
+            cooldownFraction: 0,
+            cooldownSeconds: 0,
+          });
+          expect(actionHudView({ ...over, ventInRange: false }).vent.shown).toBe(false);
+        });
+
+        it('never stops an Impostor inside a vent from getting out', () => {
+          const inside = actionHudView({ ...cooling, inVent: true });
+          expect(inside.vent).toMatchObject({ shown: true, ready: true, cooldownFraction: 0 });
+        });
+
+        it('never shows the vent cooldown to a Crewmate or a ghost', () => {
+          expect(actionHudView({ ...cooling, role: 'Crewmate' }).vent.shown).toBe(false);
+          expect(actionHudView({ ...cooling, alive: false }).vent.shown).toBe(false);
+        });
+
+        it('leaves the kill cooldown alone', () => {
+          const view = actionHudView({ ...cooling, ventInRange: true });
+          expect(view.kill).toMatchObject({ ready: true, cooldownFraction: 0 });
+        });
+      });
+
+      describe('cooldownLeft', () => {
+        it('is nothing with no end time, no length, or once over', () => {
+          expect(cooldownLeft(undefined, 10, 5)).toEqual({ fraction: 0, seconds: 0 });
+          expect(cooldownLeft(9_000, 0, 5)).toEqual({ fraction: 0, seconds: 0 });
+          expect(cooldownLeft(9_000, 10, 9_000)).toEqual({ fraction: 0, seconds: 0 });
+        });
+
+        it('rounds the seconds up and never goes above a full ring', () => {
+          expect(cooldownLeft(10_001, 10, 0)).toEqual({ fraction: 1, seconds: 11 });
+          expect(cooldownLeft(1_000, 10, 999)).toEqual({ fraction: 0.0001, seconds: 1 });
+        });
       });
     });
   });

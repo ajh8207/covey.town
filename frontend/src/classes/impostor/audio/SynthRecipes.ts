@@ -47,7 +47,14 @@ export type SynthVoice = ToneVoice | NoiseVoice;
 // are gone. The keypad and reactor notes stay synthesized: they are pitched up to almost two
 // octaves, which a recording can only do by playing faster and shorter.
 /** The names of the synthesized sounds. */
-export type SynthRecipeName = 'beep' | 'boop' | 'suck' | 'scan' | 'killSting' | 'gameOverSting';
+export type SynthRecipeName =
+  | 'beep'
+  | 'boop'
+  | 'suck'
+  | 'ventWhoosh'
+  | 'scan'
+  | 'killSting'
+  | 'gameOverSting';
 
 /** How long the MedBay scan hum lasts if nothing stops it (the scan takes 8 s). */
 export const SCAN_HUM_S = 8;
@@ -88,6 +95,10 @@ const recipes: Readonly<Record<SynthRecipeName, readonly SynthVoice[]>> = {
   boop: [tone('sine', 0, 0.11, 523, 0.5, 392)],
   // A leaf sucked into the O2 vent.
   suck: [noise(0, 0.32, 3200, 300, 0.6)],
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  // Air rushing through a duct as an Impostor travels between vents: a low band of noise that
+  // swells up and falls away again, soft enough to sit under the ambience.
+  ventWhoosh: [noise(0, 0.24, 260, 1100, 0.32), noise(0.18, 0.3, 1100, 220, 0.32)],
   // The MedBay scanner: a soft sweep that rises once a second for the whole scan.
   scan: Array.from({ length: SCAN_HUM_S }, (_, i) => tone('sine', i, 0.95, 320, 0.3, 880)),
   // The victim's pop-up: a dark low fifth under a noise hit.

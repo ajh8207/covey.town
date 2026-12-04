@@ -5,6 +5,7 @@ const RECIPE_NAMES: SynthRecipeName[] = [
   'beep',
   'boop',
   'suck',
+  'ventWhoosh',
   'scan',
   'killSting',
   'gameOverSting',
