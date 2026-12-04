@@ -19,6 +19,8 @@ import {
   cornerPowerLamp,
   standardPanel,
 } from './MorePanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
 
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-card-panel';
@@ -149,6 +151,7 @@ export default class SwipeCardTask implements ShipTask {
       }
     };
     const flashRed = () => {
+      playShipSound(scene, 'taskFail');
       redLamp.setTexture(LAMP_RED);
       this._later(RED_LAMP_MS, () => redLamp.setTexture(LAMP_OFF));
     };
@@ -175,6 +178,7 @@ export default class SwipeCardTask implements ShipTask {
         }
         return;
       }
+      playShipSound(scene, 'cardSwipe');
       if (card.x < slotEnd.x - 4) {
         showOnDisplay('BAD READ. TRY AGAIN', panelColours.coral);
         flashRed();

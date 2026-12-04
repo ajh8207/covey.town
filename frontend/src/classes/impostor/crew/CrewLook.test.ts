@@ -26,6 +26,7 @@ import {
   STEP_SQUASH,
   stepHop,
 } from './CrewLook';
+import { followTarget } from './ShipMotion';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 describe('stepHop', () => {
@@ -151,6 +152,262 @@ describe('CrewClock hop', () => {
     const phase = clock.walkPhase;
     clock.advance(50, false, 0.43);
     expect(clock.walkPhase).toBe(phase);
+  });
+});
+
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+// The wall moves below were measured on Dec 2 in a headless run of the game's own Matter engine
+// (the one bundled with Phaser 3.60): the ship player's 72 x 78 body, no friction, pushed at
+// 400 px/s into the walls built from skeld.json the way the ship scene builds them. A flat wall
+// hit straight on stops the body dead (0 px a step), but a slanted wall or a seam lets it creep
+// a fraction of a pixel every step, and a corner rocks it back and forth with no net progress.
+describe('CrewClock against a wall', () => {
+  const tuning = defaultTuning;
+  const stepMs = 1000 / 60;
+  const stepPx = (tuning.speedPxPerS * stepMs) / 1000;
+  const stridePx = tuning.walkCycleS * tuning.speedPxPerS;
+  const diagonal = stepPx / Math.SQRT2;
+
+  /** One frame's move, in map pixels. */
+  interface Move {
+    x: number;
+    y: number;
+  }
+
+  /** The same move for n physics steps. */
+  const repeat = (move: Move, n: number): Move[] => Array.from({ length: n }, () => move);
+
+  /** A repeating pattern of moves, n steps long. */
+  const cycle = (pattern: Move[], n: number): Move[] =>
+    Array.from({ length: n }, (_unused, i) => pattern[i % pattern.length]);
+
+  /**
+   * The moves the figure makes per screen frame when the physics steps at 60 Hz and the screen
+   * draws every frameMs: a frame without a physics step does not move.
+   */
+  function onScreen(stepMoves: Move[], frameMs: number): Move[] {
+    const frames: Move[] = [];
+    let backlog = 0;
+    let next = 0;
+    while (next < stepMoves.length) {
+      backlog += frameMs;
+      const move = { x: 0, y: 0 };
+      while (backlog >= stepMs - 1e-9 && next < stepMoves.length) {
+        move.x += stepMoves[next].x;
+        move.y += stepMoves[next].y;
+        next += 1;
+        backlog -= stepMs;
+      }
+      frames.push(move);
+    }
+    return frames;
+  }
+
+  /** What the clock showed after one frame. */
+  interface Shown {
+    anim: 'walk' | 'idle';
+    hopWeight: number;
+    walkPhase: number;
+    stepCount: number;
+  }
+
+  /** Feeds the frames to the clock the way CrewFigure does, with the key held all along. */
+  function hold(clock: CrewClock, frames: Move[], frameMs = stepMs, walking = true): Shown[] {
+    return frames.map(move => {
+      const frame = clock.advance(frameMs, walking, tuning.walkCycleS, move, tuning.speedPxPerS);
+      return {
+        anim: frame.anim,
+        hopWeight: clock.hopWeight,
+        walkPhase: clock.walkPhase,
+        stepCount: clock.stepCount,
+      };
+    });
+  }
+
+  /**
+   * Walks freely, then holds the key into a wall, and checks the figure settles as if the key
+   * were let go: idle within about STEP_STILL_MS of hitting the wall, the hop gone a fade later,
+   * and then no more steps or footsteps however long the key stays down.
+   */
+  function expectSettles(lead: Move[], blocked: Move[], frameMs = stepMs): void {
+    const clock = new CrewClock();
+    const walked = hold(clock, onScreen(lead, frameMs), frameMs);
+    expect(walked[walked.length - 1].anim).toBe('walk');
+    expect(walked[walked.length - 1].hopWeight).toBe(1);
+    const shown = hold(clock, onScreen(blocked, frameMs), frameMs);
+    const idleBy = Math.ceil(100 / frameMs);
+    const flatBy = Math.ceil((100 + STEP_HOP_FADE_S * 1000) / frameMs);
+    shown.slice(idleBy).forEach(each => expect(each.anim).toBe('idle'));
+    shown.slice(flatBy).forEach(each => expect(each.hopWeight).toBe(0));
+    const settled = shown[idleBy];
+    shown.slice(idleBy).forEach(each => {
+      expect(each.walkPhase).toBe(settled.walkPhase);
+      expect(each.stepCount).toBe(settled.stepCount);
+    });
+  }
+
+  /** The moves of a body creeping along a slanted wall, pushed in diagonally (3% of speed). */
+  const creep = [
+    { x: -3.354, y: 3.445 },
+    { x: -0.764, y: 1.027 },
+    { x: -0.084, y: 0.393 },
+    { x: 0.094, y: 0.227 },
+    { x: 0.14, y: 0.183 },
+    { x: 0.152, y: 0.172 },
+    ...repeat({ x: 0.157, y: 0.168 }, 120),
+  ];
+
+  /** The moves of a body rocking in a corner, pushed in diagonally: no net progress. */
+  const corner = [
+    { x: -1.819, y: -1.819 },
+    { x: -0.477, y: -0.477 },
+    { x: 1.505, y: 1.505 },
+    ...cycle(
+      [
+        { x: -1.236, y: -1.236 },
+        { x: -0.324, y: -0.324 },
+        { x: 1.56, y: 1.56 },
+      ],
+      120,
+    ),
+  ];
+
+  /** The moves of a body sliding slowly down a steep wall, pushed straight in (13% of speed). */
+  const steepSlide = [{ x: -0.658, y: -0.964 }, ...repeat({ x: 0.114, y: -0.862 }, 120)];
+
+  it('settles on a flat wall hit straight on, where the body stops dead', () => {
+    expectSettles(repeat({ x: stepPx, y: 0 }, 30), [
+      { x: 4.05, y: 0 },
+      ...repeat({ x: 0, y: 0 }, 120),
+    ]);
+  });
+
+  it('settles while the body creeps along a slanted wall a fraction of a pixel a step', () => {
+    expectSettles(repeat({ x: -diagonal, y: diagonal }, 30), creep);
+  });
+
+  it('settles while the body rocks back and forth in a corner', () => {
+    expectSettles(repeat({ x: -diagonal, y: -diagonal }, 30), corner);
+  });
+
+  it('settles while the body slides down a steep wall at a crawl', () => {
+    expectSettles(repeat({ x: stepPx, y: 0 }, 30), steepSlide);
+  });
+
+  it('settles on a 144 Hz screen, where most frames have no physics step', () => {
+    expectSettles(repeat({ x: -diagonal, y: diagonal }, 30), creep, 1000 / 144);
+    expectSettles(repeat({ x: -diagonal, y: -diagonal }, 30), corner, 1000 / 144);
+  });
+
+  [
+    {
+      name: 'pushed in at 45 degrees (two keys against a flat wall)',
+      move: { x: 0, y: -diagonal },
+    },
+    { name: 'pushed in at 30 degrees from straight on', move: { x: 0, y: -stepPx / 2 } },
+  ].forEach(({ name, move }) => {
+    [stepMs, 1000 / 144].forEach(frameMs => {
+      it(`keeps walking while sliding along a wall ${name}, at ${Math.round(
+        1000 / frameMs,
+      )} Hz`, () => {
+        const clock = new CrewClock();
+        hold(clock, onScreen(repeat({ x: diagonal, y: -diagonal }, 30), frameMs), frameMs);
+        const before = { phase: clock.walkPhase, steps: clock.stepCount };
+        const slide = repeat(move, 120);
+        const shown = hold(clock, onScreen(slide, frameMs), frameMs);
+        shown.forEach(each => {
+          expect(each.anim).toBe('walk');
+          expect(each.hopWeight).toBe(1);
+        });
+        const covered = Math.hypot(move.x, move.y) * slide.length;
+        const cycles = covered / stridePx;
+        expect(clock.walkPhase).toBeCloseTo((before.phase + cycles) % 1, 5);
+        expect(clock.stepCount - before.steps).toBeGreaterThanOrEqual(Math.floor(cycles * 2));
+        expect(clock.stepCount - before.steps).toBeLessThanOrEqual(Math.ceil(cycles * 2));
+      });
+    });
+  });
+
+  it('walks on every frame of a free walk on a 144 Hz screen', () => {
+    const clock = new CrewClock();
+    const shown = hold(clock, onScreen(repeat({ x: stepPx, y: 0 }, 120), 1000 / 144), 1000 / 144);
+    const firstStep = shown.findIndex(each => each.anim === 'walk');
+    expect(firstStep).toBeLessThanOrEqual(2);
+    shown.slice(firstStep).forEach(each => expect(each.anim).toBe('walk'));
+  });
+
+  it('stands still when the key is pressed against a wall it already touches', () => {
+    const clock = new CrewClock();
+    hold(clock, repeat({ x: 0, y: 0 }, 30), stepMs, false);
+    const shown = hold(clock, repeat({ x: 0, y: 0 }, 60));
+    shown.forEach(each => {
+      expect(each.anim).toBe('idle');
+      expect(each.hopWeight).toBe(0);
+      expect(each.stepCount).toBe(0);
+    });
+  });
+
+  it('does not spin the legs on a teleport in the middle of a walk', () => {
+    const clock = new CrewClock();
+    hold(clock, repeat({ x: stepPx, y: 0 }, 20));
+    const before = clock.walkPhase;
+    const [jump] = hold(clock, [{ x: 900, y: 40 }]);
+    expect(jump.walkPhase).toBe(before);
+    expect(jump.anim).toBe('walk');
+  });
+
+  describe('a crewmate drawn from the positions the server sends', () => {
+    const heartbeatMs = 100;
+
+    /**
+     * Plays another player as this browser draws them: they walk right at full speed, then hold
+     * the key into a wall where their body stops, sending a rounded position (still "moving")
+     * every heartbeat. The figure glides to each position as RemoteCrew does. The heartbeat due
+     * at lateBeatAtMs, if given, comes one heartbeat late.
+     */
+    function watch(walkMs: number, blockedMs: number, lateBeatAtMs?: number): Shown[] {
+      const clock = new CrewClock();
+      let target = { x: 1000, y: 500, rotation: 'right' as const, moving: true };
+      let drawn: { x: number; y: number } | undefined;
+      let nextBeat = 0;
+      const shown: Shown[] = [];
+      for (let t = 0; t < walkMs + blockedMs; t += stepMs) {
+        if (t >= nextBeat) {
+          const walked = Math.min(t, walkMs);
+          target = { ...target, x: Math.round(1000 + (tuning.speedPxPerS * walked) / 1000) };
+          nextBeat +=
+            lateBeatAtMs !== undefined && nextBeat === lateBeatAtMs ? 2 * heartbeatMs : heartbeatMs;
+        }
+        const pose = followTarget(drawn, target, stepMs);
+        const move = drawn ? { x: pose.x - drawn.x, y: pose.y - drawn.y } : { x: 0, y: 0 };
+        drawn = { x: pose.x, y: pose.y };
+        shown.push(...hold(clock, [move], stepMs, pose.walking));
+      }
+      return shown;
+    }
+
+    it('walks on every frame while they walk, once the first positions arrive', () => {
+      const shown = watch(2000, 0);
+      const from = Math.ceil(250 / stepMs);
+      shown.slice(from).forEach(each => expect(each.anim).toBe('walk'));
+    });
+
+    it('keeps walking through a heartbeat that arrives 100 ms late', () => {
+      const shown = watch(2000, 0, 1000);
+      const from = Math.ceil(250 / stepMs);
+      shown.slice(from).forEach(each => expect(each.anim).toBe('walk'));
+    });
+
+    it('settles to standing, once the glide ends, while they hold the key into a wall', () => {
+      const walkMs = 1000;
+      const shown = watch(walkMs, 2000);
+      const blocked = shown.slice(Math.ceil(walkMs / stepMs));
+      const idleBy = Math.ceil(300 / stepMs);
+      blocked.slice(idleBy).forEach(each => expect(each.anim).toBe('idle'));
+      blocked
+        .slice(idleBy + Math.ceil((STEP_HOP_FADE_S * 1000) / stepMs))
+        .forEach(each => expect(each.hopWeight).toBe(0));
+    });
   });
 });
 

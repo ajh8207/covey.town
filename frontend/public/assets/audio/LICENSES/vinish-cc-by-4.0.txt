@@ -1,0 +1,18 @@
+vinish.dev sound effects: licence note
+
+Source: https://vinish.dev/free-sound-effects (the sounds used are listed in ../CREDITS.md).
+
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0).
+Summary: https://creativecommons.org/licenses/by/4.0/
+Full legal text: https://creativecommons.org/licenses/by/4.0/legalcode
+
+What the vinish.dev page says (its "How to credit (CC BY 4.0)" section, read on 2 December 2026):
+"All sounds are made by vinish.dev and released under Creative Commons Attribution 4.0. Use them in
+personal and commercial games, apps and videos, change them and share them. The one condition is
+credit." It asks for the credit line to be pasted where players or viewers can see it, and for any
+change to be noted after the credit (for example "pitched down").
+
+Library credit line used here:
+Sound effects by vinish.dev (https://vinish.dev/free-sound-effects), CC BY 4.0
+
+The licence text itself is not copied here; the links above are the authoritative text.

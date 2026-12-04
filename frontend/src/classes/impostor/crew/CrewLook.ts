@@ -112,12 +112,35 @@ export const STEP_HOP_SHARE = 0.1;
 /** A jump longer than this in one frame is a teleport (spawn, meeting, kill snap), not steps */
 export const STEP_TELEPORT_PX = 60;
 
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 /**
- * Milliseconds without moving after which a figure counts as stopped although its player still
- * presses a key (walking into a wall). Longer than a physics step, so the gaps between physics
- * steps on a fast screen do not count as stops.
+ * How far back, in milliseconds, the figure's moves are looked at to tell walking from pushing
+ * into a wall while the key is held. Several physics steps long, so a fast screen's frames with
+ * no step, and a body rocking back and forth in a corner, both average out.
  */
 export const STEP_STILL_MS = 80;
+
+/**
+ * The share of full walking speed the figure must make good over the last STEP_STILL_MS to keep
+ * walking. Below it the player is pushing into a wall: the body only creeps (measured: 3% to 13%
+ * of full speed along slanted walls) or rocks in a corner with no progress, so the figure stands.
+ * Sliding along a wall pushed in at 30 or 45 degrees keeps 50% or 71% and still walks, and so
+ * does another crewmate whose position heartbeat comes 100 ms late (their pace dips to 20-30%).
+ */
+export const STEP_BLOCKED_PACE = 0.2;
+
+/** How far a figure moved in one frame, in map pixels, with its direction. */
+export interface StepMove {
+  /** Map pixels moved right (negative: left) */
+  x: number;
+  /** Map pixels moved down (negative: up) */
+  y: number;
+}
+
+/** One frame's move, kept to measure the recent pace */
+interface RecentMove extends StepMove {
+  ms: number;
+}
 
 /** How much the body squashes as a foot lands and stretches at the top of a hop (4%) */
 export const STEP_SQUASH = 0.04;
@@ -177,7 +200,8 @@ export class CrewClock {
 
   private _hopWeight = 0;
 
-  private _stillMs = 0;
+  /** This walk's moves over the last STEP_STILL_MS, oldest first */
+  private _recent: RecentMove[] = [];
 
   /** Where the walk cycle is, 0 to 1; frozen while standing */
   get walkPhase(): number {
@@ -189,15 +213,26 @@ export class CrewClock {
     return this._hopWeight;
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * How many feet have landed so far: two per walk cycle, at the moments the step hop touches the
+   * floor. Footstep sounds play each time it goes up, so they stay in time with the legs.
+   */
+  get stepCount(): number {
+    return Math.floor((this._walkCycles - STEP_LANDING_PHASE) * 2);
+  }
+
   /**
    * Moves the clocks on and says which frame to show. Given how far the figure moved, the legs
    * follow the ground covered (one cycle per stride, walkCycleS x speedPxPerS pixels), so they
-   * never slide, slow down with the figure and stop against a wall. Without it, they follow time.
+   * never slide and slow down with the figure. Pushing into a wall, the figure stands, exactly as
+   * if the key were let go (see STEP_BLOCKED_PACE). Without a move, the legs follow time.
    *
    * @param dtMs milliseconds since the last frame
    * @param walking true while the player is walking
    * @param walkCycleS seconds per walk cycle at full speed
-   * @param movedPx how far the figure moved since the last frame, in map pixels
+   * @param moved how far the figure moved since the last frame, in map pixels: the move with its
+   *   direction, or only its length (then taken as a straight line)
    * @param speedPxPerS the full walking speed, in map pixels per second
    * @returns the frame to show
    */
@@ -205,18 +240,21 @@ export class CrewClock {
     dtMs: number,
     walking: boolean,
     walkCycleS: number,
-    movedPx?: number,
+    moved?: number | StepMove,
     speedPxPerS?: number,
   ): CrewFrame {
     const ms = Math.min(Math.max(dtMs, 0), 100);
     const seconds = ms / 1000;
     let striding = walking;
     let cycles = seconds / walkCycleS;
-    if (movedPx !== undefined && speedPxPerS) {
-      const stepped = movedPx > STEP_TELEPORT_PX ? 0 : Math.max(movedPx, 0);
-      this._stillMs = stepped > 0 ? 0 : this._stillMs + ms;
-      striding = walking && this._stillMs < STEP_STILL_MS;
-      cycles = stepped / (walkCycleS * speedPxPerS);
+    if (moved !== undefined && speedPxPerS) {
+      const move = typeof moved === 'number' ? { x: Math.max(moved, 0), y: 0 } : moved;
+      const length = Math.hypot(move.x, move.y);
+      // a teleport (spawn, meeting, kill snap) is not walked, so it counts as no move at all
+      const stepped = length > STEP_TELEPORT_PX ? { x: 0, y: 0 } : move;
+      this._remember(walking, { ms, x: stepped.x, y: stepped.y });
+      striding = walking && this._recentPace(speedPxPerS) >= STEP_BLOCKED_PACE;
+      cycles = Math.hypot(stepped.x, stepped.y) / (walkCycleS * speedPxPerS);
     }
     const fade = seconds / STEP_HOP_FADE_S;
     this._hopWeight = striding
@@ -230,6 +268,47 @@ export class CrewClock {
     }
     this._idleS += seconds;
     return { anim: 'idle', index: Math.floor(this._idleS * IDLE_FPS) % IDLE_FRAMES };
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Keeps this frame's move with the others of the last STEP_STILL_MS. Standing forgets them, so
+   * a new walk is judged on its own moves from its first frame.
+   *
+   * @param walking true while the player is walking
+   * @param move this frame's move and how long the frame took
+   */
+  private _remember(walking: boolean, move: RecentMove): void {
+    if (!walking) {
+      this._recent = [];
+      return;
+    }
+    this._recent.push(move);
+    let keptMs = this._recent.reduce((total, each) => total + each.ms, 0);
+    while (this._recent.length > 1 && keptMs - this._recent[0].ms >= STEP_STILL_MS) {
+      keptMs -= this._recent[0].ms;
+      this._recent.shift();
+    }
+  }
+
+  /**
+   * How much ground the figure made good over its recent moves, as a share of full speed. It
+   * adds the moves up with their directions, so a body rocking back and forth in a corner makes
+   * no progress however much it shakes.
+   *
+   * @param speedPxPerS the full walking speed, in map pixels per second
+   * @returns 1 at full speed, 0 when it got nowhere
+   */
+  private _recentPace(speedPxPerS: number): number {
+    const sum = this._recent.reduce(
+      (total, each) => ({ ms: total.ms + each.ms, x: total.x + each.x, y: total.y + each.y }),
+      { ms: 0, x: 0, y: 0 },
+    );
+    const progressPx = Math.hypot(sum.x, sum.y);
+    if (sum.ms === 0) {
+      return progressPx > 0 ? 1 : 0;
+    }
+    return progressPx / ((speedPxPerS * sum.ms) / 1000);
   }
 }
 

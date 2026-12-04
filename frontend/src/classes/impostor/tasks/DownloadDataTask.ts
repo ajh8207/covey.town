@@ -20,6 +20,9 @@ import {
   smoothTextures,
   TaskPanelFrame,
 } from './TaskPanelFrame';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
+import { ProgressTicks } from '../audio/TaskSounds';
 
 const ASSET_PATH = '/assets/ui/tasks';
 const PANEL_TEXTURE = 'task-tape-panel';
@@ -178,6 +181,7 @@ export default class DownloadDataTask implements ShipTask {
       .setInteractive({ useHandCursor: true });
     button.on('pointerdown', () => {
       if (this._engine.start()) {
+        playShipSound(scene, 'press');
         button.setTexture(BUTTON_PRESSED_TEXTURE);
         powerLamp.setTexture(LAMP_AMBER_TEXTURE);
       }
@@ -187,6 +191,7 @@ export default class DownloadDataTask implements ShipTask {
     frame.showStatus('PRESS THE BUTTON TO START');
 
     let finished = false;
+    const ticks = new ProgressTicks(10);
     const onUpdate = (time: number, delta: number) => {
       if (finished || (!this._engine.isRunning && !this._engine.isComplete())) return;
       const progress = this._engine.progress();
@@ -202,6 +207,7 @@ export default class DownloadDataTask implements ShipTask {
         TAPE_NEEDLE_REST_DEGREES + (TAPE_NEEDLE_PEAK_DEGREES - TAPE_NEEDLE_REST_DEGREES) * level,
       );
       drawBar(progress);
+      if (ticks.crossed(progress)) playShipSound(scene, 'tick');
       frame.showStatus(`${verb}ING ${Math.floor(progress * 100)}%`);
       if (this._engine.isComplete()) {
         finished = true;

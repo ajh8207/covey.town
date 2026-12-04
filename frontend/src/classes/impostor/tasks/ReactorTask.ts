@@ -18,6 +18,9 @@ import {
   reactorParts,
   standardPanel,
 } from './MorePanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
+import { cellSemitones } from '../audio/TaskSounds';
 
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-memory-panel';
@@ -149,7 +152,10 @@ export default class ReactorTask implements ShipTask {
     const pattern = this._engine.stagePattern;
     pattern.forEach((cell, step) => {
       const start = LEAD_IN_MS + step * (FLASH_ON_MS + FLASH_GAP_MS);
-      this._later(start, () => parts.lamps[cell].setTexture(LAMP_ON));
+      this._later(start, () => {
+        parts.lamps[cell].setTexture(LAMP_ON);
+        playShipSound(this._scene, 'beep', { semitones: cellSemitones(cell) });
+      });
       this._later(start + FLASH_ON_MS, () => parts.lamps[cell].setTexture(LAMP_OFF));
     });
     this._later(LEAD_IN_MS + pattern.length * (FLASH_ON_MS + FLASH_GAP_MS), () => {
@@ -175,6 +181,7 @@ export default class ReactorTask implements ShipTask {
       return;
     }
     button.setTexture(BUTTON_CORRECT);
+    playShipSound(this._scene, 'beep', { semitones: cellSemitones(cell) });
     this._later(PRESS_FLASH_MS, () => button.setTexture(BUTTON_IDLE));
     if (result === 'correct') return;
 

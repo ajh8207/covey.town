@@ -292,6 +292,15 @@ export default class KillPopup {
     this._startKill();
   }
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Milliseconds since the kill animation itself started (negative until its frames are ready),
+   * so the kill's sounds follow the frames actually shown.
+   */
+  get killElapsedMs(): number {
+    return this._killMs;
+  }
+
   /** True once the kill has played and held on the victim down; the body can drop now. */
   get ended(): boolean {
     return this._killMs >= (KILL_FRAMES / KILL_FPS) * 1000 + HOLD_S * 1000;

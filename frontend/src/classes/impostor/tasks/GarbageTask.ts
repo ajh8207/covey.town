@@ -12,6 +12,8 @@ import {
 } from './TaskPanelFrame';
 import HoldEngine from './HoldEngine';
 import { cornerPowerLamp, garbageChute, garbageLever, standardPanel } from './MorePanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
 
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-garbage-panel';
@@ -188,12 +190,14 @@ export default class GarbageTask implements ShipTask {
     const atBottom = () => handle.y >= bottom.y - 6 * scale;
     handle.on('pointerdown', () => {
       if (!finished) dragging = true;
+      if (!finished) playShipSound(scene, 'lever');
     });
     const onMove = (pointer: Phaser.Input.Pointer) => {
       if (!dragging) return;
       const at = pointerOnPanel(scene.cameras.main, pointer);
       handle.y = Phaser.Math.Clamp(at.y, top.y, bottom.y);
       if (atBottom()) {
+        if (!this._engine.isHeld) playShipSound(scene, 'garbageDump');
         this._engine.hold();
       } else {
         this._engine.release();

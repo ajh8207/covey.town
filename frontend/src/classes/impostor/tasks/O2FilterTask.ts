@@ -13,6 +13,8 @@ import {
 import CountEngine from './CountEngine';
 import { standardPanel } from './MorePanelLayouts';
 import { bigScreen, o2Vent } from './RemainingPanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-o2-panel';
 const TEXTURE_FILES: ReadonlyArray<[string, string]> = [[PANEL, 'o2_panel.png']];
@@ -138,6 +140,7 @@ export default class O2FilterTask implements ShipTask {
         leaf.y >= o2Vent.y &&
         leaf.y <= o2Vent.y + o2Vent.height;
       if (inVent) {
+        playShipSound(scene, 'leafSuck');
         leaf.gone = true;
         this._engine.add();
         draw();

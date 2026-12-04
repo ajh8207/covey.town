@@ -13,6 +13,8 @@ import {
 import CountEngine from './CountEngine';
 import { standardPanel } from './MorePanelLayouts';
 import { asteroidPanel } from './RemainingPanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
 
 const ASSETS = '/assets/ui/tasks/';
 const DISPLAY_FONT = '"Courier New", Courier, monospace';
@@ -203,6 +205,7 @@ export default class AsteroidsTask implements ShipTask {
       laser.fillStyle(0xf5a54a, 0.9);
       laser.fillCircle(gun.x, gun.y, 16 * scale);
       this._timers.push(scene.time.delayedCall(LASER_MS, () => laser.clear()));
+      playShipSound(scene, 'laserShot');
       this._onShot?.();
     };
     const onDown = (pointer: Phaser.Input.Pointer) => {
@@ -216,6 +219,7 @@ export default class AsteroidsTask implements ShipTask {
         return Math.hypot(r.x - at.x, r.y - at.y) <= (rock.size / 2 + 14) * scale;
       });
       if (!hit) return;
+      playShipSound(scene, 'asteroidHit');
       rocks = rocks.filter(rock => rock !== hit);
       scene.tweens.add({
         targets: hit.image,

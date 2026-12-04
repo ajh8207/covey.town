@@ -120,6 +120,7 @@ import {
   ShipInterior,
 } from '../../classes/impostor/crew/ShipInterior';
 import {
+  ForceMovePayload,
   ImpostorTask,
   ImpostorTaskEffect,
   ImpostorVisualTask,
@@ -137,6 +138,11 @@ import {
   pickKill,
   tune,
 } from '../../classes/impostor/crew/CrewLook';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Ship sounds.
+import SoundBoard, { preloadShipSounds } from '../../classes/impostor/audio/SoundBoard';
+import ShipSoundscape from '../../classes/impostor/audio/ShipSoundscape';
+import MuteButton from '../../classes/impostor/audio/MuteButton';
+import { browserStore } from '../../classes/impostor/audio/SoundSettings';
 
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 /**
@@ -553,6 +559,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
 
   private _isSettingsModalOpen = false;
 
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** The ship's sounds for this player (ambience, footsteps, kills, tasks, doors, alarms). */
+  private _soundscape?: ShipSoundscape;
+
+  /** The speaker button that mutes the ship, next to the leave button. */
+  private _muteButton?: MuteButton;
+
   /**
    * Initializes the scene with the existing town controller.
    *
@@ -618,6 +631,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this.load.image('hud-use-disabled', '/assets/ui/hud/btn_use_disabled.png');
     preloadActionHud(this);
     preloadKitFrames(this);
+    preloadShipSounds(this);
   }
 
   /**
@@ -944,6 +958,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._createLobbyHUD();
     this._createTaskHudAndMap();
     this._createLeaveButton();
+    this._createSoundscape();
     this._listenForTaskEffects();
     this._createPunchClock();
     this._keepPageStill();
@@ -955,8 +970,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
     const onExitShip = () => {
       this._leaveShip();
     };
-    const onForceMove = (payload: { location: { x?: number; y?: number }; seq: number }) => {
+    const onForceMove = (payload: ForceMovePayload) => {
       if (this._player && payload.location.x !== undefined && payload.location.y !== undefined) {
+        // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+        // The server snaps only the killer onto the victim with reason KILL: the slash plays.
+        if (payload.reason === 'KILL') {
+          this._soundscape?.killerSlash();
+        }
         this._player.setPosition(payload.location.x, payload.location.y);
         const body = this._player.body as MatterJS.BodyType;
         if (body) {
@@ -1254,14 +1274,21 @@ export default class ImpostorShipScene extends Phaser.Scene {
    */
   private _listenForTaskEffects(): void {
     const onEffect = (effect: ImpostorTaskEffect) => {
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Another
+      // crewmate's visual task is heard only through this event, which the server sends only to
+      // the players allowed to see it; the sound fades with the distance to the station.
+      const station = this._stationAt(effect.station);
       if (effect.kind === 'asteroids') {
         this._fireHullCannon();
       } else if (effect.kind === 'garbage') {
         this._floatGarbageOut(effect.station);
+        if (station) this._soundscape?.playAt('garbageOut', station);
       } else if (effect.ending) {
         this._othersScans.get(effect.playerID)?.beam.destroy();
         this._othersScans.delete(effect.playerID);
+        this._soundscape?.stopScan(effect.playerID);
       } else {
+        if (station) this._soundscape?.startScan(effect.playerID, station);
         const beam =
           this._othersScans.get(effect.playerID)?.beam ?? this.add.graphics().setDepth(700);
         // A scan that is never ended (a lost message) stops on its own soon after it would.
@@ -1289,6 +1316,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       if (!player || this.time.now > scan.endsAt) {
         scan.beam.destroy();
         this._othersScans.delete(playerID);
+        this._soundscape?.stopScan(playerID);
         return;
       }
       drawScanRings(scan.beam, player.location, this.time.now);
@@ -1866,6 +1894,7 @@ export default class ImpostorShipScene extends Phaser.Scene {
       return;
     }
     const gap = killGapMapPx(this, 'zap', this._tuning.figureHeightMapPx);
+    this._soundscape?.killerSlash();
     const facingLeft = this._crew.facingLeft;
     const feet = { x: this._player.x, y: this._player.y + FEET_BELOW_BODY };
     this._deaths.push(
@@ -1965,6 +1994,41 @@ export default class ImpostorShipScene extends Phaser.Scene {
     this._updateNameTag();
     this._sendShipPosition(walkingNow && !lobbyUi.isOpen && !this._townController.paused);
     this._drawRemoteCrew(dtMs);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. A footstep
+    // plays each time the figure's walk clock lands a foot, so sound and legs share one clock.
+    this._soundscape?.update({
+      feet: { x: this._player.x, y: this._player.y + FEET_BELOW_BODY },
+      stepCount: this._crew?.stepCount ?? 0,
+      grounded: !!this._crew && !this._crew.isGhost && !this._sessionController?.currentVentID,
+      popup: this._killPopup,
+      popupKill: this._victimKill,
+      tasks: this._tasks,
+    });
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /**
+   * Starts the ship's sounds and the speaker button beside the leave button (it, or the N key,
+   * mutes them). Everything stops when the scene shuts down.
+   */
+  private _createSoundscape(): void {
+    const board = new SoundBoard(
+      this,
+      () => (this._player ? { x: this._player.x, y: this._player.y + FEET_BELOW_BODY } : undefined),
+      browserStore(),
+    );
+    this._soundscape = new ShipSoundscape(this, board, this._blueprint, this._sessionController);
+    this._muteButton = new MuteButton(
+      this,
+      board,
+      this._renderScale,
+      { left: 16 + LEAVE_BUTTON_WIDTH * 0.5 + 12, bottom: 16 },
+      () => this._townController.paused || this._isSettingsModalOpen,
+    );
+    this.events.once('shutdown', () => {
+      this._soundscape = undefined;
+      this._muteButton = undefined;
+    });
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
@@ -2553,6 +2617,11 @@ export default class ImpostorShipScene extends Phaser.Scene {
     }) => {
       if (this._sessionController?.status === 'IN_PROGRESS') {
         this._playVentAnim(effect.ventID, effect.action, effect.playerID);
+        // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+        // Someone else's vent: the server sends this only to players allowed to see it, never
+        // to the Impostor venting (their own vent sounds in _updateVenting).
+        const vent = getVentNode(effect.ventID);
+        if (vent) this._soundscape?.playAt('ventClank', vent);
       }
     };
     this._townController.addListener('impostorVentEffect', onVentEffect);
@@ -2598,6 +2667,12 @@ export default class ImpostorShipScene extends Phaser.Scene {
     if (currentVentID !== this._lastVentID) {
       const prevVentID = this._lastVentID;
       this._lastVentID = currentVentID;
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. This
+      // player's own vent clanks here: the server does not send them their own vent event.
+      const ventSpot = getVentNode(currentVentID ?? prevVentID ?? '');
+      if (ventSpot && !!currentVentID !== !!prevVentID) {
+        this._soundscape?.playAt('ventClank', ventSpot);
+      }
       if (currentVentID && !prevVentID) {
         this._crew?.setVisible(false);
         this._playVentAnim(currentVentID, 'enter');
@@ -2896,7 +2971,14 @@ export default class ImpostorShipScene extends Phaser.Scene {
         this,
         station,
         () => ({ x: this._player.x, y: this._player.y }),
-        scanning => this._sendTaskEffect('scan', station, !scanning),
+        scanning => {
+          this._sendTaskEffect('scan', station, !scanning);
+          // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+          const ourId = this._townController.ourPlayer.id;
+          const pad = this._stationAt(station);
+          if (scanning && pad) this._soundscape?.startScan(ourId, pad);
+          else this._soundscape?.stopScan(ourId);
+        },
       );
     }
     if (station === 'EmptyGarbage') return new GarbageTask(this, station);
@@ -3011,6 +3093,9 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _fireHullCannon(): void {
     const cannon = this._hullCannon;
     if (!cannon) return;
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Heard
+    // by the shooter and by everyone the server shows it to, fading with distance.
+    this._soundscape?.playAt('hullCannon', hullCannon);
     this.tweens.killTweensOf(cannon);
     cannon.x = hullCannon.x;
     this.tweens.add({ targets: cannon, x: hullCannon.x - 16, duration: 60, yoyo: true });
@@ -3338,6 +3423,13 @@ export default class ImpostorShipScene extends Phaser.Scene {
   private _syncLobbyDoor(): void {
     const isGameInProgress = this._sessionController?.status === 'IN_PROGRESS';
     this._setLobbyDoorClosed(isGameInProgress);
+    // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. The door
+    // sounds only when it changes, never on the first look (a player arriving mid-match).
+    this._soundscape?.lobbyDoor(
+      isGameInProgress,
+      this._sessionController !== undefined,
+      this._lobbyDoorBody?.position,
+    );
   }
 
   // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.

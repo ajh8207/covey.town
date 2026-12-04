@@ -12,6 +12,8 @@ import {
 import CountEngine from './CountEngine';
 import { standardPanel } from './MorePanelLayouts';
 import { outletPanel } from './RemainingPanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-outlet-panel';
 const SWITCH_UP = 'task-switch-up';
@@ -105,6 +107,7 @@ export default class AcceptPowerTask implements ShipTask {
     const m = outletPanel.meter;
     lever.on('pointerdown', () => {
       if (this._engine.isComplete()) return;
+      playShipSound(scene, 'lever');
       this._engine.add();
       lever.setTexture(SWITCH_UP).disableInteractive();
       for (let bar = 0; bar < m.count; bar += 1) {

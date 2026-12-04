@@ -10,6 +10,9 @@ import {
   smoothTextures,
   TaskPanelFrame,
 } from './TaskPanelFrame';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
+import { keySemitones } from '../audio/TaskSounds';
 
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-o2keypad-panel';
@@ -147,6 +150,7 @@ export default class O2KeypadTask implements ShipTask {
       container.add([key, text]);
       key.on('pointerdown', () => {
         if (this._isCompleted) return;
+        playShipSound(scene, label === 'OK' ? 'boop' : 'beep', { semitones: keySemitones(label) });
         if (label === 'CLEAR') {
           this._engine.clear();
           showTyped();
@@ -165,6 +169,7 @@ export default class O2KeypadTask implements ShipTask {
           this._timers.push(scene.time.delayedCall(CLOSE_TIME, () => this.close()));
         } else {
           key.setTexture(KEY_WRONG);
+          playShipSound(scene, 'taskFail');
           display.setColor(panelColours.coral).setText('WRONG CODE');
           this._timers.push(
             scene.time.delayedCall(WRONG_MS, () => {

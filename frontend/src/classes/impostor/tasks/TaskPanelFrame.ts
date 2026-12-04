@@ -1,6 +1,7 @@
 // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
 import Phaser from 'phaser';
 import { panelPoint, PanelPoint, PanelSize, TASK_PANEL_DISPLAY_WIDTH } from './PanelGeometry';
+import { playShipSound } from '../audio/SoundBoard';
 
 const CLOSE_TEXTURE = 'task-frame-close';
 const LABEL_FONT = 'Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
@@ -24,7 +25,10 @@ export interface TaskPanelFrame {
   /** Where a point of the panel art (panel pixels) is on screen. */
   onScreen(point: PanelPoint): PanelPoint;
 
-  /** Shows a line of text under the panel, in cream unless another colour is given. */
+  /**
+   * Shows a line of text under the panel, in cream unless another colour is given. A coral line
+   * is a mistake, and buzzes.
+   */
   showStatus(message: string, colour?: string): void;
 }
 
@@ -120,6 +124,11 @@ export function createTaskPanelFrame(
     onScreen: point => panelPoint(point, options.panel, centre),
     showStatus: (message, colour = panelColours.cream) => {
       status.setColor(colour).setText(message);
+      // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Every
+      // task shows a mistake in coral, so one place gives every task its error buzz.
+      if (colour === panelColours.coral) {
+        playShipSound(scene, 'taskFail');
+      }
     },
   };
 }

@@ -174,10 +174,14 @@ export default class CrewFigure {
       this._base.setFrame(ghostName, false, false);
       this._suit.setFrame(ghostName, false, false);
     } else {
-      // the legs follow the ground covered since the last frame, so the steps match the pace
-      const movedPx = this._lastSpot ? Math.hypot(x - this._lastSpot.x, y - this._lastSpot.y) : 0;
+      // The legs follow the ground covered since the last frame, so the steps match the pace.
+      // AI assistance: Claude Code, prompted by Kush. The move keeps its direction, so a body
+      // rocking in a corner while the key is held adds up to no progress, and the figure stands.
+      const moved = this._lastSpot
+        ? { x: x - this._lastSpot.x, y: y - this._lastSpot.y }
+        : { x: 0, y: 0 };
       const name = frameName(
-        this._clock.advance(dtMs, walking, tuning.walkCycleS, movedPx, tuning.speedPxPerS),
+        this._clock.advance(dtMs, walking, tuning.walkCycleS, moved, tuning.speedPxPerS),
       );
       this._base.setFrame(name, false, false);
       this._suit.setFrame(name, false, false);
@@ -251,6 +255,12 @@ export default class CrewFigure {
   /** True while the figure faces left. */
   get facingLeft(): boolean {
     return this._flipped;
+  }
+
+  // AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+  /** How many feet have landed since the figure was made (see CrewClock.stepCount). */
+  get stepCount(): number {
+    return this._clock.stepCount;
   }
 
   /**

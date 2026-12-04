@@ -26,6 +26,8 @@ import {
   smoothTextures,
   TaskPanelFrame,
 } from './TaskPanelFrame';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
 
 const ASSET_PATH = '/assets/ui/tasks';
 const PANEL_TEXTURE = 'task-switchboard-panel';
@@ -208,6 +210,7 @@ export default class FixWiringTask implements ShipTask {
       const jack = inJacks.findIndex(at => Math.hypot(at.x - plug.x, at.y - plug.y) <= reach);
       if (jack >= 0 && this._engine.connect(wire, jack)) {
         plug.setPosition(inJacks[jack].x, inJacks[jack].y).disableInteractive();
+        playShipSound(scene, 'wirePlug');
         outLamps[wire].setTexture(lampTexture(WIRE_COLOURS[wire]));
         drawCable(cables, outJacks[wire], backOf(plug), WIRE_COLOURS[wire]);
         if (this._engine.isComplete()) {

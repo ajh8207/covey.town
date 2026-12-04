@@ -506,6 +506,17 @@ export default function LobbyScreen({ controller }: LobbyScreenProps): JSX.Eleme
                   </Text>
                 )}
               </Flex>
+              {/* AI assistance: written with Claude Code, prompted by Kush; see the PR discussion.
+                  The CC BY 4.0 licence asks for credit where players can see it. */}
+              <Text
+                fontSize='xs'
+                color={kitColours.muted}
+                textAlign='center'
+                mt={2}
+                data-testid='lobby-sound-credits'>
+                Sound effects by vinish.dev (CC BY 4.0), Kenney (CC0) and earshot (MIT). Full
+                credits in assets/audio/CREDITS.md.
+              </Text>
             </Flex>
           </Box>
         </ModalBody>

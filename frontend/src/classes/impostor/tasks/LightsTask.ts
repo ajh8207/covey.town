@@ -17,6 +17,8 @@ import {
   lightParts,
   standardPanel,
 } from './MorePanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
 
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-lights-panel';
@@ -112,6 +114,7 @@ export default class LightsTask implements ShipTask {
       frame.container.add(image);
       switches.push(image);
       image.on('pointerdown', () => {
+        playShipSound(scene, 'toggle');
         this._engine.toggle(index);
         refresh();
         if (this._engine.isComplete() && !this._isCompleted) {

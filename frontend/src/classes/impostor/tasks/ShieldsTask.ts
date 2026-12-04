@@ -13,6 +13,9 @@ import {
 import ShieldsEngine from './ShieldsEngine';
 import { standardPanel } from './MorePanelLayouts';
 import { SHIELD_HEX_RADIUS, SHIELD_HEXES } from './RemainingPanelLayouts';
+// AI assistance: written with Claude Code, prompted by Kush; see the PR discussion. Sounds.
+import { playShipSound } from '../audio/SoundBoard';
+import { cellSemitones } from '../audio/TaskSounds';
 const ASSETS = '/assets/ui/tasks/';
 const PANEL = 'task-shields-panel';
 const TEXTURE_FILES: ReadonlyArray<[string, string]> = [[PANEL, 'shields_panel.png']];
@@ -94,6 +97,7 @@ export default class ShieldsTask implements ShipTask {
       const at = pointerOnPanel(scene.cameras.main, pointer);
       const cell = centres.findIndex(c => Math.hypot(c.x - at.x, c.y - at.y) <= radius * 0.9);
       if (cell < 0) return;
+      playShipSound(scene, 'boop', { semitones: cellSemitones(cell) });
       this._engine.prime(cell);
       draw();
       if (this._engine.isComplete()) {
